@@ -32,6 +32,7 @@ import { ServicesPane } from "./panes/services.js";
 import { MaintenancePane } from "./panes/maintenance.js";
 import { AuditPane } from "./panes/audit.js";
 import { NotificationsPane } from "./panes/notifications.js";
+import { CalendarPane } from "./panes/calendar.js";
 import { CredentialsPane } from "./panes/credentials.js";
 import { MemoryPane } from "./panes/memory.js";
 import { PersonaPane } from "./panes/persona.js";
@@ -54,6 +55,7 @@ export type SectionId =
   | "app-state"
   | "rooms"
   | "notifications"
+  | "calendar"
   | "services"
   | "mediator"
   | "maintenance"
@@ -143,6 +145,10 @@ const ACTS: Act[] = [
       // the selection narrows the list; with none selected every context the
       // wallet can read is listed.
       { id: "notifications", label: "Notifications", icon: "notifications", contextScoped: true },
+      // The member's calendar, held by their agent. `vta/calendar/list` takes the
+      // contexts it reads, so the selection narrows it; settings and busy
+      // sharing are a context's own and need one chosen.
+      { id: "calendar", label: "Calendar", icon: "calendar", contextScoped: true },
     ],
   },
   {
@@ -566,6 +572,8 @@ export function ManagerShell() {
             contexts={contexts.records.map((r) => r.id)}
           />
         );
+      case "calendar":
+        return <CalendarPane parties={parties} contextId={selected} contexts={contexts.records.map((r) => r.id)} />;
       case "services":
         return <ServicesPane parties={parties} authority={vta.authority} />;
       case "mediator":

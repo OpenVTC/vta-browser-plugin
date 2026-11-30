@@ -38,7 +38,17 @@ import { Button, Note, Panel, Pill } from "../../ui.js";
 import type { ContextSelection } from "../context-column.js";
 import { formatInstant } from "../format.js";
 import { MailDid } from "../mail-did.js";
-import { UNKNOWN_KIND_NOTE, kindWords, lapsed, periodWords, presentWords } from "../notification-words.js";
+import { resolveCommunityDocument } from "@openvtc/pnm-core/vtc";
+import {
+  UNKNOWN_KIND_NOTE,
+  kindWords,
+  lapsed,
+  notificationTarget,
+  periodWords,
+  portalPageUrl,
+  portalUrlOf,
+  presentWords,
+} from "../notification-words.js";
 import { managerSender } from "../sender.js";
 import { Loading, LoadError } from "../table.js";
 import { useAsync } from "../use-async.js";
@@ -147,6 +157,29 @@ function ElectionOpened({
   );
 }
 
+/**
+ * Open a thing of the events programme where it is held (VTI-NTF-064 – 078):
+ * a community's thing in that community's member portal, found from its
+ * verified DID document; a thing the member's own agent holds in this
+ * console's pane. Only on the member's click, and only from what the
+ * notification states — nothing is read from the community here.
+ */
+async function openTarget(item: HeldNotification): Promise<string | null> {
+  const n = item.notification;
+  const target = notificationTarget(n.kind, n.subject.openWith, n.subject.id);
+  if (!target) return null;
+  if (target.at === "console") {
+    location.hash = target.section;
+    return null;
+  }
+  const resolved = await resolveCommunityDocument(n.subject.heldBy);
+  if (!resolved.ok) return `The community's identity could not be read (${resolved.reason}), so its portal is unknown.`;
+  const portal = portalUrlOf(resolved.doc);
+  if (!portal) return "The community publishes no member portal, so there is nowhere to open this.";
+  window.open(portalPageUrl(portal, target.route), "_blank", "noopener");
+  return null;
+}
+
 function NotificationCard({
   parties,
   item,
@@ -250,6 +283,23 @@ function NotificationCard({
             Open the election
           </Button>
         )}
+        {kind.known && n.kind !== "election" && n.status === "available" && !gone && (() => {
+          const target = notificationTarget(n.kind, n.subject.openWith, n.subject.id);
+          return target ? (
+            <Button
+              kind="primary"
+              disabled={busy !== null}
+              onClick={() =>
+                void run("open", async () => {
+                  const problem = await openTarget(item);
+                  if (problem) throw new Error(problem);
+                })
+              }
+            >
+              {target.words}
+            </Button>
+          ) : null;
+        })()}
         <Button
           kind="quiet"
           disabled={busy !== null}
@@ -341,7 +391,7 @@ export function NotificationsPane({
       <Panel
         title={contextHeading ? `Notifications in ${contextHeading}` : "Notifications"}
         description="What your agent was told exists that you, or a party you belong to, may take part in — an
-          election, for one. A notification says where the thing is and whom it concerns; it is not an invitation
+          election, an event, a poll, a feedback form, a request to find a time or to speak. A notification says where the thing is and whom it concerns; it is not an invitation
           and says nothing about whether you may take part. Reading, listing and dismissing one tells nobody
           anything."
       >

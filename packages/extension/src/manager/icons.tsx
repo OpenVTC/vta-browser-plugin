@@ -43,7 +43,7 @@ import type { CSSProperties } from "react";
 export type IconName =
   // Sections, one per `SectionId`.
   | "contexts" | "keys" | "dids" | "did-templates"
-  | "credentials" | "persona" | "memory" | "app-state" | "rooms" | "notifications"
+  | "credentials" | "persona" | "memory" | "app-state" | "rooms" | "notifications" | "calendar"
   | "services" | "mediator" | "maintenance" | "audit"
   | "access" | "approvals" | "policy" | "sessions"
   // Attribute families, one per `AttributeFamily`.
@@ -84,6 +84,9 @@ const PATHS: Record<IconName, string> = {
   // A bell: something exists that you may take part in.
   notifications:
     "M6.4 16.6V11a5.6 5.6 0 0 1 11.2 0v5.6l1.6 1.8H4.8zM10.2 20.6a1.9 1.9 0 0 0 3.6 0",
+  // A page with two rings: a calendar.
+  calendar:
+    "M4.8 6.6h14.4v12.8H4.8zM4.8 10.2h14.4M8.6 4.4v4M15.4 4.4v4",
   services:
     "M7.9 6.4h5.9a2.9 2.9 0 0 1 0 5.8h-3.6a2.9 2.9 0 0 0 0 5.8h5.9",
   // A hub with three spokes: a relay, and the accounts whose mail it carries.
