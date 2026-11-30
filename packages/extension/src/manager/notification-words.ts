@@ -11,7 +11,81 @@
 /** The kinds this wallet can open. Everything else is held, listed and dismissed. */
 export const KNOWN_KINDS: Record<string, string> = {
   election: "Election",
+  event: "Event",
+  findTime: "A request to find a time",
+  schedulingPoll: "Scheduling poll",
+  eventFeedback: "Feedback form",
+  bookingHost: "Invitation to host a booking page",
+  eventSpeaker: "Request to speak",
 };
+
+/**
+ * Where a held notification of the events programme is opened (VTI-NTF-064 –
+ * 078). Only what the notification itself states is used: its `openWith` and
+ * its subject id. A thing a community holds opens in that community's member
+ * portal, on the page that reads it; a thing a person's agent holds (an event
+ * they host, a request to find a time) opens in this console, which asks the
+ * member's own agent. Nothing is opened until the member presses the button,
+ * and opening is the portal's or the agent's read, never this pane's.
+ *
+ * `null`: this wallet does not open this kind (an election has its own flow,
+ * and an unknown kind is never opened, VTI-NTF-012).
+ */
+export type NotificationTarget =
+  | { at: "portal"; route: string; words: string }
+  | { at: "console"; section: string; words: string };
+
+export function notificationTarget(kind: string, openWith: string, subjectId: string): NotificationTarget | null {
+  const id = encodeURIComponent(subjectId);
+  const byAgent = openWith.includes("/spec/vta/");
+  switch (kind) {
+    case "event":
+      return byAgent
+        ? { at: "console", section: "calendar", words: "Open in your calendar" }
+        : { at: "portal", route: `#/events/${id}`, words: "Open the event in the community's portal" };
+    case "findTime":
+      return { at: "console", section: "calendar", words: "Open in your calendar" };
+    case "schedulingPoll":
+      return { at: "portal", route: `#/events/polls/${id}`, words: "Answer the poll in the community's portal" };
+    case "eventFeedback":
+      return { at: "portal", route: `#/events/feedback/${id}`, words: "Open the form in the community's portal" };
+    case "bookingHost":
+      return { at: "portal", route: `#/book/${id}`, words: "Open the booking page in the community's portal" };
+    case "eventSpeaker":
+      return { at: "portal", route: "#/events", words: "Open the community's events in its portal" };
+    default:
+      return null;
+  }
+}
+
+/** The member portal's own address from a community's verified DID document:
+ *  the first `SignInPortal` service whose endpoint is an `https` URL, exactly
+ *  as published. `null` when there is none — then there is nowhere to open. */
+export function portalUrlOf(doc: unknown): string | null {
+  const services = (doc as { service?: unknown } | null)?.service;
+  if (!Array.isArray(services)) return null;
+  for (const s of services as { type?: unknown; serviceEndpoint?: unknown }[]) {
+    const types = Array.isArray(s?.type) ? s.type : [s?.type];
+    if (!types.includes("SignInPortal")) continue;
+    const ep = s.serviceEndpoint;
+    const text = typeof ep === "string" ? ep : Array.isArray(ep) && typeof ep[0] === "string" ? ep[0] : undefined;
+    if (!text) continue;
+    try {
+      const u = new URL(text);
+      if (u.protocol === "https:" && !u.username && !u.password) return text;
+    } catch {
+      // not a URL — try the next
+    }
+  }
+  return null;
+}
+
+/** A portal page's address: the portal's URL with the route as its hash. */
+export function portalPageUrl(portalUrl: string, route: string): string {
+  const u = new URL(portalUrl);
+  u.hash = route.replace(/^#/, "");
+  return u.toString();
+}
 
 /** The kind as the member reads it, and whether this wallet knows it. */
 export function kindWords(kind: string): { label: string; known: boolean } {

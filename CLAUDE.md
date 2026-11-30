@@ -1913,6 +1913,34 @@ vault entry before the wallet posts it. **What breaks it:** taking the kind,
 subject or community from the page; letting a page supply the speaker's name;
 listing another community's or another identity's notifications.
 
+## The member's calendar: the agent's answer, shown as given (VTI-CAL-001 – 071)
+
+The console's *Calendar* pane (`panes/calendar.tsx`, over
+`@openvtc/pnm-core/calendar`) asks only the member's own agent: `vta/calendar/
+list/0.4` for one view across communities (community events, events the member
+hosts, invitations from people, action items, sessions), `settings/*` (whether
+the agent reads a context's communities — off until chosen — default reminders,
+quiet hours), `sync`, `alerts/*` (the member's own reminders for one event),
+`busy/share` (busy times for a booking page), `feeds/*`, `receipts/list` and
+`export`. Nothing is sent to a community from here. A `notified` entry has no
+title and none is invented (VTI-CAL-020); whatever the agent did not answer
+stays absent.
+
+**A feed's address is a bearer secret** (VTI-CAL-051): `feeds/create` answers
+it once, the pane shows it once (with copy, a QR code of its `webcal:` form, and
+add-to-calendar links built by `feedLinks` in `calendar-words.ts` from the
+`https` address alone), and it lives only in that component's state — never
+stored, logged or put anywhere a later read could find it. `feeds/list` never
+carries it. **What breaks it:** persisting the address (storage, a log line, a
+URL hash), or building the links from anything but the address just answered.
+
+The *Notifications* pane knows the events programme's kinds (`event`,
+`findTime`, `schedulingPoll`, `eventFeedback`, `bookingHost`, `eventSpeaker`)
+and opens each only on the member's click, from what the notification states
+(`notificationTarget`): a community's thing in that community's member portal,
+found from its verified DID document's `SignInPortal`; a thing the member's
+agent holds (a person's event, a request to find a time) in this console.
+
 ## A consent window reports its decision before it closes (VTI-40)
 
 Every consent surface — site consent, task consent, the WebAuthn approver and

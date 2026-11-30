@@ -5,7 +5,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { UNKNOWN_KIND_NOTE, kindWords, lapsed, periodWords, presentWords } from "../src/manager/notification-words.ts";
+import {
+  UNKNOWN_KIND_NOTE,
+  kindWords,
+  lapsed,
+  notificationTarget,
+  periodWords,
+  portalPageUrl,
+  portalUrlOf,
+  presentWords,
+} from "../src/manager/notification-words.ts";
 
 test("vti_ntf_012: an election is a kind this wallet knows; anything else is shown by its own name only", () => {
   assert.deepEqual(kindWords("election"), { label: "Election", known: true });
@@ -33,4 +42,38 @@ test("vti_vot_016: before presenting, the member is told who learns what", () =>
   assert.match(w, /shows this election only to members of did:webvh:QmB:b\.example/);
   assert.match(w, /before you have seen the election/);
   assert.doesNotMatch(w, /eligible|invited/i);
+});
+
+test("vti_ntf_064_078: the events programme's kinds are known, and open where the thing is held", () => {
+  for (const k of ["event", "findTime", "schedulingPoll", "eventFeedback", "bookingHost", "eventSpeaker"]) {
+    assert.equal(kindWords(k).known, true, k);
+  }
+  const VTC = "https://trusttasks.org/spec/vtc/events/show/0.5";
+  const VTA = "https://trusttasks.org/spec/vta/events/invitee/show/0.1";
+  assert.deepEqual(notificationTarget("event", VTC, "evt_a/b"), {
+    at: "portal",
+    route: "#/events/evt_a%2Fb",
+    words: "Open the event in the community's portal",
+  });
+  assert.equal(notificationTarget("event", VTA, "evt_x")?.at, "console", "a person's event opens in this console");
+  assert.equal(notificationTarget("findTime", "https://trusttasks.org/spec/vta/findtime/invitee/show/0.1", "ft_1")?.at, "console");
+  assert.equal((notificationTarget("schedulingPoll", VTC, "poll_1") as { route: string }).route, "#/events/polls/poll_1");
+  assert.equal((notificationTarget("eventFeedback", VTC, "fbf_1") as { route: string }).route, "#/events/feedback/fbf_1");
+  assert.equal((notificationTarget("bookingHost", VTC, "pg_1") as { route: string }).route, "#/book/pg_1");
+  assert.equal(notificationTarget("election", VTC, "e"), null, "an election keeps its own flow");
+  assert.equal(notificationTarget("org.example:x", VTC, "e"), null, "an unknown kind is never opened");
+});
+
+test("the member portal is the first https SignInPortal the community publishes", () => {
+  const doc = {
+    service: [
+      { type: "TrustTaskHTTPS", serviceEndpoint: "https://c.example/v1" },
+      { type: "SignInPortal", serviceEndpoint: "http://c.example/members/" },
+      { type: ["SignInPortal"], serviceEndpoint: "https://c.example/members/" },
+    ],
+  };
+  assert.equal(portalUrlOf(doc), "https://c.example/members/");
+  assert.equal(portalUrlOf({ service: [] }), null);
+  assert.equal(portalUrlOf(null), null);
+  assert.equal(portalPageUrl("https://c.example/members/", "#/events/polls/p1"), "https://c.example/members/#/events/polls/p1");
 });

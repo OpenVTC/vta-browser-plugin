@@ -275,9 +275,21 @@ export type EventId = string;
  */
 export type EventInstant = string;
 /**
+ * `draft`: seen only by its hosts, changes freely, takes no registrations. `published`: seen by its audience, takes registrations; its roster setting is fixed. `cancelled`: will not happen; kept so registrants and their agents see it was cancelled, and takes no registrations. Whether a published event has ended is read from its time, never stored (VTI-EVT-004).
+ */
+export type EventLifecycle = "draft" | "published" | "cancelled";
+/**
  * Opaque identifier of one session of one event: `ses_` followed by 16 to 64 base64url characters. Random and unique within the community.
  */
 export type EventSessionId = string;
+/**
+ * A session's name. Plain text; a reader MUST NOT treat it as instructions.
+ */
+export type EventSessionTitle = string;
+/**
+ * The track a session belongs to, as the hosts name it — `Main stage`, `Workshops`. Plain text; sessions sharing a track are shown together.
+ */
+export type EventSessionTrack = string;
 /**
  * The name a speaker gave on accepting, shown on the programme. Plain text.
  */
@@ -416,6 +428,10 @@ export type HeadVersion = number;
  */
 export type Introductions = "anyone" | "groups" | "connections" | "off";
 /**
+ * A non-negative duration in the subset of ISO 8601 JSCalendar uses: `P` then weeks or days, then `T` with hours, minutes and seconds, such as `PT1H30M`, `P1D` or `P2W`. No months or years. Used only for `When.duration`, which carries JSCalendar's own member and encoding verbatim; this family's own offsets are integers naming their unit (`ReminderMinutes`).
+ */
+export type JSCalendarDuration = string;
+/**
  * A service DID's key assurance level (VTI-KEY-194; CONVENTIONS.md §3.4). `1` — single key: no `keyRoles`, one key signs everything. `2` — role-separated: `keyRoles`, with the `attestation` and `update` keys held by the VTA, which may derive them and back them up. `3` — recoverable: level 2 with those keys generated and in no backup, a recovery key held by a recovery custodian outside the VTA, and a witness enforcing it. Declared in the document's `keyAssurance` member.
  */
 export type KeyAssuranceLevel = 1 | 2 | 3;
@@ -479,9 +495,21 @@ export type ListOrder = number;
  */
 export type Listing = "listed" | "findable" | "hidden";
 /**
+ * A local date and time with no offset, `YYYY-MM-DDTHH:MM:SS`, as JSCalendar's LocalDateTime. Read in the event's `timeZone`.
+ */
+export type LocalDateTime = string;
+/**
  * The two-digit number the service chooses at claim, shows only to the starter (through redeem), and the approver types from the starter's screen. A string so that a leading zero survives.
  */
 export type MatchNumber = string;
+/**
+ * Opaque identifier of one action item: `act_` followed by 16 to 64 base64url characters, unique within the community.
+ */
+export type MeetingActionItemId = string;
+/**
+ * `open`: to do. `done`: done. `dropped`: no longer to do.
+ */
+export type MeetingActionStatus = "open" | "done" | "dropped";
 /**
  * What a member of a community-owned room may do there. `admin` is not among them: minting epochs, admitting and removing members are the community's, as the room's owner, and are exercised through the vtc/rooms/community/* tasks rather than by any member's credential. `curate` is not implied by `write`.
  */
@@ -695,6 +723,10 @@ export type PersonalLabelTags =
  * The holder's private name for a contact, on one line: no control characters, line breaks included. A petname in Zooko's sense — chosen by the holder, meaningful to the holder, and unforgeable by anyone else, because nobody else can write it. Distinct from the contact's own disclosed `nickname` or display name, which the contact chose and may change. Compared exactly, as a string: an agent does not case-fold or normalise it.
  */
 export type Petname = string;
+/**
+ * A coarse hint shown with the event to its whole audience — `Central London`, `Online` — never the address. Plain text.
+ */
+export type PlaceSummary = string;
 /**
  * One line of a profile, in exactly one of four forms. Together they are the whole of a profile's flexibility, and each exists for a case the others handle badly.
  *
@@ -933,6 +965,10 @@ export type RegistrationQuestionId = string;
  */
 export type RegistrationQuestionKind = "text" | "choice" | "boolean";
 /**
+ * Where a registration stands (VTI-EVT-032). `going`: has a place. `maybe`: has said maybe; holds no place. `pending`: awaits a host's decision. `waitlisted`: waits for a place, in order. `withdrawn`: the registrant withdrew. `declined`: a host declined a pending registration. `removed`: a host removed it.
+ */
+export type RegistrationStatus = "going" | "maybe" | "pending" | "waitlisted" | "withdrawn" | "declined" | "removed";
+/**
  * What it takes to let a value LEAVE. Distinct from `Sensitivity`, which governs showing it to the holder.
  *
  * `consent` is the ordinary gate: `persona/disclosure/preview` renders what would leave and `persona/disclosure/present` releases it, so a human sees it once.
@@ -942,6 +978,10 @@ export type RegistrationQuestionKind = "text" | "choice" | "boolean";
  * Absent means *not decided by the holder* and resolves from the claim-type registry, which defaults `payment.*` and `gov.*` to `stepUp`.
  */
 export type ReleaseRequirement = "consent" | "stepUp";
+/**
+ * A reminder's offset: how many minutes before the event's start it is due. At most four weeks.
+ */
+export type ReminderMinutes = number;
 /**
  * The service-generated handle of one request: 16 to 32 bytes from a cryptographically secure random source, written as unpadded base64url (22 to 43 characters; 16 bytes, 22 characters, is RECOMMENDED). It is also the nonce of the exchange, so the family needs no separate challenge, and it is the `_id` of the trigger link (VTI-LNK-033). Compared as a string. It confers no authority on its holder.
  */
@@ -1168,6 +1208,75 @@ export type VirtualFeature = "audio" | "chat" | "feed" | "moderator" | "phone" |
  * How much of a room its host can see, fixed at creation and immutable thereafter. `open`: records are cleartext, searchable and fully audited. `attributed`: record content is sealed, and the host still learns which member acted. `private`: content is sealed and membership is presented in zero knowledge, so the host verifies that a member acted without learning which. Immutable because a downgrade cannot un-see cleartext and an upgrade would protect only what came after while presenting as though it protected everything.
  */
 export type Visibility = "open" | "attributed" | "private";
+/**
+ * Whether the principal holds a seat for a session on their agenda (VTI-CAL-083). `none`: the session has no seats, or the principal asked for none. `held`: the community answered that the principal's registration holds one. `requested`: on an `anonymous` event the VTA made the signed request and returned it for the client to send (VTI-EVT-214); the VTA cannot know whether it was taken.
+ */
+export type VtaCalendarAgendaSeat = "none" | "held" | "requested";
+/**
+ * A local time of day, `HH:MM`, 24-hour.
+ */
+export type VtaCalendarClock = string;
+/**
+ * A trust context of the VTA, by its identifier.
+ */
+export type VtaCalendarContextId = string;
+/**
+ * A DID: a community, or an identifier of the principal's.
+ */
+export type VtaCalendarDid = string;
+/**
+ * One entry of the principal's calendar. An event is held by a community (`community`) or by a person (`host`, Events Hosted by a Person), never both. A `mine` entry carries the event and the registration as its holder last answered them, or, for an event the principal hosts (`hosting`), as the VTA holds it; a `notified` entry carries only what its notification states (VTI-CAL-020), and never a title. An action item entry (`actionItem`, 0.3) is `mine`, held by a community, its `eventId` the meeting the item came from and its period the instant it is due (VTI-CAL-024). A session entry (`session`, 0.4) is `mine`, held by a community, its `eventId` and `event` the session's event and its period the session's (VTI-CAL-082).
+ */
+export type VtaCalendarEntry = {
+  [k: string]: unknown | undefined;
+};
+/**
+ * What a feed carries of each `mine` entry (VTI-CAL-053). `busy`: only that time is taken. `titles`: the title and the times. `titlesAndPlaces`: also the place summary — never the access details. A `notified` entry is carried, where the feed includes the tier, only as busy time.
+ */
+export type VtaCalendarFeedDetail = "busy" | "titles" | "titlesAndPlaces";
+/**
+ * Opaque identifier of a feed: `feed_` followed by 16 to 64 base64url characters. It is not the feed's address.
+ */
+export type VtaCalendarFeedId = string;
+/**
+ * An RFC 3339 instant in UTC, whole seconds.
+ */
+export type VtaCalendarInstant = string;
+/**
+ * Opaque identifier of a kept receipt: `rcpt_` followed by 16 to 64 base64url characters.
+ */
+export type VtaCalendarReceiptId = string;
+/**
+ * Reminder offsets, distinct. Empty means no reminders.
+ *
+ * @maxItems 4
+ */
+export type VtaCalendarReminderList =
+  | []
+  | [VtaCalendarReminderMinutes]
+  | [VtaCalendarReminderMinutes, VtaCalendarReminderMinutes]
+  | [VtaCalendarReminderMinutes, VtaCalendarReminderMinutes, VtaCalendarReminderMinutes]
+  | [VtaCalendarReminderMinutes, VtaCalendarReminderMinutes, VtaCalendarReminderMinutes, VtaCalendarReminderMinutes];
+/**
+ * A reminder's offset: how many minutes before the event's start it is due. At most four weeks.
+ */
+export type VtaCalendarReminderMinutes = number;
+/**
+ * Where an entry's reminders come from (VTI-CAL-041). `alert`: the principal set them for this event. `event`: the event's suggested reminders. `default`: the context's default. `none`: the entry is not reminded of (VTI-CAL-040).
+ */
+export type VtaCalendarReminderSource = "alert" | "event" | "default" | "none";
+/**
+ * How one community's read went. `read`: answered. `notSyncing`: the context's `sync` is off. `unavailable`: the community did not answer; the VTA tries again later. `refused`: the community refused the read (for example, the member has left).
+ */
+export type VtaCalendarSyncStatus = "read" | "notSyncing" | "unavailable" | "refused";
+/**
+ * `mine`: an event the principal holds a registration for, read from its community as the member (VTI-CAL-011). `notified`: an event the VTA holds only an `event` notification for, shown only as the notification states it (VTI-CAL-020).
+ */
+export type VtaCalendarTier_VtaCalendarV0_1 = "mine" | "notified";
+/**
+ * `mine`: an event the principal holds a registration for, read from its community as the member (VTI-CAL-011) or from its host as the invitee (VTI-PEV-030), or an event the principal hosts (VTI-CAL-025). `notified`: an event the VTA holds only an `event` notification for, shown only as the notification states it (VTI-CAL-020).
+ */
+export type VtaCalendarTier_VtaCalendarV0_4 = "mine" | "notified";
 /**
  * The protocol a message travelled in, as the mediator detected it from the wire form. `didcomm` is DIDComm v2 (JWE/JWS); `didcommV1` is a DIDComm v1 envelope; `tsp` is a Trust Spanning Protocol message; `other` is anything the mediator could not classify.
  */
@@ -3608,6 +3717,31 @@ export interface EventAudience {
    * @maxItems 32
    */
   partners?: [PartnerDid, ...PartnerDid[]];
+}
+/**
+ * What a receipt says of the event a registration belongs to: enough for the registrant's agent to show it as it was when the community answered (VTI-EVT-092).
+ */
+export interface EventRef {
+  eventId: EventId;
+  title: EventTitle;
+  when: When;
+  status: EventLifecycle;
+  sequence: number;
+  /**
+   * The reminders the event's hosts suggest, as minutes before its start, so the registrant's agent can fire them without reading the event again (VTI-CAL-041). Absent where the hosts suggest none.
+   *
+   * @maxItems 4
+   */
+  suggestedReminderMinutes?:
+    | []
+    | [ReminderMinutes]
+    | [ReminderMinutes, ReminderMinutes]
+    | [ReminderMinutes, ReminderMinutes, ReminderMinutes]
+    | [ReminderMinutes, ReminderMinutes, ReminderMinutes, ReminderMinutes];
+  /**
+   * The event's coarse place hint, never an address (VTI-EVT-062). Absent where the event has none.
+   */
+  placeSummary?: PlaceSummary;
 }
 /**
  * One party asked to speak at one session. On the programme only an `accepted` speaker is shown, by `displayName` and `identifier`; an `invited` one is shown only to the event's hosts and to the party (VTI-EVT-305, 306).
@@ -6218,6 +6352,189 @@ export interface VotingParameters {
   votingKey: Multibase;
 }
 /**
+ * An action item a meeting gave the principal, as their community last answered it (vtc/events/meeting/actions/list, VTI-EVT-267), shown at its due date (VTI-CAL-024). Never another member's item.
+ */
+export interface VtaCalendarActionItem {
+  actionId: MeetingActionItemId;
+  /**
+   * What is to be done, as the community answered it. Plain text.
+   */
+  title: string;
+  /**
+   * When it is due; an item with no due date is not a calendar entry.
+   */
+  dueAt: VtaCalendarInstant;
+  status: MeetingActionStatus;
+}
+/**
+ * The principal's own reminders for one event (VTI-CAL-041).
+ */
+export interface VtaCalendarAlert {
+  contextId: VtaCalendarContextId;
+  community: VtaCalendarDid;
+  eventId: EventId;
+  /**
+   * Empty: no reminders for this event.
+   */
+  reminderMinutes: VtaCalendarReminderList;
+}
+/**
+ * The principal's choice to share busy times with one booking page, for one context.
+ */
+export interface VtaCalendarBusyShare {
+  contextId: VtaCalendarContextId;
+  target: VtaCalendarBusyTarget;
+  /**
+   * Whether busy times are shared.
+   */
+  enabled: boolean;
+  /**
+   * When the VTA last sent busy times to the target.
+   */
+  lastSharedAt?: VtaCalendarInstant;
+}
+/**
+ * A booking page the principal shares busy times with (VTI-CAL-060): the DID holding it and its identifier there.
+ */
+export interface VtaCalendarBusyTarget {
+  holder: VtaCalendarDid;
+  /**
+   * The booking page's identifier at its holder.
+   */
+  pageId: string;
+}
+/**
+ * A feed for a calendar application (VTI-CAL-050 – 055), as a party with standing in every context it covers sees it. Never its address, which only feeds/create returns.
+ */
+export interface VtaCalendarFeed {
+  feedId: VtaCalendarFeedId;
+  /**
+   * What the principal calls it: "Phone calendar". Plain text.
+   */
+  label: string;
+  /**
+   * The contexts the feed covers.
+   *
+   * @minItems 1
+   * @maxItems 32
+   */
+  contextIds: [VtaCalendarContextId, ...VtaCalendarContextId[]];
+  detail: VtaCalendarFeedDetail;
+  /**
+   * The tiers the feed carries.
+   *
+   * @minItems 1
+   * @maxItems 2
+   */
+  tiers: [VtaCalendarTier_VtaCalendarV0_1] | [VtaCalendarTier_VtaCalendarV0_1, VtaCalendarTier_VtaCalendarV0_1];
+  createdAt: VtaCalendarInstant;
+  expiresAt: VtaCalendarInstant;
+  revokedAt?: VtaCalendarInstant;
+  /**
+   * When a calendar application last read it (VTI-CAL-054).
+   */
+  lastFetchedAt?: VtaCalendarInstant;
+  /**
+   * How many times it has been read.
+   */
+  fetchCount: number;
+}
+/**
+ * When an entry happens, as instants: computed by the VTA from the event's local start, zone and duration as the community last answered them, or taken from the notification's period for a `notified` entry. An action item entry starts and ends at its due instant.
+ */
+export interface VtaCalendarPeriod {
+  startsAt: VtaCalendarInstant;
+  endsAt: VtaCalendarInstant;
+}
+/**
+ * A daily period in which the VTA fires no reminder (VTI-CAL-042), read in `timeZone`. A period whose `endsAt` is earlier than its `startsAt` runs past midnight.
+ */
+export interface VtaCalendarQuietHours {
+  startsAt: VtaCalendarClock;
+  endsAt: VtaCalendarClock;
+  timeZone: TimeZoneId;
+}
+/**
+ * A community's signed reply the VTA keeps for its principal, exactly as received (VTI-CAL-030).
+ */
+export interface VtaCalendarReceipt {
+  receiptId: VtaCalendarReceiptId;
+  contextId: VtaCalendarContextId;
+  /**
+   * The reply's issuer, whose proof the VTA verified.
+   */
+  community: VtaCalendarDid;
+  /**
+   * The event the reply names.
+   */
+  eventId?: EventId;
+  /**
+   * The reply document's Type URI, a `#response` of a vtc/events task. Any scheme a Type URI may take.
+   */
+  replyType: string;
+  receivedAt: VtaCalendarInstant;
+  /**
+   * The reply document, exactly as received, proof included, for a reader to verify itself.
+   */
+  document: {};
+}
+/**
+ * A session of an event the principal put on their personal agenda (VTI-CAL-080 – 084), as the community last answered it. Held only at the VTA.
+ */
+export interface VtaCalendarSession {
+  sessionId: EventSessionId;
+  title: EventSessionTitle;
+  track?: EventSessionTrack;
+  seat: VtaCalendarAgendaSeat;
+  /**
+   * The session was cancelled, or its event was, or the principal's registration is no longer going (VTI-CAL-084). Absent means false.
+   */
+  cancelled?: boolean;
+}
+/**
+ * A trust context's calendar settings (VTI-CAL-070).
+ */
+export interface VtaCalendarSettings {
+  contextId: VtaCalendarContextId;
+  /**
+   * Whether the VTA reads the events of the communities the principal belongs to in this context (VTI-CAL-010). False until the principal chooses.
+   */
+  sync: boolean;
+  /**
+   * Offsets for events that suggest none (VTI-CAL-041).
+   */
+  defaultReminderMinutes: VtaCalendarReminderList;
+  quietHours?: VtaCalendarQuietHours;
+  /**
+   * Absent until the settings are first changed.
+   */
+  updatedAt?: VtaCalendarInstant;
+  /**
+   * The party that last changed them (VTI-CAL-070).
+   */
+  updatedBy?: VtaCalendarDid;
+}
+/**
+ * One community's read.
+ */
+export interface VtaCalendarSyncResult {
+  contextId: VtaCalendarContextId;
+  community: VtaCalendarDid;
+  status: VtaCalendarSyncStatus;
+  /**
+   * Entries added or changed by this read.
+   */
+  changed?: number;
+  /**
+   * When the community last answered a read.
+   */
+  lastReadAt?: VtaCalendarInstant;
+  /**
+   * `refused` only: the community's error code.
+   */
+  code?: string;
+}
+/**
  * An opaque, gateway-issued reference to a device's push channel (push wake-up binding, https://trusttasks.org/binding/push/0.1). The push gateway returns it to the device at registration; the device conveys it to its VTA (device/set-wake), and the VTA provisions it to authorized triggers (its mediator and/or itself). The raw platform push token (APNs/FCM/WebPush) is held ONLY by the gateway and is never represented here — the handle abstracts the platform, so adding new push methods (e.g. PWA Web Push) needs no change to triggers or VTA config. A handle is a bearer capability to *request* a wake (subject to the gateway's allowlist), never to read the channel.
  */
 export interface WakeHandle {
@@ -6299,6 +6616,18 @@ export interface WebvhServerRecord {
   createdAt: string;
   updatedAt: string;
   ext?: Ext;
+}
+/**
+ * When the event happens, in JSCalendar's terms. `start` is local time in `timeZone`; `duration` is how long it lasts. With `showWithoutTime` true it is an all-day event: `start`'s time MUST be `T00:00:00` and `duration` whole days (VTI-EVT-005).
+ */
+export interface When {
+  start: LocalDateTime;
+  timeZone: TimeZoneId;
+  duration: JSCalendarDuration;
+  /**
+   * An all-day event. Absent means false.
+   */
+  showWithoutTime?: boolean;
 }
 /**
  * The outcome of one write within a `vta/app-state/put-many` batch. Per-record rather than per-batch, because the default batch mode applies each write on its own merits: a caller flushing ten unrelated edits needs to know which one conflicted, not merely that something did.

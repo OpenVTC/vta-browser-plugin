@@ -568,7 +568,11 @@ test("coverage against the agent's surface is recorded, not discovered", () => {
   // `vta/dids/{list,get,methods/list}` (vta/dids.ts, +3), and the retired
   // `vta/webvh/dids/list` no longer spoken (−1) — every "which DIDs" question
   // asked once, whatever the method.
-  const expected = 247;
+  // 247 → 259, resynced from vta-sdk 0.97.0 (canonical total 424): the
+  // member's calendar (calendar/index.ts) — `vta/calendar/{list,sync,export}`,
+  // `settings/{show,update}`, `busy/share`, `feeds/{create,list,revoke}`,
+  // `receipts/list` and `alerts/{set,clear}` (+12).
+  const expected = 259;
   assert.equal(
     implemented.size,
     expected,
