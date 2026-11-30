@@ -275,6 +275,10 @@ export type EventId = string;
  */
 export type EventInstant = string;
 /**
+ * `event`: anything that happens at a time — a meetup, a workshop, a social. `meeting`: an event that may also carry an agenda, a chair, a quorum, minutes and motions; tasks that only mean something for a meeting refuse an event. Fixed for the event's life (VTI-EVT-003).
+ */
+export type EventKind = "event" | "meeting";
+/**
  * `draft`: seen only by its hosts, changes freely, takes no registrations. `published`: seen by its audience, takes registrations; its roster setting is fixed. `cancelled`: will not happen; kept so registrants and their agents see it was cancelled, and takes no registrations. Whether a published event has ended is read from its time, never stored (VTI-EVT-004).
  */
 export type EventLifecycle = "draft" | "published" | "cancelled";
@@ -957,6 +961,18 @@ export type RecordValidUntil = string;
  */
 export type RecordWrittenAt = string;
 /**
+ * An answer to a question: a string for `text` and `choice`, a boolean for `boolean`.
+ */
+export type RegistrationAnswer = string | boolean;
+/**
+ * Opaque identifier of one registrant's registration for one event: `reg_` followed by 16 to 64 base64url characters. Random and unique within the community; a registrant has at most one registration per event (VTI-EVT-030).
+ */
+export type RegistrationId = string;
+/**
+ * `open`: a member of the audience who registers is going at once (or waitlisted when full). `approval`: a registration is pending until a host decides it. `closed`: no registrations; the event is for information only (VTI-EVT-031).
+ */
+export type RegistrationMode = "open" | "approval" | "closed";
+/**
  * A question's key within its event.
  */
 export type RegistrationQuestionId = string;
@@ -1277,6 +1293,41 @@ export type VtaCalendarTier_VtaCalendarV0_1 = "mine" | "notified";
  * `mine`: an event the principal holds a registration for, read from its community as the member (VTI-CAL-011) or from its host as the invitee (VTI-PEV-030), or an event the principal hosts (VTI-CAL-025). `notified`: an event the VTA holds only an `event` notification for, shown only as the notification states it (VTI-CAL-020).
  */
 export type VtaCalendarTier_VtaCalendarV0_4 = "mine" | "notified";
+/**
+ * A trust context of the VTA, by its identifier.
+ */
+export type VtaEventContextId = string;
+/**
+ * A DID: the event's host (a persona identifier the principal holds), or an invitee's identifier.
+ */
+export type VtaEventDid = string;
+/**
+ * The name a registrant asks to be shown by on a `visible` roster. Never their identifier (VTI-PEV-024).
+ */
+export type VtaEventDisplayName = string;
+/**
+ * An invitation's identifier at its host.
+ */
+export type VtaEventInvitationId = string;
+/**
+ * `active`: in force; its `event` notification stands. `revoked`: the principal revoked it, or the invitee ceased to be a contact of the host; its notification is withdrawn (VTI-PEV-012).
+ */
+export type VtaEventInvitationStatus = "active" | "revoked";
+/**
+ * Reminder offsets the host suggests, in minutes before the start, distinct. The invitee's own VTA decides whether to use them (VTI-CAL-041).
+ *
+ * @maxItems 4
+ */
+export type VtaEventReminderList =
+  | []
+  | [ReminderMinutes]
+  | [ReminderMinutes, ReminderMinutes]
+  | [ReminderMinutes, ReminderMinutes, ReminderMinutes]
+  | [ReminderMinutes, ReminderMinutes, ReminderMinutes, ReminderMinutes];
+/**
+ * The roster setting of an event a VTA holds: `visible`, in which registrants who are `going` or `maybe` see one another by display name; or `hidden`, in which no registrant sees another. Fixed at publish (VTI-EVT-051). A VTA offers no `anonymous` (VTI-PEV-002).
+ */
+export type VtaEventRoster = "visible" | "hidden";
 /**
  * Who gave an answer: the invitee themselves, or the invitee's agent from their calendar (VTI-PEV-054). Told only to that invitee.
  */
@@ -2705,6 +2756,13 @@ export interface ClaimSelector {
    * @maxItems 32
    */
   issuers?: string[];
+}
+/**
+ * A code of conduct a registrant acknowledges before the registration is accepted (VTI-EVT-035). `sha256` pins the text acknowledged.
+ */
+export interface CodeOfConduct {
+  url: string;
+  sha256: string;
 }
 /**
  * One runtime configuration key as the maintainer currently sees it, after resolving whatever layered overlay it uses.
@@ -5299,6 +5357,12 @@ export interface RegisteredInstance {
   ext?: Ext;
 }
 /**
+ * Answers keyed by `questionId`.
+ */
+export interface RegistrationAnswers {
+  [k: string]: RegistrationAnswer | undefined;
+}
+/**
  * A question a registrant answers when registering. Answers are read by the event's hosts only, and are deleted on the event's retention schedule (VTI-EVT-034, VTI-EVT-090).
  */
 export interface RegistrationQuestion {
@@ -5449,6 +5513,268 @@ export interface RegistrationQuestion {
    * The registration is refused without an answer. Absent means false.
    */
   required?: boolean;
+}
+/**
+ * How the event takes registrations (VTI-EVT-031 – 036).
+ */
+export interface RegistrationSettings {
+  mode: RegistrationMode;
+  /**
+   * The most people who may be going, plus-ones included. Absent means no limit.
+   */
+  capacity?: number;
+  /**
+   * Registrations beyond `capacity` are waitlisted, and the first on the waitlist becomes going when a place frees (VTI-EVT-033). Absent means false: a registration beyond capacity is refused.
+   */
+  waitlist?: boolean;
+  /**
+   * The most guests a registrant may bring. Absent means 0.
+   */
+  plusOnes?: number;
+  /**
+   * Registrations are refused before this. Absent means from publication.
+   */
+  opensAt?: EventInstant;
+  /**
+   * Registrations and changes are refused after this, except withdrawal (VTI-EVT-037). Absent means at the event's start.
+   */
+  closesAt?: EventInstant;
+  /**
+   * @maxItems 20
+   */
+  questions?:
+    | []
+    | [RegistrationQuestion]
+    | [RegistrationQuestion, RegistrationQuestion]
+    | [RegistrationQuestion, RegistrationQuestion, RegistrationQuestion]
+    | [RegistrationQuestion, RegistrationQuestion, RegistrationQuestion, RegistrationQuestion]
+    | [RegistrationQuestion, RegistrationQuestion, RegistrationQuestion, RegistrationQuestion, RegistrationQuestion]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ];
+  codeOfConduct?: CodeOfConduct;
 }
 /**
  * A key a patch declined to apply, with the reason.
@@ -6595,6 +6921,124 @@ export interface VtaCalendarSyncResult {
    * `refused` only: the community's error code.
    */
   code?: string;
+}
+/**
+ * An event a VTA holds for its principal, outside any community (VTI-PEV-001). As the principal's clients see it.
+ */
+export interface VtaEvent {
+  eventId: EventId;
+  /**
+   * The trust context the event is held in: the host's (VTI-PEV-001).
+   */
+  contextId: VtaEventContextId;
+  /**
+   * The persona identifier the event is held under. Invitations name it as the thing's holder (VTI-NTF-068) and invitees address it.
+   */
+  host: VtaEventDid;
+  kind: EventKind;
+  status: EventLifecycle;
+  title: EventTitle;
+  description?: EventDescription;
+  when: When;
+  placeSummary?: PlaceSummary;
+  /**
+   * Released only to the principal and to invitees whose registration is `going` (VTI-PEV-024). Present only in vta/events/show.
+   */
+  access?: AccessDetails;
+  registration: RegistrationSettings;
+  roster: VtaEventRoster;
+  suggestedReminderMinutes?: VtaEventReminderList;
+  /**
+   * Places taken: `going` registrations and their guests.
+   */
+  goingCount?: number;
+  /**
+   * Invitations in force.
+   */
+  invitationCount?: number;
+  /**
+   * True when `going` registrations and their guests reach `capacity`.
+   */
+  full?: boolean;
+  /**
+   * Raised on every change of time, access details, status or kind after publication (VTI-EVT-006).
+   */
+  sequence: number;
+  cancelReason?: string;
+  publishedAt?: EventInstant;
+  cancelledAt?: EventInstant;
+  createdAt: EventInstant;
+  updatedAt: EventInstant;
+}
+/**
+ * One invitation: a contact of the host the principal named (VTI-PEV-010).
+ */
+export interface VtaEventInvitation {
+  invitationId: VtaEventInvitationId;
+  eventId: EventId;
+  /**
+   * The invitee's identifier: the notification's audience and the only signer the host accepts invitee operations from for this event (VTI-PEV-020).
+   */
+  invitee: VtaEventDid;
+  status: VtaEventInvitationStatus;
+  createdAt: EventInstant;
+  updatedAt: EventInstant;
+}
+/**
+ * An event as an invitee sees it: no access details (those are vta/events/invitee/access/show, to `going` registrants), no counts of invitations and no other invitee (VTI-PEV-041).
+ */
+export interface VtaEventInviteeView {
+  eventId: EventId;
+  host: VtaEventDid;
+  kind: EventKind;
+  status: EventLifecycle;
+  title: EventTitle;
+  description?: EventDescription;
+  when: When;
+  placeSummary?: PlaceSummary;
+  registration: RegistrationSettings;
+  roster: VtaEventRoster;
+  suggestedReminderMinutes?: VtaEventReminderList;
+  /**
+   * True when no place is free. Never the count itself.
+   */
+  full?: boolean;
+  sequence: number;
+  cancelReason?: string;
+}
+/**
+ * An invitee's registration for an event a VTA holds. At most one per invitee per event (VTI-EVT-030).
+ */
+export interface VtaEventRegistration {
+  registrationId: RegistrationId;
+  eventId: EventId;
+  /**
+   * The invitee's identifier. Shown to the principal and the registrant alone (VTI-PEV-024).
+   */
+  registrantDid: VtaEventDid;
+  displayName?: VtaEventDisplayName;
+  status: RegistrationStatus;
+  guests: number;
+  /**
+   * Present only to the principal and the registrant (VTI-PEV-041).
+   */
+  answers?: RegistrationAnswers;
+  codeOfConductAcknowledged?: string;
+  waitlistPosition?: number;
+  /**
+   * The roster setting the registration was made under (VTI-EVT-052).
+   */
+  roster: VtaEventRoster;
+  /**
+   * The event's `sequence` when the registration last changed.
+   */
+  eventSequence: number;
+  /**
+   * A note the principal gave with a decision, shown to the registrant.
+   */
+  note?: string;
+  createdAt: EventInstant;
+  updatedAt: EventInstant;
 }
 /**
  * One candidate time's answer.

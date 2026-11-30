@@ -43,7 +43,7 @@ import type { CSSProperties } from "react";
 export type IconName =
   // Sections, one per `SectionId`.
   | "contexts" | "keys" | "dids" | "did-templates"
-  | "credentials" | "persona" | "memory" | "app-state" | "rooms" | "notifications" | "calendar" | "findtime"
+  | "credentials" | "persona" | "memory" | "app-state" | "rooms" | "notifications" | "calendar" | "findtime" | "events"
   | "services" | "mediator" | "maintenance" | "audit"
   | "access" | "approvals" | "policy" | "sessions"
   // Attribute families, one per `AttributeFamily`.
@@ -90,6 +90,9 @@ const PATHS: Record<IconName, string> = {
   // A clock face: a time to be found.
   findtime:
     "M12 4.6a7.4 7.4 0 1 0 0 14.8 7.4 7.4 0 0 0 0-14.8zM12 8v4.2l2.8 1.8",
+  // A star in a box: an event.
+  events:
+    "M4.8 5.6h14.4v13.8H4.8zM12 9.2l1.1 2.3 2.5.3-1.8 1.7.5 2.5L12 14.8l-2.3 1.2.5-2.5-1.8-1.7 2.5-.3z",
   services:
     "M7.9 6.4h5.9a2.9 2.9 0 0 1 0 5.8h-3.6a2.9 2.9 0 0 0 0 5.8h5.9",
   // A hub with three spokes: a relay, and the accounts whose mail it carries.

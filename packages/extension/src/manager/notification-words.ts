@@ -41,7 +41,7 @@ export function notificationTarget(kind: string, openWith: string, subjectId: st
   switch (kind) {
     case "event":
       return byAgent
-        ? { at: "console", section: "calendar", words: "Open in your calendar" }
+        ? { at: "console", section: "events", words: "Open in Events" }
         : { at: "portal", route: `#/events/${id}`, words: "Open the event in the community's portal" };
     case "findTime":
       return { at: "console", section: "findtime", words: "Answer it in Find a time" };
