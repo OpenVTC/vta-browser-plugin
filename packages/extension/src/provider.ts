@@ -4,6 +4,9 @@
 // `window.postMessage` using the bridge protocol.
 
 import type {
+  NotificationsPageOp,
+  PageInvitationAnswerView,
+  PageNotificationsView,
   ApproveDecisionParams,
   ApproveStepUpParams,
   ApproverIdentityParams,
@@ -233,6 +236,28 @@ interface VtaWallet {
    *  there and sent by the wallet to the ballot box, so the page never sees a
    *  choice — nor, from `vote`, whether a vote was cast. */
   elections: VtaWalletElections;
+  /** The member's held notifications of the events programme's kinds, for the
+   *  community's own portal. Refused unless this page's origin is the
+   *  `SignInPortal` of `hostDid`'s DID document. Only the reference is given —
+   *  identifier, the task that opens it, audience, period, status — never who
+   *  sent it; an invitation only the member's own key may answer is answered in
+   *  the wallet's own window. */
+  notifications: VtaWalletNotifications;
+}
+
+/** `window.vtaWallet.notifications`. `member` is the DID the page says is
+ *  signed in: a hint among the wallet's identities there. */
+export interface VtaWalletNotifications {
+  /** The notifications the member's agent holds that this community holds the
+   *  thing of, addressed to the member's identity here: `event`, `bookingHost`,
+   *  `schedulingPoll`, `eventFeedback`, `eventSpeaker`, or those of `kinds`.
+   *  Never prompts and tells nobody anything. */
+  list(p: { hostDid: string; member?: string; kinds?: string[] }): Promise<PageNotificationsView>;
+  /** Answer an invitation to host a team booking page or to speak, by its
+   *  `recordId`: the member decides in the wallet's window (and, accepting to
+   *  speak, gives the name the programme shows), and the wallet signs as them
+   *  and sends it. A refusal or a closed window rejects. */
+  answer(p: { hostDid: string; recordId: string; accept: boolean; member?: string }): Promise<PageInvitationAnswerView>;
 }
 
 /** `window.vtaWallet.elections`. `member` is the DID the page says is signed
@@ -552,6 +577,7 @@ function call<T>(
     | DirectoryPageOp
     | GitPageOp
     | ElectionsPageOp
+    | NotificationsPageOp
     | Record<string, never>,
 ): Promise<T> {
   const id = crypto.randomUUID();
@@ -878,6 +904,25 @@ if (!window.vtaWallet) {
           op: "presentCredential",
           hostDid: p.hostDid,
           fields: Array.isArray(p.fields) ? [...p.fields] : p.fields,
+          ...(p.member !== undefined ? { member: p.member } : {}),
+        }),
+    },
+    notifications: {
+      // Only the members the channel takes: anything else the page adds is
+      // dropped here, and refused by the background if it got through.
+      list: (p) =>
+        call<PageNotificationsView>("notifications", {
+          op: "list",
+          hostDid: p.hostDid,
+          ...(p.member !== undefined ? { member: p.member } : {}),
+          ...(p.kinds !== undefined ? { kinds: Array.isArray(p.kinds) ? [...p.kinds] : p.kinds } : {}),
+        }),
+      answer: (p) =>
+        call<PageInvitationAnswerView>("notifications", {
+          op: "answer",
+          hostDid: p.hostDid,
+          recordId: p.recordId,
+          accept: p.accept,
           ...(p.member !== undefined ? { member: p.member } : {}),
         }),
     },

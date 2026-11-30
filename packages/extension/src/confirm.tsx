@@ -30,6 +30,7 @@ import { RoomConsent } from "./room-consent.js";
 import { DirectoryConsent } from "./directory-consent.js";
 import { GitConsent } from "./git-consent.js";
 import { ElectionConsent } from "./election-consent.js";
+import { NotificationConsent } from "./notification-consent.js";
 import { consentResultSender } from "./consent-result.js";
 import { DidQrButton } from "./did-qr-view.js";
 import { SessionKeyNotice } from "./session-key-notice.js";
@@ -72,6 +73,10 @@ const isGitConsent = params.get("kind") === "git";
 // portal: taking a ticket, the ballot, and how the vote went
 // (`election-consent.tsx`). The ballot exists only in this window.
 const isElectionConsent = params.get("kind") === "election";
+// `kind=notification` selects answering an invitation only the member's own
+// key may answer — hosting a booking page, speaking — from a community's
+// portal (`notification-consent.tsx`).
+const isNotificationConsent = params.get("kind") === "notification";
 /** Wallet sign-in from a trigger link (sign-in-view.tsx). Names a flow id and
  *  nothing else; the link and the origin stay in the background's record. */
 const signInFlowId = params.get("kind") === "sign-in" ? params.get("flow") : null;
@@ -1470,6 +1475,17 @@ if (root) {
               // The ballot window stays to show the cast's progress.
               { keepOpen: d.keepOpen === true },
             )
+          }
+        />
+      ) : isNotificationConsent ? (
+        <NotificationConsent
+          consentId={consentId}
+          decide={(ok, text) =>
+            void sendConsentResult({
+              approved: ok,
+              remember: false,
+              ...(ok && text !== undefined ? { answerText: text } : {}),
+            })
           }
         />
       ) : isGitConsent ? (

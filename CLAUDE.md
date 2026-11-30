@@ -1894,6 +1894,25 @@ presenting a membership without the member's click; letting a page drive
 `vta/notifications/*` (`page-task-policy.ts` refuses the prefix); or
 re-serialising a document before depositing it.
 
+**A portal sees the events programme's notifications as references only.**
+`window.vtaWallet.notifications.{list, answer}` (`notifications-page.ts`,
+`notifications-page-offscreen.ts`) hands a community's portal the notifications
+the member's agent holds of the kinds `event`, `bookingHost`, `schedulingPoll`,
+`eventFeedback` and `eventSpeaker` (VTI-NTF-064 – 077) — only those whose thing
+that community holds, addressed to the identity the member signs in with there,
+after the same portal and identity gates as the directory. A page gets the
+subject id, `openWith`, audience, period, status and whether `answer` takes it:
+never the originator, the relayers or the delivering document, and nothing is
+sent to anyone because of a list (VTI-NTF-053). `answer` is for an invitation
+only the member's own key may answer — hosting a team booking page
+(`hosts/{accept,leave}`) or speaking (`speakers/{accept,decline}`): the page
+names a record, the kind and subject are read afresh from the agent, the person
+decides in `confirm.html?kind=notification` (and types the name a speaker is
+shown by, carried back as `answerText`), and the agent signs as the member's
+vault entry before the wallet posts it. **What breaks it:** taking the kind,
+subject or community from the page; letting a page supply the speaker's name;
+listing another community's or another identity's notifications.
+
 ## A consent window reports its decision before it closes (VTI-40)
 
 Every consent surface — site consent, task consent, the WebAuthn approver and

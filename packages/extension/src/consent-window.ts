@@ -52,6 +52,7 @@ export type ConsentDecision = (
   ballot?: unknown,
   reactionGrant?: boolean,
   sessionGrant?: boolean,
+  answerText?: string,
 ) => void;
 
 /** The subset of `chrome.windows` this file drives — narrow so a test can
@@ -168,6 +169,7 @@ export function deliverConsentResult(
     ballot?: unknown;
     reactionGrant?: boolean;
     sessionGrant?: boolean;
+    answerText?: string;
   },
 ): boolean {
   const decision = pending.get(result.consentId);
@@ -191,6 +193,8 @@ export function deliverConsentResult(
     ballot,
     result.approved && result.reactionGrant === true,
     result.approved && result.sessionGrant === true,
+    // Text the member typed in the wallet's own window (a speaker's name).
+    result.approved && typeof result.answerText === "string" ? result.answerText : undefined,
   );
   return true;
 }

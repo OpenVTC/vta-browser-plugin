@@ -59,6 +59,11 @@ import {
 } from "./directory-page.js";
 import { GIT_CONSENT_PREFIX, GitPageGates, type GitConsentView } from "./git-page.js";
 import {
+  NOTIFICATION_CONSENT_PREFIX,
+  NotificationsPageGates,
+  type NotificationAnswerConsentView,
+} from "./notifications-page.js";
+import {
   ELECTION_CONSENT_PREFIX,
   ELECTION_PROGRESS_PREFIX,
   ElectionsPageGates,
@@ -198,6 +203,10 @@ import {
   OFFSCREEN_DIRECTORY_PAGE,
   type OffscreenDirectoryPageResponse,
   type RuntimeDirectoryPageRequest,
+  RUNTIME_NOTIFICATIONS_PAGE,
+  OFFSCREEN_NOTIFICATIONS_PAGE,
+  type OffscreenNotificationsPageResponse,
+  type RuntimeNotificationsPageRequest,
   RUNTIME_GIT_PAGE,
   OFFSCREEN_GIT_PAGE,
   type OffscreenGitPageResponse,
@@ -1123,6 +1132,61 @@ const directoryPageGates = new DirectoryPageGates({
   async saveMarksGrant(grant) {
     await chrome.storage.local.set({ [`${MARKS_GRANT_PREFIX}${grant.hostDid}`]: grant });
   },
+  now: () => Date.now(),
+});
+
+// ── A page's `window.vtaWallet.notifications` ───────────────────────────────
+//
+// The member's held notifications of the events programme's kinds, for the
+// community's portal, and answering an invitation only the member's own key
+// may answer. The gates are `notifications-page.ts`; this wires them up.
+
+/** Raise an invitation prompt and wait. Closed or unopened is a denial. */
+async function requestNotificationConsent(
+  view: NotificationAnswerConsentView,
+): Promise<{ approved: boolean; answerText?: string }> {
+  const consentId = crypto.randomUUID();
+  await chrome.storage.session.set({ [`${NOTIFICATION_CONSENT_PREFIX}${consentId}`]: view });
+  const url = `${chrome.runtime.getURL("confirm.html")}?cid=${consentId}&kind=notification`;
+  const bounds = await consentWindowBounds(460);
+  return new Promise((resolve) => {
+    let settled = false;
+    const settle = (approved: boolean, answerText?: string) => {
+      if (settled) return;
+      settled = true;
+      pendingConsents.delete(consentId);
+      void chrome.storage.session.remove(`${NOTIFICATION_CONSENT_PREFIX}${consentId}`);
+      resolve(approved ? { approved: true, ...(answerText !== undefined ? { answerText } : {}) } : { approved: false });
+    };
+    pendingConsents.set(consentId, (approved, _remember, _prf, _did, _rooms, _credential, _ballot, _reaction, _session, text) =>
+      settle(approved, text),
+    );
+    openConsentWindow({ url, bounds, deny: () => settle(false), tag: "[pnm notifications]", what: "invitation window" });
+  });
+}
+
+const notificationsPageGates = new NotificationsPageGates({
+  async active() {
+    const active = await readActiveConnection();
+    if (!active.ok) return { ok: false, error: active.error, code: "notConnected" };
+    return {
+      ok: true,
+      vta: { vtaDid: active.conn.vtaDid, ...(active.conn.restBaseUrl ? { restBaseUrl: active.conn.restBaseUrl } : {}) },
+    };
+  },
+  async offscreen(vta, params) {
+    await ensureOffscreenDocument();
+    const reply = (await chrome.runtime.sendMessage({
+      target: OFFSCREEN_TARGET,
+      type: OFFSCREEN_NOTIFICATIONS_PAGE,
+      vtaDid: vta.vtaDid,
+      ...(vta.restBaseUrl ? { restBaseUrl: vta.restBaseUrl } : {}),
+      params,
+    })) as OffscreenNotificationsPageResponse | undefined;
+    return reply ?? { ok: false, error: "the offscreen document did not answer", code: "walletUnavailable" };
+  },
+  canReach: (url) => hasOriginPermission(url),
+  prompt: requestNotificationConsent,
   now: () => Date.now(),
 });
 
@@ -4334,6 +4398,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const req = message as RuntimeDirectoryPageRequest;
     // `origin` was overwritten above with the browser-attested one.
     directoryPageGates
+      .handle(req.origin, req.params)
+      .then(sendResponse)
+      .catch((e: unknown) => sendResponse(pageFailure(e)));
+    return true; // async sendResponse
+  }
+
+  if (msgType === RUNTIME_NOTIFICATIONS_PAGE) {
+    const req = message as RuntimeNotificationsPageRequest;
+    // `origin` was overwritten above with the browser-attested one.
+    notificationsPageGates
       .handle(req.origin, req.params)
       .then(sendResponse)
       .catch((e: unknown) => sendResponse(pageFailure(e)));
