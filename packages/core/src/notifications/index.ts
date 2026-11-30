@@ -271,3 +271,66 @@ export function notifiedElectionOf(held: HeldNotification): NotifiedElection | n
 
 /** The `vtc/elections/show` version this library opens an election with. */
 export const ELECTION_OPEN_WITH = ELECTIONS_SHOW;
+
+// ─── The events programme's kinds ───────────────────────────────────────────
+
+/** The kinds a community issues for its events, meetings, polls and booking
+ *  pages (VTI-NTF-064 – 077, Appendix G): an invitation to an event, an
+ *  invitation to host a team booking page, a scheduling poll the member may
+ *  answer, a feedback form after an event, and a request to speak. */
+export const EVENT_PROGRAMME_KINDS = ["event", "bookingHost", "schedulingPoll", "eventFeedback", "eventSpeaker"] as const;
+export type EventProgrammeKind = (typeof EVENT_PROGRAMME_KINDS)[number];
+
+/** Whether `kind` is one of {@link EVENT_PROGRAMME_KINDS}. */
+export function isEventProgrammeKind(kind: unknown): kind is EventProgrammeKind {
+  return typeof kind === "string" && (EVENT_PROGRAMME_KINDS as readonly string[]).includes(kind);
+}
+
+/**
+ * A held notification of one of {@link EVENT_PROGRAMME_KINDS}, as much of it as
+ * a member's agent may show before the member opens the thing: where it is
+ * held, its identifier there, the task that opens it, whom it concerns, its
+ * period and whether it still stands — and nothing else (VTI-NTF-003). The
+ * originator, the relayers and the delivering document stay with the wallet.
+ */
+export interface NotifiedReference {
+  recordId: string;
+  kind: EventProgrammeKind;
+  /** The community holding the thing: where it is read from. */
+  community: string;
+  /** Its identifier there: an event, a booking page, a poll, a form or a speaker request. */
+  subjectId: string;
+  /** The Trust Task the notification says opens it. */
+  openWith: string;
+  audience: string;
+  /** The DID the notification, or the relay that delivered it, was addressed to. */
+  addressee: string;
+  revision: number;
+  status: "available" | "withdrawn";
+  validFrom?: string;
+  validUntil?: string;
+  receivedAt: string;
+  dismissed: boolean;
+}
+
+/** {@link NotifiedReference} from a held notification, or `null` when it is
+ *  not of one of {@link EVENT_PROGRAMME_KINDS}. */
+export function notifiedReferenceOf(held: HeldNotification): NotifiedReference | null {
+  const n = held.notification;
+  if (!isEventProgrammeKind(n.kind)) return null;
+  return {
+    recordId: held.recordId,
+    kind: n.kind,
+    community: n.subject.heldBy,
+    subjectId: n.subject.id,
+    openWith: n.subject.openWith,
+    audience: n.audience,
+    addressee: held.addressee,
+    revision: n.revision,
+    status: n.status,
+    ...(n.validFrom !== undefined ? { validFrom: n.validFrom } : {}),
+    ...(n.validUntil !== undefined ? { validUntil: n.validUntil } : {}),
+    receivedAt: held.receivedAt,
+    dismissed: held.state === "dismissed",
+  };
+}

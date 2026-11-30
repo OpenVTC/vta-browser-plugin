@@ -224,6 +224,7 @@ import {
 import { installRoomFilesPort, isNoTrustTaskService, resolveRoomHostEndpoint } from "./room-files-offscreen.js";
 import { runRoomsPageOp } from "./room-page-offscreen.js";
 import { runDirectoryPageOp } from "./directory-page-offscreen.js";
+import { runNotificationsPageOp } from "./notifications-page-offscreen.js";
 import { runGitPageOp } from "./git-page-offscreen.js";
 import { runElectionsPageOp } from "./elections-page-offscreen.js";
 import { pageFailure } from "./page-error.js";
@@ -240,6 +241,9 @@ import {
   OFFSCREEN_DIRECTORY_PAGE,
   type OffscreenDirectoryPageRequest,
   type OffscreenDirectoryPageResponse,
+  OFFSCREEN_NOTIFICATIONS_PAGE,
+  type OffscreenNotificationsPageRequest,
+  type OffscreenNotificationsPageResponse,
   OFFSCREEN_GIT_PAGE,
   OFFSCREEN_ELECTIONS_PAGE,
   type OffscreenElectionsPageRequest,
@@ -792,6 +796,40 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     )
       .then((result) => sendResponse({ ok: true, result } satisfies OffscreenDirectoryPageResponse))
       .catch((e: unknown) => sendResponse(pageFailure(e) satisfies OffscreenDirectoryPageResponse));
+    return true; // async sendResponse
+  }
+  if (msg.type === OFFSCREEN_NOTIFICATIONS_PAGE) {
+    // Only the background sends this, after checking the page is the
+    // community's portal (`notifications-page.ts`); a content script reaching
+    // this listener directly is refused.
+    if (!isExtensionContextSender(sender)) {
+      sendResponse({
+        ok: false,
+        error: "notifications work is asked for by the wallet",
+      } satisfies OffscreenNotificationsPageResponse);
+      return false;
+    }
+    const req = message as OffscreenNotificationsPageRequest;
+    runNotificationsPageOp(
+      {
+        async agent(vtaDid, restBaseUrl) {
+          const { session, holder, service } = await getVtaSession(vtaDid, restBaseUrl);
+          return { sender: session, holder, service };
+        },
+        // The sign-in flow's own listing, so the two agree on who the member is.
+        identities: (vtaDid, restBaseUrl) => listSelfIssued(vtaDid, restBaseUrl),
+        // Notifications are held in the context of the DID they were addressed to.
+        async contextOf(vtaDid, restBaseUrl, did) {
+          const { session, holder, service } = await getVtaSession(vtaDid, restBaseUrl);
+          const dids = await didsList(session, { holder, service });
+          return dids.find((d) => d.did === did)?.contextId ?? null;
+        },
+      },
+      { vtaDid: req.vtaDid, ...(req.restBaseUrl ? { restBaseUrl: req.restBaseUrl } : {}) },
+      req.params,
+    )
+      .then((result) => sendResponse({ ok: true, result } satisfies OffscreenNotificationsPageResponse))
+      .catch((e: unknown) => sendResponse(pageFailure(e) satisfies OffscreenNotificationsPageResponse));
     return true; // async sendResponse
   }
   if (msg.type === OFFSCREEN_ROOMS_PAGE) {

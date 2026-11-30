@@ -68,6 +68,22 @@ const NOT_IN_SDK = [
       "VTA, is the counterparty, so vta-sdk carries no constant for them.",
   },
   {
+    prefix: "https://trusttasks.org/spec/vtc/booking/pages/hosts/",
+    why:
+      "A member answering an invitation to host a team booking page (vtc/invitation-answer.ts): " +
+      "hosts/accept and hosts/leave go to the community's VTC, signed as the member through " +
+      "vault/sign-trust-task. The VTC, not the VTA, is the counterparty, so vta-sdk carries no " +
+      "constant for them.",
+  },
+  {
+    prefix: "https://trusttasks.org/spec/vtc/events/speakers/",
+    why:
+      "A member answering a request to speak (vtc/invitation-answer.ts): speakers/accept and " +
+      "speakers/decline go to the community's VTC, signed as the member through " +
+      "vault/sign-trust-task. The VTC, not the VTA, is the counterparty, so vta-sdk carries no " +
+      "constant for them.",
+  },
+  {
     prefix: "https://trusttasks.org/spec/trust-task-error/",
     why:
       "The error envelope the *service* emits (vta-service/src/trust_tasks/wire_v0_2.rs). " +

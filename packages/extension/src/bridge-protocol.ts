@@ -46,7 +46,8 @@ export type BridgeMethod =
   | "rooms"
   | "directory"
   | "git"
-  | "elections";
+  | "elections"
+  | "notifications";
 
 /** Parameters for `window.vtaWallet.login(...)` (REST SIOPv2).
  *  @deprecated Legacy sign-in (sign-in contract C7); kept working. New pages
@@ -685,6 +686,9 @@ export interface RuntimeConsentResult {
    *  reactions in this room without asking while this room is open". Ignored on a
    *  denial, and on any prompt that did not offer it. */
   sessionGrant?: boolean;
+  /** Invitation prompt only: text the member typed in the wallet's window —
+   *  the name a speaker is shown by. Ignored on a denial. */
+  answerText?: string;
 }
 
 /** confirm popup → background: resolve + verify an RP DID. */
@@ -2913,6 +2917,102 @@ export type RuntimeDirectoryPageResponse =
     }
   | PageFailure;
 
+// ─── The member's held notifications for a page: `window.vtaWallet.notifications`
+//
+// The community's portal shows a member the notifications their agent holds of
+// the events programme's kinds (`event`, `bookingHost`, `schedulingPoll`,
+// `eventFeedback`, `eventSpeaker`; VTI-NTF-064 – 077) — only those this
+// community holds the thing of and addressed to the identity the member signs
+// in with there, and only the reference: identifier, the task that opens it,
+// audience, period, status (VTI-NTF-003). An invitation only the member's own
+// key may answer — hosting a team booking page, speaking at an event — is
+// answered by `answer`: the wallet asks the person in its own window, then
+// signs as the member and sends it (`notifications-page.ts`).
+
+/** page → background, through the content script: one notifications operation. */
+export const RUNTIME_NOTIFICATIONS_PAGE = "vta-wallet/notifications-page" as const;
+
+/** `member` is the DID the page says is signed in: a hint that picks among the
+ *  identities the wallet holds for this community, never adds one. */
+export type NotificationsPageOp =
+  | { op: "list"; hostDid: string; member?: string; kinds?: string[] }
+  | { op: "answer"; hostDid: string; member?: string; recordId: string; accept: boolean };
+
+/** One held notification, as a portal is shown it. */
+export interface PageHeldNotification {
+  /** The agent's record of it: what `answer` names. */
+  recordId: string;
+  kind: string;
+  /** The thing's identifier at the community. */
+  subjectId: string;
+  /** The Trust Task the notification says opens it. */
+  openWith: string;
+  audience: string;
+  status: "available" | "withdrawn";
+  validFrom?: string;
+  validUntil?: string;
+  receivedAt: string;
+  dismissed: boolean;
+  /** Whether `answer` accepts this one: a standing `bookingHost` or `eventSpeaker`. */
+  answerable: boolean;
+}
+
+export interface PageNotificationsView {
+  notifications: PageHeldNotification[];
+}
+
+/** What `answer` did. Only the outcome; the community's reply stays with the wallet. */
+export interface PageInvitationAnswerView {
+  kind: "bookingHost" | "eventSpeaker";
+  subjectId: string;
+  answer: "accepted" | "declined";
+}
+
+export interface RuntimeNotificationsPageRequest {
+  type: typeof RUNTIME_NOTIFICATIONS_PAGE;
+  /** Overwritten by the background with the browser-attested origin. */
+  origin: string;
+  params: NotificationsPageOp;
+}
+
+export type RuntimeNotificationsPageResponse =
+  | { ok: true; result: PageNotificationsView | PageInvitationAnswerView }
+  | PageFailure;
+
+/** background → offscreen: the work behind a page's notifications call, after
+ *  the background checked the page is the community's portal. */
+export const OFFSCREEN_NOTIFICATIONS_PAGE = "offscreen/notifications-page" as const;
+
+export type OffscreenNotificationsPageOp =
+  /** The community's portal origin and Trust-Task endpoint, from its verified DID document. */
+  | { op: "portal"; hostDid: string }
+  /** The identities the member signs in with at this community. */
+  | { op: "members"; hostDid: string }
+  /** The notifications of the programme's kinds the member's agent holds for
+   *  this community, addressed to `member`. */
+  | { op: "list"; hostDid: string; member: string }
+  /** One of them, read afresh from the agent, with the community as the wallet names it. */
+  | { op: "held"; hostDid: string; member: string; recordId: string }
+  /** Sign the answer as `member` and send it. */
+  | {
+      op: "answer";
+      hostDid: string;
+      member: string;
+      recordId: string;
+      accept: boolean;
+      displayName?: string;
+    };
+
+export interface OffscreenNotificationsPageRequest {
+  target: typeof OFFSCREEN_TARGET;
+  type: typeof OFFSCREEN_NOTIFICATIONS_PAGE;
+  vtaDid: string;
+  restBaseUrl?: string;
+  params: OffscreenNotificationsPageOp;
+}
+
+export type OffscreenNotificationsPageResponse = { ok: true; result: unknown } | { ok: false; error: string; code?: string };
+
 // ─── A member's forge account for a page: `window.vtaWallet.git` ────────────
 //
 // `git-ns/account/link/0.1` and `git-ns/account/unlink/0.1`. A portal sign-in
@@ -3186,6 +3286,7 @@ export const PAGE_FACING_RUNTIME_TYPES = [
   RUNTIME_DIRECTORY_PAGE,
   RUNTIME_GIT_PAGE,
   RUNTIME_ELECTIONS_PAGE,
+  RUNTIME_NOTIFICATIONS_PAGE,
   // Not a provider method: the content script's own click listener sends it
   // (`trigger-link-click.ts`). Listed so the background takes the activation
   // origin from the browser, never from the body (VTI-LNK-056).

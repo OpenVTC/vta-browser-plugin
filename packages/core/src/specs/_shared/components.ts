@@ -55,6 +55,34 @@ export type BlobRef = DigestMultibase;
  */
 export type BoardVisibility = "public" | "private";
 /**
+ * A local time of day, `HH:MM`, read in the page's time zone.
+ */
+export type BookingLocalTime = string;
+/**
+ * A meeting type's key within its page.
+ */
+export type BookingMeetingTypeId = string;
+/**
+ * Opaque identifier of a booking page: `bkp_` followed by 16 to 64 base64url characters. Random, community-scoped, never reused (VTI-BKG-001).
+ */
+export type BookingPageId = string;
+/**
+ * `invited`: named by the owner and not yet accepted; offered nothing, read for nothing and booked for nothing (VTI-BKG-061). `accepted`: a host of the page.
+ */
+export type BookingTeamHostState = "invited" | "accepted";
+/**
+ * How a team page books its hosts (VTI-BKG-060), fixed when the page is created. `roundRobin`: one host who is free for the slot, chosen by the community, never by the booker (VTI-BKG-063). `collective`: every host at once (VTI-BKG-064).
+ */
+export type BookingTeamMode = "roundRobin" | "collective";
+/**
+ * Who a rule is for (VTI-BKG-030). `members`: active members of the community. `known`: parties the community knows without their being members — a partner community's member proving it by credential, or a party with a relationship in force. `guests`: any party identified by its own identifier.
+ */
+export type BookingTier = "members" | "known" | "guests";
+/**
+ * A day of the week (iCalendar's MO … SU, spelled out).
+ */
+export type BookingWeekday = "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
+/**
  * An explicit statement of the capabilities an entry holds. Exactly one of three shapes, discriminated by `scope`: `ceiling` (the role's full ceiling), `none`, or `listed` with a NON-EMPTY list of CapabilityGrant. The empty list is invalid, not a fourth shape.
  */
 export type CapabilityScope = CapabilityScopeCeiling | CapabilityScopeNone | CapabilityScopeListed;
@@ -231,6 +259,42 @@ export type EntryId = string;
  */
 export type EpochFloor = number;
 /**
+ * Whom the event is for, before `rule` narrows it. `members`: every active member. `groups`: members of any of `groups` — which covers a badge, since a community badge is a group. `roles`: members holding any of `roles`.
+ */
+export type EventAudienceScope = "members" | "groups" | "roles";
+/**
+ * What the event or calendar is. Plain text; a reader MUST NOT treat it as instructions.
+ */
+export type EventDescription = string;
+/**
+ * Opaque identifier of an event: `evt_` followed by 16 to 64 base64url characters. Random, community-scoped, never reused (VTI-EVT-001).
+ */
+export type EventId = string;
+/**
+ * An RFC 3339 instant in UTC, whole seconds, such as `2026-11-30T18:30:00Z`.
+ */
+export type EventInstant = string;
+/**
+ * Opaque identifier of one session of one event: `ses_` followed by 16 to 64 base64url characters. Random and unique within the community.
+ */
+export type EventSessionId = string;
+/**
+ * The name a speaker gave on accepting, shown on the programme. Plain text.
+ */
+export type EventSpeakerDisplayName = string;
+/**
+ * Opaque identifier of one request that a party speak at one session: `spk_` followed by 16 to 64 base64url characters.
+ */
+export type EventSpeakerId = string;
+/**
+ * `invited`: a host asked; the party has not answered, and nobody but the hosts and the party sees the request. `accepted`: the party accepted by their own signed request and is named on the programme (VTI-EVT-305).
+ */
+export type EventSpeakerState = "invited" | "accepted";
+/**
+ * A short name. Plain text; a reader MUST NOT treat it as instructions.
+ */
+export type EventTitle = string;
+/**
  * Total byte count of the bundle. A zero-length bundle is not a degenerate success — nothing was serialized — so the floor is 1.
  */
 export type ExpectedSizeBytes = number;
@@ -327,6 +391,10 @@ export type ForgeId = string;
  * A Ristretto group element: its 32-byte compression, multibase base58btc. Never the identity (CONVENTIONS §9.1).
  */
 export type GroupElement = string;
+/**
+ * Opaque identifier of a community group: `grp_` followed by 16 to 64 base64url characters. Random and community-scoped; not the group's DID.
+ */
+export type GroupId = string;
 /**
  * The highest version among the records `DataCommitment` covers. `0` for a room that holds none.
  *
@@ -455,6 +523,10 @@ export type OobKey = string;
  * A web origin (`https://host[:port]`, no path, no trailing slash) — for `login`, the origin of the portal where the starter runs, which is the origin of the `serviceEndpoint` of the service's `SignInPortal` service in its DID document.
  */
 export type Origin = string;
+/**
+ * A partner community, by its DID: a community that is a member of this one, or with which it holds a relationship in force (VTI-EVT-130).
+ */
+export type PartnerDid = string;
 /**
  * What the room is to the member, in a sentence or a short paragraph. Line breaks and tabs are allowed; other control characters are not.
  */
@@ -853,6 +925,14 @@ export type RecordValidUntil = string;
  */
 export type RecordWrittenAt = string;
 /**
+ * A question's key within its event.
+ */
+export type RegistrationQuestionId = string;
+/**
+ * `text`: a free answer of at most 500 characters. `choice`: one of `choices`. `boolean`: yes or no.
+ */
+export type RegistrationQuestionKind = "text" | "choice" | "boolean";
+/**
  * What it takes to let a value LEAVE. Distinct from `Sensitivity`, which governs showing it to the holder.
  *
  * `consent` is the ordinary gate: `persona/disclosure/preview` renders what would leave and `persona/disclosure/present` releases it, so a human sees it once.
@@ -878,6 +958,10 @@ export type RetentionPolicy = "chained" | "fromJoin";
  * What a later, different ballot under one ticket does: `replace` the earlier one, or be refused (`refuse`) (VTI-VOT-041).
  */
 export type Revote = "replace" | "refuse";
+/**
+ * A role identifier: lowercase, hyphen-separated, at most 64 characters. Compared by exact string equality. It is the value an AclEntry 0.2 carries in `role`.
+ */
+export type RoleName = string;
 /**
  * What the room is for, in a sentence or a short paragraph, written by an administrator: shown to administrators holding `vtc.rooms.manage` and to the members the room is offered to. Plain text — a consumer renders it as text, never as markup. Like `RoomLabel`, it is the community's own record as the room's owner: not part of the room's identity and never in anything a room's host can read. From `vtc/rooms/community/create` 0.3 and `vtc/rooms/community/update` 0.2 the community also writes it, through its own VTA, as the `description` of the room's own profile (`RoomProfile` in rooms/_shared), sealed inside the room for its members; earlier versions keep it out of the room altogether. It MUST NOT carry personal data or a credential, and a reader MUST NOT treat it as instructions.
  */
@@ -994,6 +1078,10 @@ export type Status = "available" | "withdrawn";
  */
 export type TaskFamily = string;
 /**
+ * An IANA time zone name, such as `Europe/London`, or `Etc/UTC`. A responder MUST refuse a name its time zone database does not know.
+ */
+export type TimeZoneId = string;
+/**
  * How the traffic reached or left the mediator. `peerMediator` is mediator-to-mediator forwarding.
  */
 export type TrafficChannel = "websocket" | "rest" | "peerMediator" | "internal";
@@ -1073,6 +1161,10 @@ export type VettingRelationship = "none" | "communityColleague" | "sameEmployer"
  */
 export type Vid = string;
 /**
+ * What a virtual location offers, as JSCalendar's VirtualLocation `features`.
+ */
+export type VirtualFeature = "audio" | "chat" | "feed" | "moderator" | "phone" | "screen" | "video";
+/**
  * How much of a room its host can see, fixed at creation and immutable thereafter. `open`: records are cleartext, searchable and fully audited. `attributed`: record content is sealed, and the host still learns which member acted. `private`: content is sealed and membership is presented in zero knowledge, so the host verifies that a member acted without learning which. Immutable because a downgrade cannot un-see cleartext and an upgrade would protect only what came after while presenting as though it protected everything.
  */
 export type Visibility = "open" | "attributed" | "private";
@@ -1085,6 +1177,49 @@ export type WireProtocol = "didcomm" | "didcommV1" | "tsp" | "other";
  */
 export type WorldColour = "slate" | "indigo" | "teal" | "moss" | "sand" | "clay" | "rose" | "plum";
 
+/**
+ * Where the event happens and how to join it (VTI-EVT-060 – 063). Answered by vtc/events/access/show to a registrant who is going, from `revealAt` if set; included in the event itself only where `public` is true.
+ */
+export interface AccessDetails {
+  /**
+   * @maxItems 8
+   */
+  places?:
+    | []
+    | [Place]
+    | [Place, Place]
+    | [Place, Place, Place]
+    | [Place, Place, Place, Place]
+    | [Place, Place, Place, Place, Place]
+    | [Place, Place, Place, Place, Place, Place]
+    | [Place, Place, Place, Place, Place, Place, Place]
+    | [Place, Place, Place, Place, Place, Place, Place, Place];
+  /**
+   * @maxItems 8
+   */
+  virtualPlaces?:
+    | []
+    | [VirtualPlace]
+    | [VirtualPlace, VirtualPlace]
+    | [VirtualPlace, VirtualPlace, VirtualPlace]
+    | [VirtualPlace, VirtualPlace, VirtualPlace, VirtualPlace]
+    | [VirtualPlace, VirtualPlace, VirtualPlace, VirtualPlace, VirtualPlace]
+    | [VirtualPlace, VirtualPlace, VirtualPlace, VirtualPlace, VirtualPlace, VirtualPlace]
+    | [VirtualPlace, VirtualPlace, VirtualPlace, VirtualPlace, VirtualPlace, VirtualPlace, VirtualPlace]
+    | [VirtualPlace, VirtualPlace, VirtualPlace, VirtualPlace, VirtualPlace, VirtualPlace, VirtualPlace, VirtualPlace];
+  /**
+   * Anything else attendees need. Plain text.
+   */
+  notes?: string;
+  /**
+   * Show the access details with the event to its whole audience. Absent means false.
+   */
+  public?: boolean;
+  /**
+   * Not before this, even to a registrant who is going. Absent means on acceptance.
+   */
+  revealAt?: EventInstant;
+}
 /**
  * The mediator's view of one served account.
  */
@@ -1671,6 +1806,635 @@ export interface BoardHead {
    */
   rootHash: DigestMultibase;
   issuedAt: string;
+}
+/**
+ * When a page offers time (VTI-BKG-020): weekly windows of local time in `timeZone`, with dated exceptions.
+ */
+export interface BookingAvailability {
+  timeZone: TimeZoneId;
+  /**
+   * The weekly windows.
+   *
+   * @maxItems 64
+   */
+  weekly: BookingWeeklyWindow[];
+  /**
+   * Dated exceptions; at most one per date.
+   *
+   * @maxItems 366
+   */
+  exceptions?: BookingException[];
+}
+/**
+ * A dated exception that overrides the weekly windows on its date (VTI-BKG-020): `ranges` replaces that day's time; an empty `ranges` takes the whole day off.
+ */
+export interface BookingException {
+  /**
+   * The local date, `YYYY-MM-DD`.
+   */
+  date: string;
+  /**
+   * The time offered on that date; empty means none.
+   *
+   * @maxItems 8
+   */
+  ranges:
+    | []
+    | [BookingTimeRange]
+    | [BookingTimeRange, BookingTimeRange]
+    | [BookingTimeRange, BookingTimeRange, BookingTimeRange]
+    | [BookingTimeRange, BookingTimeRange, BookingTimeRange, BookingTimeRange]
+    | [BookingTimeRange, BookingTimeRange, BookingTimeRange, BookingTimeRange, BookingTimeRange]
+    | [BookingTimeRange, BookingTimeRange, BookingTimeRange, BookingTimeRange, BookingTimeRange, BookingTimeRange]
+    | [
+        BookingTimeRange,
+        BookingTimeRange,
+        BookingTimeRange,
+        BookingTimeRange,
+        BookingTimeRange,
+        BookingTimeRange,
+        BookingTimeRange
+      ]
+    | [
+        BookingTimeRange,
+        BookingTimeRange,
+        BookingTimeRange,
+        BookingTimeRange,
+        BookingTimeRange,
+        BookingTimeRange,
+        BookingTimeRange,
+        BookingTimeRange
+      ];
+}
+/**
+ * At most `count` bookings by one booker in any `periodDays` days (VTI-BKG-021).
+ */
+export interface BookingLimit {
+  /**
+   * Bookings allowed.
+   */
+  count: number;
+  /**
+   * The rolling period, in days.
+   */
+  periodDays: number;
+}
+/**
+ * One kind of meeting a page offers (VTI-BKG-010).
+ */
+export interface BookingMeetingType {
+  meetingTypeId: BookingMeetingTypeId;
+  title: EventTitle;
+  description?: EventDescription;
+  /**
+   * The meeting's length.
+   */
+  lengthMinutes: number;
+  /**
+   * Where it happens; released only to the parties of an accepted booking (VTI-EVT-060). Shown to the host only on the page.
+   */
+  place?: AccessDetails;
+  /**
+   * Questions a booker answers; read by the host only (VTI-BKG-011).
+   *
+   * @maxItems 20
+   */
+  questions?:
+    | []
+    | [RegistrationQuestion]
+    | [RegistrationQuestion, RegistrationQuestion]
+    | [RegistrationQuestion, RegistrationQuestion, RegistrationQuestion]
+    | [RegistrationQuestion, RegistrationQuestion, RegistrationQuestion, RegistrationQuestion]
+    | [RegistrationQuestion, RegistrationQuestion, RegistrationQuestion, RegistrationQuestion, RegistrationQuestion]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ]
+    | [
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion,
+        RegistrationQuestion
+      ];
+  /**
+   * Kept free before each booking.
+   */
+  bufferBeforeMinutes?: number;
+  /**
+   * Kept free after each booking.
+   */
+  bufferAfterMinutes?: number;
+  /**
+   * The least notice for a booking. Absent: 0.
+   */
+  minimumNoticeMinutes?: number;
+  /**
+   * Nothing is offered further ahead. Absent: 60.
+   */
+  horizonDays?: number;
+  /**
+   * The most bookings of this type on one local day.
+   */
+  dailyCap?: number;
+  /**
+   * One rule per tier that may book it.
+   *
+   * @minItems 1
+   * @maxItems 3
+   */
+  tiers: [BookingTierRule] | [BookingTierRule, BookingTierRule] | [BookingTierRule, BookingTierRule, BookingTierRule];
+}
+/**
+ * A booking page as the caller may see it (VTI-BKG-001). A booker sees the meeting types their tier may book, without places, buffers' reasons or other tiers' rules; the page's hosts see all of it. A team page (`team`) has hosts besides its owner (VTI-BKG-060).
+ */
+export interface BookingPage {
+  pageId: BookingPageId;
+  /**
+   * The page's owner, who created it, by directory entry; on a team page, one of its hosts.
+   */
+  host: EntryId;
+  /**
+   * Present on a team page only (VTI-BKG-060).
+   */
+  team?: BookingTeam;
+  title: EventTitle;
+  description?: EventDescription;
+  availability: BookingAvailability;
+  /**
+   * The meeting types offered.
+   *
+   * @minItems 1
+   * @maxItems 16
+   */
+  meetingTypes:
+    | [BookingMeetingType]
+    | [BookingMeetingType, BookingMeetingType]
+    | [BookingMeetingType, BookingMeetingType, BookingMeetingType]
+    | [BookingMeetingType, BookingMeetingType, BookingMeetingType, BookingMeetingType]
+    | [BookingMeetingType, BookingMeetingType, BookingMeetingType, BookingMeetingType, BookingMeetingType]
+    | [
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType
+      ]
+    | [
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType
+      ]
+    | [
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType
+      ]
+    | [
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType
+      ]
+    | [
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType
+      ]
+    | [
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType
+      ]
+    | [
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType
+      ]
+    | [
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType
+      ]
+    | [
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType
+      ]
+    | [
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType
+      ]
+    | [
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType,
+        BookingMeetingType
+      ];
+  /**
+   * The page's link (VTI-BKG-004), an `https` trigger link.
+   */
+  link?: string;
+  /**
+   * Hosts only: when the owner's agent last supplied busy time.
+   */
+  busySuppliedAt?: EventInstant;
+  createdAt: EventInstant;
+  updatedAt: EventInstant;
+}
+/**
+ * A team page's mode and its hosts other than its owner (VTI-BKG-060). The page's hosts see every host and their state; a booker sees the mode and, on a `collective` page, the accepted hosts — never an invited one, and never which host a round-robin page will book.
+ */
+export interface BookingTeam {
+  mode: BookingTeamMode;
+  /**
+   * The hosts other than the owner, in the order they were named.
+   *
+   * @maxItems 7
+   */
+  hosts:
+    | []
+    | [BookingTeamHost]
+    | [BookingTeamHost, BookingTeamHost]
+    | [BookingTeamHost, BookingTeamHost, BookingTeamHost]
+    | [BookingTeamHost, BookingTeamHost, BookingTeamHost, BookingTeamHost]
+    | [BookingTeamHost, BookingTeamHost, BookingTeamHost, BookingTeamHost, BookingTeamHost]
+    | [BookingTeamHost, BookingTeamHost, BookingTeamHost, BookingTeamHost, BookingTeamHost, BookingTeamHost]
+    | [
+        BookingTeamHost,
+        BookingTeamHost,
+        BookingTeamHost,
+        BookingTeamHost,
+        BookingTeamHost,
+        BookingTeamHost,
+        BookingTeamHost
+      ];
+}
+/**
+ * One host of a team page other than its owner.
+ */
+export interface BookingTeamHost {
+  /**
+   * The host's directory entry.
+   */
+  entryId: EntryId;
+  state: BookingTeamHostState;
+  /**
+   * When the host accepted. Absent while invited.
+   */
+  acceptedAt?: EventInstant;
+  /**
+   * Hosts' view only: when this host's agent last supplied busy time.
+   */
+  busySuppliedAt?: EventInstant;
+}
+/**
+ * What one tier may book of a meeting type (VTI-BKG-030). A tier with no rule on a meeting type may not book it.
+ */
+export interface BookingTierRule {
+  tier: BookingTier;
+  /**
+   * The windows this tier is offered, within the page's. Absent: the page's.
+   */
+  availability?: BookingAvailability;
+  /**
+   * How long before a slot this tier may still book, reschedule or cancel. Absent: the meeting type's.
+   */
+  minimumNoticeMinutes?: number;
+  /**
+   * Bookings by this tier wait for the host (`pending`). Absent: false, except for `guests`, where absent means true (VTI-BKG-032).
+   */
+  approvalRequired?: boolean;
+  bookerLimit?: BookingLimit;
+  /**
+   * `members` only: narrows the tier by the language of an event's audience (VTI-EVT-020).
+   */
+  audience?: EventAudience;
+  /**
+   * `known` only: the partner communities whose members, proving it by credential, are in the tier.
+   *
+   * @minItems 1
+   * @maxItems 32
+   */
+  partners?: [PartnerDid, ...PartnerDid[]];
+  /**
+   * `known` only: parties with a relationship in force with the community are in the tier. Absent: false.
+   */
+  relationships?: boolean;
+}
+/**
+ * A span of local time within one day; `endTime` after `startTime`.
+ */
+export interface BookingTimeRange {
+  startTime: BookingLocalTime;
+  endTime: BookingLocalTime;
+}
+/**
+ * Time offered every week on one day (RFC 7953's AVAILABLE with a weekly rule).
+ */
+export interface BookingWeeklyWindow {
+  day: BookingWeekday;
+  startTime: BookingLocalTime;
+  endTime: BookingLocalTime;
 }
 /**
  * A capability held by an entry, optionally qualified by a resource, optionally marked additive. A qualified grant confers nothing without a live entry for the same subject, and is bounded as delegated authority is.
@@ -2566,6 +3330,149 @@ export interface DrainEntry {
   ext?: Ext;
 }
 /**
+ * A dynamic group's membership rule: a member belongs when every condition holds and they have not opted out. The community evaluates it under its `groups` policy and recomputes membership whenever a fact it reads changes, always excluding opted-out entries.
+ */
+export interface DynamicRule {
+  /**
+   * @minItems 1
+   * @maxItems 16
+   */
+  all:
+    | [RuleCondition]
+    | [RuleCondition, RuleCondition]
+    | [RuleCondition, RuleCondition, RuleCondition]
+    | [RuleCondition, RuleCondition, RuleCondition, RuleCondition]
+    | [RuleCondition, RuleCondition, RuleCondition, RuleCondition, RuleCondition]
+    | [RuleCondition, RuleCondition, RuleCondition, RuleCondition, RuleCondition, RuleCondition]
+    | [RuleCondition, RuleCondition, RuleCondition, RuleCondition, RuleCondition, RuleCondition, RuleCondition]
+    | [
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition
+      ]
+    | [
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition
+      ]
+    | [
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition
+      ]
+    | [
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition
+      ]
+    | [
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition
+      ]
+    | [
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition
+      ]
+    | [
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition
+      ]
+    | [
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition
+      ]
+    | [
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition,
+        RuleCondition
+      ];
+}
+/**
  * One consequence of executing the pending task, authored by the executor that is about to run it. An effect is produced by dry-running the real handler against the executor's own prior state — never by the requester, and never by re-implementing the handler's semantics elsewhere. A consent surface renders ONLY effects it received under the executor's signature.
  */
 export interface Effect_TaskConsentV0_1 {
@@ -2670,6 +3577,59 @@ export interface EpochLink {
    * AEAD nonce, base64url.
    */
   nonce: string;
+}
+/**
+ * Who may see and register for the event (VTI-EVT-020). A member is in the audience when `scope` admits them and, where `rule` is present, the rule does too. The audience is checked when a member reads or registers, never taken from a notification (VTI-EVT-021). The hosts are always admitted. Partners (VTI-EVT-130) widen it to the members of the named communities who prove it.
+ */
+export interface EventAudience {
+  scope: EventAudienceScope;
+  /**
+   * Present exactly when `scope` is `groups`.
+   *
+   * @minItems 1
+   * @maxItems 32
+   */
+  groups?: [GroupId, ...GroupId[]];
+  /**
+   * Present exactly when `scope` is `roles`.
+   *
+   * @minItems 1
+   * @maxItems 32
+   */
+  roles?: [RoleName, ...RoleName[]];
+  /**
+   * Optional: a further test over verified facts, in the dynamic-group rule language. Count facts (`kudosReceived`, `ideasSelected`, `electionTickets`) are refused here as a non-badge group refuses them.
+   */
+  rule?: DynamicRule;
+  /**
+   * Optional: partner communities whose members are also in the audience, each proving it by presenting their partner membership credential (VTI-EVT-130 – VTI-EVT-133). The partner is sent one `event` notification and decides any relay.
+   *
+   * @minItems 1
+   * @maxItems 32
+   */
+  partners?: [PartnerDid, ...PartnerDid[]];
+}
+/**
+ * One party asked to speak at one session. On the programme only an `accepted` speaker is shown, by `displayName` and `identifier`; an `invited` one is shown only to the event's hosts and to the party (VTI-EVT-305, 306).
+ */
+export interface EventSpeaker {
+  speakerId: EventSpeakerId;
+  sessionId: EventSessionId;
+  eventId?: EventId;
+  /**
+   * The identifier the party speaks as and accepts by: a membership identifier, a persona's identifier or a guest's own identifier. Never linked to any other identifier of theirs.
+   */
+  identifier: string;
+  state: EventSpeakerState;
+  /**
+   * `accepted` only: the name they gave.
+   */
+  displayName?: EventSpeakerDisplayName;
+  /**
+   * Hosts and the party only.
+   */
+  invitedAt?: EventInstant;
+  acceptedAt?: EventInstant;
 }
 /**
  * The authoritative SPEC §7.3 item 14 exposure class of the pending task, derived by the executor from the compiled handler it is about to invoke — never from the registry's declared value.
@@ -3606,6 +4566,17 @@ export interface PersonalLabel {
    */
   updatedAt: string;
 }
+/**
+ * A physical location, as JSCalendar's Location.
+ */
+export interface Place {
+  name: string;
+  address?: string;
+  /**
+   * Directions, a door code. Plain text.
+   */
+  description?: string;
+}
 export interface PolicyModule {
   id: string;
   /**
@@ -4147,6 +5118,158 @@ export interface RegisteredInstance {
   ext?: Ext;
 }
 /**
+ * A question a registrant answers when registering. Answers are read by the event's hosts only, and are deleted on the event's retention schedule (VTI-EVT-034, VTI-EVT-090).
+ */
+export interface RegistrationQuestion {
+  questionId: RegistrationQuestionId;
+  /**
+   * The question as shown. Plain text.
+   */
+  label: string;
+  kind: RegistrationQuestionKind;
+  /**
+   * Present exactly when `kind` is `choice`.
+   *
+   * @minItems 2
+   * @maxItems 20
+   */
+  choices?:
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string, string, string]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ];
+  /**
+   * The registration is refused without an answer. Absent means false.
+   */
+  required?: boolean;
+}
+/**
  * A key a patch declined to apply, with the reason.
  */
 export interface RejectedKey {
@@ -4469,6 +5592,46 @@ export interface RoomProfile {
    * Ecosystem-defined extension members per SPEC.md §4.5.1. A reader ignores what it does not understand.
    */
   ext?: Ext;
+}
+/**
+ * One test over a verified fact about a member. `fact: role` tests the member's community role; `fact: field` tests an `admin`- or `credential`-sourced directory field named by `field`; `fact: personhood` tests whether a personhood assertion is on file; `fact: joinedAt` tests when they joined. A rule never reads a self-asserted (`member`-sourced) field: a member must not be able to join a group by editing their card. `kudosReceived`, `ideasSelected` and `electionTickets` are counts the community keeps of its own records (kudos the member accepted, ideas of theirs a board selected, elections it issued them a ticket in), compared with `atLeast`; only a badge's group reads them (VTI-BDG-015), and any other group refuses them with `ruleInvalid`. `eventsAttended` (VTI-EVT-184) counts the community events the member checked in to that count toward attendance, optionally only in `calendarId` and only within `withinDays` before evaluation, compared with `atLeast`; read by a badge's group, as the other counts are.
+ */
+export interface RuleCondition {
+  fact:
+    | "role"
+    | "field"
+    | "personhood"
+    | "joinedAt"
+    | "kudosReceived"
+    | "ideasSelected"
+    | "electionTickets"
+    | "eventsAttended";
+  /**
+   * Present exactly when `fact` is `field`.
+   */
+  field?: FieldKey;
+  /**
+   * `equals` compares with `value`; `oneOf` with any of `values`; `exists` needs neither; `before` and `after` compare a date fact with `value`; `atLeast` compares a count fact with `count`.
+   */
+  op: "equals" | "oneOf" | "exists" | "before" | "after" | "atLeast";
+  value?: string | boolean;
+  /**
+   * @minItems 1
+   * @maxItems 64
+   */
+  values?: [string, ...string[]];
+  /**
+   * With `atLeast`: the least a count fact (`kudosReceived`, `ideasSelected`, `electionTickets`, `eventsAttended`) must be. Present exactly when `op` is `atLeast`.
+   */
+  count?: number;
+  /**
+   * With `eventsAttended` only: count events in this calendar alone.
+   */
+  calendarId?: string;
+  /**
+   * With `eventsAttended` only: count events attended within this many days before the rule is evaluated.
+   */
+  withinDays?: number;
 }
 /**
  * Limits at one scope. Every member is optional: an absent member means the scope sets no limit of that kind, and the next wider scope's limit, or the host's ceiling, governs. All sizes are ciphertext bytes.
@@ -5020,6 +6183,32 @@ export interface VerifiedValue {
    * When the credential expires, where it does. The community withdraws the value once it passes.
    */
   validUntil?: string;
+}
+/**
+ * A way to join online, as JSCalendar's VirtualLocation.
+ */
+export interface VirtualPlace {
+  /**
+   * How to join: an `https` link, or a `tel`, `sip` or `sips` URI for a dial-in. No other scheme.
+   */
+  uri: string;
+  name?: string;
+  /**
+   * A passcode, dial-in numbers. Plain text.
+   */
+  description?: string;
+  /**
+   * @maxItems 7
+   */
+  features?:
+    | []
+    | [VirtualFeature]
+    | [VirtualFeature, VirtualFeature]
+    | [VirtualFeature, VirtualFeature, VirtualFeature]
+    | [VirtualFeature, VirtualFeature, VirtualFeature, VirtualFeature]
+    | [VirtualFeature, VirtualFeature, VirtualFeature, VirtualFeature, VirtualFeature]
+    | [VirtualFeature, VirtualFeature, VirtualFeature, VirtualFeature, VirtualFeature, VirtualFeature]
+    | [VirtualFeature, VirtualFeature, VirtualFeature, VirtualFeature, VirtualFeature, VirtualFeature, VirtualFeature];
 }
 /**
  * The community's published voting parameters: the PCS suite and the voting verification key tickets are issued under (VTI-VOT-020). Distinct from its hidden-vetting helper key.

@@ -271,6 +271,8 @@ export * as VtaWebvhServersReconcile_v0_1 from "./vta/webvh/servers/reconcile/0.
 export * as VtaWebvhServersRegister_v1_0 from "./vta/webvh/servers/register/1.0/payload.js";
 export * as VtaWebvhServersRemove_v1_0 from "./vta/webvh/servers/remove/1.0/payload.js";
 export * as VtaWebvhServersRetireOrphan_v0_1 from "./vta/webvh/servers/retire-orphan/0.1/payload.js";
+export * as VtcBookingPagesHostsAccept_v0_1 from "./vtc/booking/pages/hosts/accept/0.1/payload.js";
+export * as VtcBookingPagesHostsLeave_v0_1 from "./vtc/booking/pages/hosts/leave/0.1/payload.js";
 export * as VtcDirectoryCardPresent_v0_1 from "./vtc/directory/card/present/0.1/payload.js";
 export * as VtcDirectoryCardPublish_v0_1 from "./vtc/directory/card/publish/0.1/payload.js";
 export * as VtcDirectoryCardShow_v0_1 from "./vtc/directory/card/show/0.1/payload.js";
@@ -278,6 +280,8 @@ export * as VtcDirectoryFieldsList_v0_1 from "./vtc/directory/fields/list/0.1/pa
 export * as VtcElectionsList_v0_5 from "./vtc/elections/list/0.5/payload.js";
 export * as VtcElectionsShow_v0_6 from "./vtc/elections/show/0.6/payload.js";
 export * as VtcElectionsTicketsIssue_v0_3 from "./vtc/elections/tickets/issue/0.3/payload.js";
+export * as VtcEventsSpeakersAccept_v0_1 from "./vtc/events/speakers/accept/0.1/payload.js";
+export * as VtcEventsSpeakersDecline_v0_1 from "./vtc/events/speakers/decline/0.1/payload.js";
 export * as VtcJoinRequestsManifest_v0_4 from "./vtc/join-requests/manifest/0.4/payload.js";
 export * as VtcJoinRequestsStatus_v0_1 from "./vtc/join-requests/status/0.1/payload.js";
 export * as VtcJoinRequestsSubmitReceipt_v0_1 from "./vtc/join-requests/submit-receipt/0.1/payload.js";
