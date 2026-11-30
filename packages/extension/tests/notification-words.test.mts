@@ -56,7 +56,11 @@ test("vti_ntf_064_078: the events programme's kinds are known, and open where th
     words: "Open the event in the community's portal",
   });
   assert.equal(notificationTarget("event", VTA, "evt_x")?.at, "console", "a person's event opens in this console");
-  assert.equal(notificationTarget("findTime", "https://trusttasks.org/spec/vta/findtime/invitee/show/0.1", "ft_1")?.at, "console");
+  assert.deepEqual(notificationTarget("findTime", "https://trusttasks.org/spec/vta/findtime/invitee/show/0.1", "ft_1"), {
+    at: "console",
+    section: "findtime",
+    words: "Answer it in Find a time",
+  });
   assert.equal((notificationTarget("schedulingPoll", VTC, "poll_1") as { route: string }).route, "#/events/polls/poll_1");
   assert.equal((notificationTarget("eventFeedback", VTC, "fbf_1") as { route: string }).route, "#/events/feedback/fbf_1");
   assert.equal((notificationTarget("bookingHost", VTC, "pg_1") as { route: string }).route, "#/book/pg_1");

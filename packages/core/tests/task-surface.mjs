@@ -572,7 +572,11 @@ test("coverage against the agent's surface is recorded, not discovered", () => {
   // member's calendar (calendar/index.ts) — `vta/calendar/{list,sync,export}`,
   // `settings/{show,update}`, `busy/share`, `feeds/{create,list,revoke}`,
   // `receipts/list` and `alerts/{set,clear}` (+12).
-  const expected = 259;
+  // 259 → 274: finding a time with contacts (findtime/index.ts) —
+  // `vta/findtime/{create,show,list,close,delete}`, `invited/{list,show,
+  // answer}` and `settings/{set,show}` (+10) — and the calendar's
+  // `polls/settings/{set,show}` and `agenda/{add,remove,list}` (+5).
+  const expected = 274;
   assert.equal(
     implemented.size,
     expected,

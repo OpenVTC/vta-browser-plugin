@@ -14,6 +14,9 @@
 
 import { useCallback, useMemo, useState } from "react";
 import {
+  calendarAgendaAdd,
+  calendarAgendaList,
+  calendarAgendaRemove,
   calendarAlertsClear,
   calendarAlertsSet,
   calendarBusyShare,
@@ -705,6 +708,112 @@ function ReceiptsAndExport({ parties, contextId, asked }: { parties: Parties; co
   );
 }
 
+// ------------------------------------------------------- personal agenda
+
+/** The seat request an anonymous event's session takes is never sent by the
+ *  agent: it answers it signed with a key made for it alone, for the client to
+ *  send from a connection that does not name the member (VTI-CAL-083). */
+function SeatDocument({ document: doc, releasing }: { document: unknown; releasing: boolean }) {
+  const text = JSON.stringify(doc, null, 2);
+  return (
+    <Note tone="accent">
+      <div style={{ display: "grid", gap: 8 }}>
+        <span>
+          This event is anonymous, so your agent did not send the seat {releasing ? "release" : "request"}: it made it,
+          signed with a key used for nothing else, for you to send to the community from a connection that does not name
+          you. Nothing was reserved{releasing ? " or released" : ""} yet.
+        </span>
+        <div style={row}>
+          <CopyButton value={text} label="Copy the signed request" title="the signed seat request" />
+        </div>
+        <pre style={{ margin: 0, fontSize: t.xs, fontFamily: font.mono, overflowX: "auto", maxHeight: 240 }}>{text}</pre>
+      </div>
+    </Note>
+  );
+}
+
+function Agenda({ parties, contextId }: { parties: Parties; contextId: string }) {
+  const agenda = useAsync(() => calendarAgendaList(managerSender, parties, contextId), [parties.holder.did, parties.service.did, contextId]);
+  const [community, setCommunity] = useState("");
+  const [eventId, setEventId] = useState("");
+  const [sessionId, setSessionId] = useState("");
+  const [seat, setSeat] = useState(false);
+  const [doc, setDoc] = useState<{ document: unknown; releasing: boolean } | null>(null);
+  const act = useAct();
+  const ready = community.trim().startsWith("did:") && /^evt_/.test(eventId.trim()) && /^ses_/.test(sessionId.trim());
+  return (
+    <Panel
+      title={`Your agenda in ${contextId}`}
+      description="The sessions you plan to attend. Your agenda stays with your agent: the community learns only of a
+        seat you reserve in a session with limited places."
+    >
+      {agenda.error && <LoadError what="your agenda" error={agenda.error} />}
+      {agenda.loading && !agenda.data && <Loading what="your agenda" />}
+      {agenda.data &&
+        (agenda.data.items.length === 0 ? (
+          <div style={{ fontSize: t.sm, color: c.faint }}>No sessions on your agenda here.</div>
+        ) : (
+          <div style={{ display: "grid", gap: 8 }}>
+            {agenda.data.items.map((it) => (
+              <div key={`${it.community}\n${it.eventId}\n${it.session.sessionId}`} style={card}>
+                <div style={row}>
+                  <strong style={{ fontSize: t.sm }}>{it.session.title}</strong>
+                  {it.session.track && <span style={{ color: c.muted, fontSize: t.xs }}>{it.session.track}</span>}
+                  {it.session.cancelled && <Pill tone="warn">cancelled</Pill>}
+                  {it.session.seat !== "none" && <Pill tone="accent">{it.session.seat === "held" ? "seat held" : "seat requested"}</Pill>}
+                  <span style={{ marginLeft: "auto", color: c.faint, fontSize: t.xs }}>{timeWords(it.period)}</span>
+                </div>
+                <span style={{ fontSize: t.xs }}>
+                  <MailDid value={it.community} size={t.xs} /> · {it.eventId}
+                </span>
+                <Destructive<{ title: string; seat: string }>
+                  label="Take off my agenda"
+                  nature="corrective"
+                  preview={async () => ({ title: it.session.title, seat: it.session.seat })}
+                  renderPreview={(p) => (
+                    <span>
+                      “{p.title}” comes off your agenda{p.seat !== "none" ? ", and your seat is released" : ""}.
+                    </span>
+                  )}
+                  commit={async () => {
+                    const res = await calendarAgendaRemove(managerSender, parties, contextId, it.community, it.eventId, it.session.sessionId);
+                    if (res.document) setDoc({ document: res.document, releasing: true });
+                  }}
+                  onDone={agenda.reload}
+                />
+              </div>
+            ))}
+          </div>
+        ))}
+      <div style={{ ...row, fontSize: t.sm }}>
+        <input style={{ ...input, width: 300 }} placeholder="community DID (did:…)" value={community} onChange={(e) => setCommunity(e.target.value)} />
+        <input style={{ ...input, width: 200 }} placeholder="event (evt_…)" value={eventId} onChange={(e) => setEventId(e.target.value)} />
+        <input style={{ ...input, width: 200 }} placeholder="session (ses_…)" value={sessionId} onChange={(e) => setSessionId(e.target.value)} />
+        <label style={row}>
+          <input type="checkbox" checked={seat} onChange={(e) => setSeat(e.target.checked)} />
+          reserve a seat
+        </label>
+        <Button
+          kind="primary"
+          disabled={!ready || act.busy !== null}
+          onClick={() =>
+            act.run("add", async () => {
+              const res = await calendarAgendaAdd(managerSender, parties, contextId, community.trim(), eventId.trim(), sessionId.trim(), seat || undefined);
+              setDoc(res.document ? { document: res.document, releasing: false } : null);
+              setSessionId("");
+              agenda.reload();
+            })
+          }
+        >
+          Add to my agenda
+        </Button>
+      </div>
+      {act.error && <Note tone="danger">{act.error}</Note>}
+      {doc && <SeatDocument document={doc.document} releasing={doc.releasing} />}
+    </Panel>
+  );
+}
+
 export function CalendarPane({
   parties,
   contextId,
@@ -721,6 +830,7 @@ export function CalendarPane({
       <Upcoming parties={parties} asked={asked} />
       {contextId ? (
         <>
+          <Agenda parties={parties} contextId={contextId} />
           <Settings parties={parties} contextId={contextId} />
           <BusySharing parties={parties} contextId={contextId} />
         </>

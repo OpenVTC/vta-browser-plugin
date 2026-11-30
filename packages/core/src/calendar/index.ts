@@ -376,3 +376,111 @@ export function calendarAlertsClear(
 ): Promise<VTACalendarAlertsClearResponsePayload> {
   return ask(sender, agent, ALERTS_CLEAR, ALERTS_CLEAR_RESPONSE, { contextId, community, eventId });
 }
+
+// ------------------------------------------------- scheduling-poll answers
+
+import {
+  TYPE_URI as POLLS_SETTINGS_SET,
+  RESPONSE_TYPE_URI as POLLS_SETTINGS_SET_RESPONSE,
+  type VTACalendarPollsSettingsSetResponsePayload,
+} from "../specs/vta/calendar/polls/settings/set/0.1/payload.js";
+import {
+  TYPE_URI as POLLS_SETTINGS_SHOW,
+  RESPONSE_TYPE_URI as POLLS_SETTINGS_SHOW_RESPONSE,
+  type VTACalendarPollsSettingsShowResponsePayload,
+} from "../specs/vta/calendar/polls/settings/show/0.1/payload.js";
+import {
+  TYPE_URI as AGENDA_ADD,
+  RESPONSE_TYPE_URI as AGENDA_ADD_RESPONSE,
+  type VTACalendarAgendaAddResponsePayload,
+} from "../specs/vta/calendar/agenda/add/0.1/payload.js";
+import {
+  TYPE_URI as AGENDA_REMOVE,
+  RESPONSE_TYPE_URI as AGENDA_REMOVE_RESPONSE,
+  type VTACalendarAgendaRemoveResponsePayload,
+} from "../specs/vta/calendar/agenda/remove/0.1/payload.js";
+import {
+  TYPE_URI as AGENDA_LIST,
+  RESPONSE_TYPE_URI as AGENDA_LIST_RESPONSE,
+  type VTACalendarAgendaListResponsePayload,
+} from "../specs/vta/calendar/agenda/list/0.1/payload.js";
+
+export {
+  POLLS_SETTINGS_SET as CALENDAR_POLLS_SETTINGS_SET_TYPE,
+  POLLS_SETTINGS_SHOW as CALENDAR_POLLS_SETTINGS_SHOW_TYPE,
+  AGENDA_ADD as CALENDAR_AGENDA_ADD_TYPE,
+  AGENDA_REMOVE as CALENDAR_AGENDA_REMOVE_TYPE,
+  AGENDA_LIST as CALENDAR_AGENDA_LIST_TYPE,
+};
+export type {
+  VTACalendarPollsSettingsSetResponsePayload,
+  VTACalendarPollsSettingsShowResponsePayload,
+  VTACalendarAgendaAddResponsePayload,
+  VTACalendarAgendaRemoveResponsePayload,
+  VTACalendarAgendaListResponsePayload,
+};
+
+/** Whether the agent answers one community's scheduling polls from the
+ *  calendar (VTI-CAL-062): off until chosen; the member's own answer always
+ *  wins. `alsoCount` names other contexts whose entries count as busy. */
+export function calendarPollsSettingsSet(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  contextId: string,
+  community: string,
+  enabled: boolean,
+  alsoCount?: string[],
+): Promise<VTACalendarPollsSettingsSetResponsePayload> {
+  return ask(sender, agent, POLLS_SETTINGS_SET, POLLS_SETTINGS_SET_RESPONSE, given({ contextId, community, enabled, alsoCount }));
+}
+
+export function calendarPollsSettingsShow(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  contextId: string,
+): Promise<VTACalendarPollsSettingsShowResponsePayload> {
+  return ask(sender, agent, POLLS_SETTINGS_SHOW, POLLS_SETTINGS_SHOW_RESPONSE, { contextId });
+}
+
+// ------------------------------------------------------- personal agenda
+
+/** The sessions on the member's personal agenda, held only at the agent (VTI-CAL-080). */
+export function calendarAgendaList(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  contextId: string,
+  opts: { eventId?: string; cursor?: string; limit?: number } = {},
+): Promise<VTACalendarAgendaListResponsePayload> {
+  return ask(sender, agent, AGENDA_LIST, AGENDA_LIST_RESPONSE, given({ contextId, ...opts }));
+}
+
+/**
+ * Put a session on the agenda, and reserve a seat where asked (VTI-CAL-083).
+ * On an anonymous event the agent does not send the seat request: it answers
+ * it as `document`, signed with a key made for it alone, for the client to
+ * send from a connection that does not name the member.
+ */
+export function calendarAgendaAdd(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  contextId: string,
+  community: string,
+  eventId: string,
+  sessionId: string,
+  reserveSeat?: boolean,
+): Promise<VTACalendarAgendaAddResponsePayload> {
+  return ask(sender, agent, AGENDA_ADD, AGENDA_ADD_RESPONSE, given({ contextId, community, eventId, sessionId, reserveSeat }));
+}
+
+/** Take a session off the agenda, releasing its seat unless `keepSeat`. */
+export function calendarAgendaRemove(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  contextId: string,
+  community: string,
+  eventId: string,
+  sessionId: string,
+  keepSeat?: boolean,
+): Promise<VTACalendarAgendaRemoveResponsePayload> {
+  return ask(sender, agent, AGENDA_REMOVE, AGENDA_REMOVE_RESPONSE, given({ contextId, community, eventId, sessionId, keepSeat }));
+}
