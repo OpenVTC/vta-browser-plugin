@@ -1227,6 +1227,24 @@ type_uri = "https://trusttasks.org/spec/vta/backup/abort/1.0"
 digest = "sha256:07690f9636892e5cd088c66c8f9b53f7ccab58ff08f865cee7a9d62c37a9b4af"
 
 [[task]]
+slug = "vta/calendar/agenda/add"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/calendar/agenda/add/0.1"
+digest = "sha256:70b25abc9fb14e41176203ec28ea62b41a38b59e63df77df394f296052bbdc99"
+
+[[task]]
+slug = "vta/calendar/agenda/list"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/calendar/agenda/list/0.1"
+digest = "sha256:618dcea10db83888446cca1ea3ea6fdbbddc09646ad9e83feeda3ac57bc931cd"
+
+[[task]]
+slug = "vta/calendar/agenda/remove"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/calendar/agenda/remove/0.1"
+digest = "sha256:83d0cd12b73578430bb22fb28122966bb9edb6140f2e03c342457653f9dfd029"
+
+[[task]]
 slug = "vta/calendar/alerts/clear"
 version = "0.1"
 type_uri = "https://trusttasks.org/spec/vta/calendar/alerts/clear/0.1"
@@ -1273,6 +1291,18 @@ slug = "vta/calendar/list"
 version = "0.4"
 type_uri = "https://trusttasks.org/spec/vta/calendar/list/0.4"
 digest = "sha256:84fd5b88d1dea48560147264855dd9e5ae8bba1da989046cdbe9e569985c4b58"
+
+[[task]]
+slug = "vta/calendar/polls/settings/set"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/calendar/polls/settings/set/0.1"
+digest = "sha256:459ff00a465a7cf7d1fb19aaf474831bd149430fa319ea564a7a391f5f4bdf14"
+
+[[task]]
+slug = "vta/calendar/polls/settings/show"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/calendar/polls/settings/show/0.1"
+digest = "sha256:16f7ef59b406fe75f838e66945168362a6219080f36e15174552ac28d65fbf5e"
 
 [[task]]
 slug = "vta/calendar/receipts/list"
@@ -1411,6 +1441,66 @@ slug = "vta/dids/methods/list"
 version = "0.1"
 type_uri = "https://trusttasks.org/spec/vta/dids/methods/list/0.1"
 digest = "sha256:2a891b42dcbc9752e8d998316dbc3d7553f8a2b33506683fefab0a55a3cab6e7"
+
+[[task]]
+slug = "vta/findtime/close"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/findtime/close/0.1"
+digest = "sha256:7835638ecc41750d3ded787974bc9dd8bc381cb33ea32be19cf8bda4ea77dac4"
+
+[[task]]
+slug = "vta/findtime/create"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/findtime/create/0.1"
+digest = "sha256:1d0cf4f2e07df9309ca6bcac1e3e145ac38fb8b03f6c1a00f59d8da027c5bd73"
+
+[[task]]
+slug = "vta/findtime/delete"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/findtime/delete/0.1"
+digest = "sha256:b575809d061e5f19b41c317e44c4c9f5d6fa0748628295de3ea729076c672569"
+
+[[task]]
+slug = "vta/findtime/invited/answer"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/findtime/invited/answer/0.1"
+digest = "sha256:c9fb938868130030e07a60d63780a7a9a4bf67d58e7c48aca37d491bf7e50f00"
+
+[[task]]
+slug = "vta/findtime/invited/list"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/findtime/invited/list/0.1"
+digest = "sha256:871a80bb75f6879a4c27c652ee9f5dc632c0c9192777e6b349432fa6285cd2c7"
+
+[[task]]
+slug = "vta/findtime/invited/show"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/findtime/invited/show/0.1"
+digest = "sha256:b2554f3d17fec67d61d74315d6b20f47770fcac65ba63c44b42c448238e8f147"
+
+[[task]]
+slug = "vta/findtime/list"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/findtime/list/0.1"
+digest = "sha256:466f127c640409ecb75ba69436538a2ab9bf1d48ebc80a994cbe95faa437fb59"
+
+[[task]]
+slug = "vta/findtime/settings/set"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/findtime/settings/set/0.1"
+digest = "sha256:5bfde13bc3a65a54362b42ebcd4a614c5aabadb38998260a3240fade98806d3d"
+
+[[task]]
+slug = "vta/findtime/settings/show"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/findtime/settings/show/0.1"
+digest = "sha256:afb58fd541a7fe50b887de643bec2b258e63e6a1f9fa1cc6dd1c8eae38531cc7"
+
+[[task]]
+slug = "vta/findtime/show"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/findtime/show/0.1"
+digest = "sha256:15b0c1d45c7cffc04c9a8b04981c3565b4f7f3041cc45464cf7ca600ebaf04cc"
 
 [[task]]
 slug = "vta/management/reload-services"

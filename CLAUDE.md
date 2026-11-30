@@ -1934,6 +1934,21 @@ stored, logged or put anywhere a later read could find it. `feeds/list` never
 carries it. **What breaks it:** persisting the address (storage, a log line, a
 URL hash), or building the links from anything but the address just answered.
 
+**Find a time and the agenda.** The *Find a time* pane (`panes/findtime.tsx`,
+over `@openvtc/pnm-core/findtime`) answers requests sent to the member
+(`vta/findtime/invited/*` — reading one tells its host it was read; the
+member's own answer wins for good, VTI-PEV-056), hosts requests (2 – 30 times,
+1 – 64 contacts, who sees answers fixed at creation, close on a time → a draft
+event that invites nobody) and sets whether the agent answers from the calendar,
+per host (`vta/findtime/settings/*`) and per community's polls
+(`vta/calendar/polls/settings/*`) — off until chosen. The Calendar pane's
+*Agenda* (`vta/calendar/agenda/*`) is held only at the agent; on an anonymous
+event a seat request is **answered as `document`, never sent by the agent**
+(VTI-CAL-083) — the pane shows it for the member to send from a connection that
+does not name them. **What breaks it:** sending that document from the agent's
+or the wallet's named session, or treating a returned document as a reserved
+seat.
+
 The *Notifications* pane knows the events programme's kinds (`event`,
 `findTime`, `schedulingPoll`, `eventFeedback`, `bookingHost`, `eventSpeaker`)
 and opens each only on the member's click, from what the notification states

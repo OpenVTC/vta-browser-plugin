@@ -44,7 +44,7 @@ export function notificationTarget(kind: string, openWith: string, subjectId: st
         ? { at: "console", section: "calendar", words: "Open in your calendar" }
         : { at: "portal", route: `#/events/${id}`, words: "Open the event in the community's portal" };
     case "findTime":
-      return { at: "console", section: "calendar", words: "Open in your calendar" };
+      return { at: "console", section: "findtime", words: "Answer it in Find a time" };
     case "schedulingPoll":
       return { at: "portal", route: `#/events/polls/${id}`, words: "Answer the poll in the community's portal" };
     case "eventFeedback":

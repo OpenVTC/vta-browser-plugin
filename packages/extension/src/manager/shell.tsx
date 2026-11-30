@@ -33,6 +33,7 @@ import { MaintenancePane } from "./panes/maintenance.js";
 import { AuditPane } from "./panes/audit.js";
 import { NotificationsPane } from "./panes/notifications.js";
 import { CalendarPane } from "./panes/calendar.js";
+import { FindTimePane } from "./panes/findtime.js";
 import { CredentialsPane } from "./panes/credentials.js";
 import { MemoryPane } from "./panes/memory.js";
 import { PersonaPane } from "./panes/persona.js";
@@ -56,6 +57,7 @@ export type SectionId =
   | "rooms"
   | "notifications"
   | "calendar"
+  | "findtime"
   | "services"
   | "mediator"
   | "maintenance"
@@ -149,6 +151,9 @@ const ACTS: Act[] = [
       // contexts it reads, so the selection narrows it; settings and busy
       // sharing are a context's own and need one chosen.
       { id: "calendar", label: "Calendar", icon: "calendar", contextScoped: true },
+      // Requests and choices are held in the context of the identity they
+      // concern, so the pane needs one chosen.
+      { id: "findtime", label: "Find a time", icon: "findtime", contextScoped: true },
     ],
   },
   {
@@ -574,6 +579,8 @@ export function ManagerShell() {
         );
       case "calendar":
         return <CalendarPane parties={parties} contextId={selected} contexts={contexts.records.map((r) => r.id)} />;
+      case "findtime":
+        return <FindTimePane parties={parties} contextId={selected} />;
       case "services":
         return <ServicesPane parties={parties} authority={vta.authority} />;
       case "mediator":
