@@ -576,7 +576,11 @@ test("coverage against the agent's surface is recorded, not discovered", () => {
   // `vta/findtime/{create,show,list,close,delete}`, `invited/{list,show,
   // answer}` and `settings/{set,show}` (+10) — and the calendar's
   // `polls/settings/{set,show}` and `agenda/{add,remove,list}` (+5).
-  const expected = 274;
+  // 274 → 287: events the member hosts and invitations from people
+  // (events/index.ts) — `vta/events/{create,update,publish,cancel,delete,list,
+  // show}`, `invitations/{send,revoke}`, `registrations/list` and
+  // `invited/{list,show,respond}` (+13).
+  const expected = 287;
   assert.equal(
     implemented.size,
     expected,

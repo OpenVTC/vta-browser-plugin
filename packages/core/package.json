@@ -140,6 +140,10 @@
     "./findtime": {
       "types": "./dist/findtime/index.d.ts",
       "import": "./dist/findtime/index.js"
+    },
+    "./events": {
+      "types": "./dist/events/index.d.ts",
+      "import": "./dist/events/index.js"
     }
   },
   "sideEffects": false,

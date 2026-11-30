@@ -1443,6 +1443,84 @@ type_uri = "https://trusttasks.org/spec/vta/dids/methods/list/0.1"
 digest = "sha256:2a891b42dcbc9752e8d998316dbc3d7553f8a2b33506683fefab0a55a3cab6e7"
 
 [[task]]
+slug = "vta/events/cancel"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/events/cancel/0.1"
+digest = "sha256:5133ab322e1031c17d3d5940ff762e0e96f2d0c0acb7c9d79b2ad2b30e26eb5b"
+
+[[task]]
+slug = "vta/events/create"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/events/create/0.1"
+digest = "sha256:78b7ea10f251632ced6f8c32b71cb22c16da1e7fc6ea25027ad7935c55384632"
+
+[[task]]
+slug = "vta/events/delete"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/events/delete/0.1"
+digest = "sha256:c37a5d38730f1c86893d5d4412368df0e1d8ce7f100866951da6203d8b29595e"
+
+[[task]]
+slug = "vta/events/invitations/revoke"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/events/invitations/revoke/0.1"
+digest = "sha256:72735ad4236a4a30628100b2e8165f2eaabb8c28892baf8882ef8e05d2676e0c"
+
+[[task]]
+slug = "vta/events/invitations/send"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/events/invitations/send/0.1"
+digest = "sha256:7661ebe437377278c512be86ac3291bb31b351f47e6c2f7313e8dc6000a6f5b4"
+
+[[task]]
+slug = "vta/events/invited/list"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/events/invited/list/0.1"
+digest = "sha256:e4ae5b8d5ec3837c4fc7aa85fbdb0dcf19fb10e246b9289789a36238de135de8"
+
+[[task]]
+slug = "vta/events/invited/respond"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/events/invited/respond/0.1"
+digest = "sha256:e37756d3b8cbb6fa6f616a0298b5f10f60ec9e54d9612eb5651cf81569a06adc"
+
+[[task]]
+slug = "vta/events/invited/show"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/events/invited/show/0.1"
+digest = "sha256:11f1d0a16a0eee155802c3896a21dbc4aebd2beb51239bc52b23a21ff3877989"
+
+[[task]]
+slug = "vta/events/list"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/events/list/0.1"
+digest = "sha256:8c1c8157310ec8ad43bb4f0f73c35944337bd126c558f506b0c60b5a2a28cdb9"
+
+[[task]]
+slug = "vta/events/publish"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/events/publish/0.1"
+digest = "sha256:7cc0a57a80ca69df68819b873f1352d8f26211912cfbcc2677b9326809eacfc8"
+
+[[task]]
+slug = "vta/events/registrations/list"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/events/registrations/list/0.1"
+digest = "sha256:71fc78df45a5a0c641b7295e6063bdb8542dca1b6a1976e9589709bf43cfb30f"
+
+[[task]]
+slug = "vta/events/show"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/events/show/0.1"
+digest = "sha256:9a3da14c0d260804170b0760bbc5d26ed0b562a6166bfda87bb5dde81ad79775"
+
+[[task]]
+slug = "vta/events/update"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/events/update/0.1"
+digest = "sha256:6410ebcc87e99a12ac71cec4fca1048291ed76043e4a74944d85653dc4da527a"
+
+[[task]]
 slug = "vta/findtime/close"
 version = "0.1"
 type_uri = "https://trusttasks.org/spec/vta/findtime/close/0.1"

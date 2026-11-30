@@ -1949,6 +1949,16 @@ does not name them. **What breaks it:** sending that document from the agent's
 or the wallet's named session, or treating a returned document as a reserved
 seat.
 
+**Events the member hosts, and invitations from people.** The *Events* pane
+(`panes/hosted-events.tsx`, over `@openvtc/pnm-core/events`) drives
+`vta/events/*` — drafts hosted as one of the member's identities, publish,
+rename, cancel and delete (confirmed first), invitations sent and revoked, the
+registrations — and `vta/events/invited/{list,show,respond}`: listing tells
+nobody; reading or answering tells the host, and the agent answers as the
+invited identifier, keeping the host's signed reply as a receipt. A withdrawal
+is confirmed first. Registration questions are not answered from this console
+yet; the pane points to `pnm calendar invited respond`.
+
 The *Notifications* pane knows the events programme's kinds (`event`,
 `findTime`, `schedulingPoll`, `eventFeedback`, `bookingHost`, `eventSpeaker`)
 and opens each only on the member's click, from what the notification states

@@ -55,7 +55,7 @@ test("vti_ntf_064_078: the events programme's kinds are known, and open where th
     route: "#/events/evt_a%2Fb",
     words: "Open the event in the community's portal",
   });
-  assert.equal(notificationTarget("event", VTA, "evt_x")?.at, "console", "a person's event opens in this console");
+  assert.deepEqual(notificationTarget("event", VTA, "evt_x"), { at: "console", section: "events", words: "Open in Events" }, "a person's event opens in this console");
   assert.deepEqual(notificationTarget("findTime", "https://trusttasks.org/spec/vta/findtime/invitee/show/0.1", "ft_1"), {
     at: "console",
     section: "findtime",
