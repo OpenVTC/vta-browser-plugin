@@ -37,6 +37,7 @@ import {
 } from "@openvtc/pnm-core/calendar";
 
 import { QrCode } from "../../did-qr-view.js";
+import { ConnectedCalendars } from "./calendar-connectors.js";
 import { c, font, t } from "../../theme.js";
 import { Button, CopyButton, Note, Panel, Pill } from "../../ui.js";
 import {
@@ -833,9 +834,10 @@ export function CalendarPane({
           <Agenda parties={parties} contextId={contextId} />
           <Settings parties={parties} contextId={contextId} />
           <BusySharing parties={parties} contextId={contextId} />
+          <ConnectedCalendars parties={parties} contextId={contextId} />
         </>
       ) : (
-        <Note tone="accent">Choose a context to change its calendar settings and busy-time sharing.</Note>
+        <Note tone="accent">Choose a context to change its calendar settings, busy-time sharing and connected calendars.</Note>
       )}
       <Feeds parties={parties} asked={asked} />
       <ReceiptsAndExport parties={parties} contextId={contextId} asked={asked} />

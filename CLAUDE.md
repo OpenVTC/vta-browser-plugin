@@ -1959,6 +1959,32 @@ invited identifier, keeping the host's signed reply as a receipt. A withdrawal
 is confirmed first. Registration questions are not answered from this console
 yet; the pane points to `pnm calendar invited respond`.
 
+**Connected calendars** (`panes/calendar-connectors.tsx`, `manager/connectors.ts`,
+over `@openvtc/pnm-core/calendar` `connectors.ts`; VTI-CAL-100 – 118). The
+connection — grant, refresh token or app password, outbox — lives in the agent;
+the console only starts it and relays. Google / Microsoft: `create` (or
+`update` with `reauthorize`) answers an authorization URL and a `state`; the
+console opens it with `chrome.identity.launchWebAuthFlow` (the manifest's
+`identity` permission), redirecting to `chrome.identity.getRedirectURL(
+"connectors")` — `https://<extension-id>.chromiumapp.org/connectors`, which the
+operator registers with Google (a *Web application* client) and Microsoft, and
+lists in the agent's `[calendar.connectors.<provider>] redirect_uris` — reads
+`code` / `error` from the redirect **only when it carries that `state`**
+(`readProviderRedirect`), relays it to `authorize/complete`, and drops it. The
+agent redeems the code with a PKCE verifier only it holds. CalDAV: the
+app-specific password is sealed in the page to a fresh single-use wrapping key
+(`keys/import-wrapping-key/0.1`) as `SealedPayloadV1::CalendarCredential`
+naming the server and account (`@openvtc/pnm-core/provision`
+`sealCalendarCredential` — the one bundle this wallet *produces*; byte fields
+as CBOR integer arrays, as ciborium reads them, `PinnedOnly` producer) and sent
+only sealed; the form clears it after every attempt. The agent never answers a
+credential, a code or the provider account (VTI-CAL-106), so replacing a CalDAV
+password asks for the server and account again. Microsoft's broad
+`Calendars.ReadWrite` is stated before connecting (`MICROSOFT_PERMISSION_NOTICE`).
+**What breaks it:** keeping the code, `state` or password anywhere (storage, a
+log, a URL), relaying a redirect whose `state` differs, or sending the password
+unsealed.
+
 The *Notifications* pane knows the events programme's kinds (`event`,
 `findTime`, `schedulingPoll`, `eventFeedback`, `bookingHost`, `eventSpeaker`)
 and opens each only on the member's click, from what the notification states

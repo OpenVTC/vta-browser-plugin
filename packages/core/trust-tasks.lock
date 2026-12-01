@@ -459,6 +459,12 @@ type_uri = "https://trusttasks.org/spec/keys/import/0.1"
 digest = "sha256:fa8a5fb30d9c191ac5358cf2bb0df40c98c3a918b284f45e9f2dd56f2698496d"
 
 [[task]]
+slug = "keys/import-wrapping-key"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/keys/import-wrapping-key/0.1"
+digest = "sha256:97c51fc2dafb0cb4573cb09deed498c9f57faa9a9e277785e61261ff76c3d299"
+
+[[task]]
 slug = "keys/list"
 version = "0.2"
 type_uri = "https://trusttasks.org/spec/keys/list/0.2"
@@ -1261,6 +1267,42 @@ slug = "vta/calendar/busy/share"
 version = "0.1"
 type_uri = "https://trusttasks.org/spec/vta/calendar/busy/share/0.1"
 digest = "sha256:a3c8ad2924bde7c11d9ff81182fb5c7118f7edd5b2c968bf50f2bfc99760e1f7"
+
+[[task]]
+slug = "vta/calendar/connectors/authorize/complete"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/calendar/connectors/authorize/complete/0.1"
+digest = "sha256:542ac36c177bc912c92086b68f392f3fb0a08fe72753863fba3760a5d2422273"
+
+[[task]]
+slug = "vta/calendar/connectors/create"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/calendar/connectors/create/0.1"
+digest = "sha256:0fefeedf2212c9ca1311fdba1972662c8e1929a8d0f2a6e3232b14f18c8aef0b"
+
+[[task]]
+slug = "vta/calendar/connectors/list"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/calendar/connectors/list/0.1"
+digest = "sha256:64dd6ef9606081be091a77341e3f448a4cfc9f9c737097c2736b8992586a2b49"
+
+[[task]]
+slug = "vta/calendar/connectors/remove"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/calendar/connectors/remove/0.1"
+digest = "sha256:2905ffd68512f846a9744dd108ae1b67c347d6d1a5c177c09dcf91c151fd6da9"
+
+[[task]]
+slug = "vta/calendar/connectors/show"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/calendar/connectors/show/0.1"
+digest = "sha256:891af530ffb03ea2760da23090ea7ae17719e889a91dfcc4efbaa28d499b5695"
+
+[[task]]
+slug = "vta/calendar/connectors/update"
+version = "0.1"
+type_uri = "https://trusttasks.org/spec/vta/calendar/connectors/update/0.1"
+digest = "sha256:e79d3bae1a2d80c42136b87686705fb64487e2e08a98a916fa64033715602b67"
 
 [[task]]
 slug = "vta/calendar/export"

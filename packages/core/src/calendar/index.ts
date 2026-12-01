@@ -484,3 +484,7 @@ export function calendarAgendaRemove(
 ): Promise<VTACalendarAgendaRemoveResponsePayload> {
   return ask(sender, agent, AGENDA_REMOVE, AGENDA_REMOVE_RESPONSE, given({ contextId, community, eventId, sessionId, keepSeat }));
 }
+
+// --------------------------------------------------------- connectors
+
+export * from "./connectors.js";
