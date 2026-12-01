@@ -24,7 +24,7 @@ import {
   RESPONSE_TYPE_URI as CREATE_RESPONSE,
   type VTACalendarConnectorsCreatePayload,
   type VTACalendarConnectorsCreateResponsePayload,
-} from "../specs/vta/calendar/connectors/create/0.1/payload.js";
+} from "../specs/vta/calendar/connectors/create/0.2/payload.js";
 import {
   TYPE_URI as COMPLETE,
   RESPONSE_TYPE_URI as COMPLETE_RESPONSE,
@@ -34,18 +34,18 @@ import {
   TYPE_URI as LIST,
   RESPONSE_TYPE_URI as LIST_RESPONSE,
   type VTACalendarConnectorsListResponsePayload,
-} from "../specs/vta/calendar/connectors/list/0.1/payload.js";
+} from "../specs/vta/calendar/connectors/list/0.2/payload.js";
 import {
   TYPE_URI as SHOW,
   RESPONSE_TYPE_URI as SHOW_RESPONSE,
   type VTACalendarConnectorsShowResponsePayload,
-} from "../specs/vta/calendar/connectors/show/0.1/payload.js";
+} from "../specs/vta/calendar/connectors/show/0.2/payload.js";
 import {
   TYPE_URI as UPDATE,
   RESPONSE_TYPE_URI as UPDATE_RESPONSE,
   type VTACalendarConnectorsUpdatePayload,
   type VTACalendarConnectorsUpdateResponsePayload,
-} from "../specs/vta/calendar/connectors/update/0.1/payload.js";
+} from "../specs/vta/calendar/connectors/update/0.2/payload.js";
 import {
   TYPE_URI as REMOVE,
   RESPONSE_TYPE_URI as REMOVE_RESPONSE,
@@ -56,6 +56,11 @@ import {
   RESPONSE_TYPE_URI as WRAPPING_KEY_RESPONSE,
   type KeysImportWrappingKeyResponsePayload,
 } from "../specs/keys/import-wrapping-key/0.1/payload.js";
+import {
+  TYPE_URI as PROVIDERS,
+  RESPONSE_TYPE_URI as PROVIDERS_RESPONSE,
+  type VTACalendarConnectorsProvidersListResponsePayload,
+} from "../specs/vta/calendar/connectors/providers/list/0.1/payload.js";
 
 import type { CalendarAgent } from "./index.js";
 
@@ -66,6 +71,7 @@ export {
   SHOW as CALENDAR_CONNECTORS_SHOW_TYPE,
   UPDATE as CALENDAR_CONNECTORS_UPDATE_TYPE,
   REMOVE as CALENDAR_CONNECTORS_REMOVE_TYPE,
+  PROVIDERS as CALENDAR_CONNECTORS_PROVIDERS_LIST_TYPE,
   WRAPPING_KEY as KEYS_IMPORT_WRAPPING_KEY_TYPE,
 };
 export type {
@@ -75,6 +81,7 @@ export type {
   VTACalendarConnectorsShowResponsePayload,
   VTACalendarConnectorsUpdateResponsePayload,
   VTACalendarConnectorsRemoveResponsePayload,
+  VTACalendarConnectorsProvidersListResponsePayload,
   KeysImportWrappingKeyResponsePayload,
 };
 
@@ -82,6 +89,15 @@ export type {
 export type CalendarConnector = VTACalendarConnectorsShowResponsePayload["connector"];
 /** Where the principal grants access at the provider: an URL and its `state`. */
 export type CalendarConnectorAuthorization = NonNullable<VTACalendarConnectorsCreateResponsePayload["authorization"]>;
+/** A Microsoft device code: the code the principal enters at the provider, and
+ *  where. Answered only to the caller that asked, never kept (VTI-CAL-121). */
+export type CalendarConnectorDeviceAuthorization = NonNullable<VTACalendarConnectorsCreateResponsePayload["deviceAuthorization"]>;
+/** How a grant is taken: an authorization code, or a device code (VTI-CAL-120). */
+export type CalendarConnectorFlow = NonNullable<VTACalendarConnectorsCreatePayload["flow"]>;
+/** What this VTA offers for one provider (VTI-CAL-125). */
+export type CalendarProviderOffer = VTACalendarConnectorsProvidersListResponsePayload["providers"][number];
+/** One way in a provider offers: its flow, the redirect kinds an authorization code accepts. */
+export type CalendarFlowOffer = CalendarProviderOffer["flows"][number];
 export type CalendarConnectorProvider = CalendarConnector["provider"];
 export type CalendarConnectorWrite = CalendarConnector["coverage"][number]["write"];
 export type CalendarConnectorCoverage = CalendarConnector["coverage"][number];
@@ -146,6 +162,18 @@ export async function calendarConnectorsShow(
 ): Promise<CalendarConnector> {
   const res = await ask<VTACalendarConnectorsShowResponsePayload>(sender, agent, SHOW, SHOW_RESPONSE, { connectorId });
   return res.connector;
+}
+
+/** What this VTA offers, provider by provider: whether each is available, its
+ *  ways in in the order recommended, and whether a built-in client stands
+ *  behind each (VTI-CAL-125). Never a client id or secret. */
+export async function calendarConnectorsProviders(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  contextId?: string,
+): Promise<CalendarProviderOffer[]> {
+  const res = await ask<VTACalendarConnectorsProvidersListResponsePayload>(sender, agent, PROVIDERS, PROVIDERS_RESPONSE, given({ contextId }));
+  return res.providers;
 }
 
 /** What may change: label, coverage, busy reading, a new grant

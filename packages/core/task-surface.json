@@ -483,6 +483,12 @@
       ]
     },
     {
+      "uri": "https://trusttasks.org/spec/hcp/directives/set/0.1",
+      "consts": [
+        "TASK_HCP_DIRECTIVES_SET_0_1"
+      ]
+    },
+    {
       "uri": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1",
       "consts": [
         "TASK_HCP_DISCLOSURES_SUMMARY_0_1"
@@ -495,14 +501,45 @@
       ]
     },
     {
+      "uri": "https://trusttasks.org/spec/hcp/entries/get/0.1",
+      "consts": [
+        "TASK_HCP_ENTRIES_GET_0_1"
+      ]
+    },
+    {
       "uri": "https://trusttasks.org/spec/hcp/entries/query/0.1",
       "consts": [
         "TASK_HCP_ENTRIES_QUERY_0_1"
       ]
     },
     {
+      "uri": "https://trusttasks.org/spec/hcp/entries/revise/0.1",
+      "consts": [
+        "TASK_HCP_ENTRIES_REVISE_0_1"
+      ]
+    },
+    {
+      "uri": "https://trusttasks.org/spec/hcp/entries/withdraw/0.1",
+      "consts": [
+        "TASK_HCP_ENTRIES_WITHDRAW_0_1"
+      ]
+    },
+    {
+      "uri": "https://trusttasks.org/spec/hcp/grants/read-own/0.1",
+      "consts": [
+        "TASK_HCP_GRANTS_READ_OWN_0_1"
+      ]
+    },
+    {
+      "uri": "https://trusttasks.org/spec/hcp/grants/relinquish/0.1",
+      "consts": [
+        "TASK_HCP_GRANTS_RELINQUISH_0_1"
+      ]
+    },
+    {
       "uri": "https://trusttasks.org/spec/hcp/grants/request/0.1",
       "consts": [
+        "REQ",
         "TASK_HCP_GRANTS_REQUEST_0_1"
       ]
     },
@@ -516,6 +553,12 @@
       "uri": "https://trusttasks.org/spec/hcp/grants/revoked/0.1",
       "consts": [
         "TASK_HCP_GRANTS_REVOKED_0_1"
+      ]
+    },
+    {
+      "uri": "https://trusttasks.org/spec/hcp/shares/report/0.1",
+      "consts": [
+        "TASK_HCP_SHARES_REPORT_0_1"
       ]
     },
     {
@@ -1251,6 +1294,9 @@
       "uri": "https://trusttasks.org/spec/trust-task-error/0.6"
     },
     {
+      "uri": "https://trusttasks.org/spec/trust-task-next-step/0.1"
+    },
+    {
       "uri": "https://trusttasks.org/spec/vault/archive/0.1",
       "consts": [
         "TASK_VAULT_ARCHIVE_0_1"
@@ -1559,9 +1605,27 @@
       ]
     },
     {
+      "uri": "https://trusttasks.org/spec/vta/calendar/connectors/create/0.2",
+      "consts": [
+        "TASK_VTA_CALENDAR_CONNECTORS_CREATE_0_2"
+      ]
+    },
+    {
       "uri": "https://trusttasks.org/spec/vta/calendar/connectors/list/0.1",
       "consts": [
         "TASK_VTA_CALENDAR_CONNECTORS_LIST_0_1"
+      ]
+    },
+    {
+      "uri": "https://trusttasks.org/spec/vta/calendar/connectors/list/0.2",
+      "consts": [
+        "TASK_VTA_CALENDAR_CONNECTORS_LIST_0_2"
+      ]
+    },
+    {
+      "uri": "https://trusttasks.org/spec/vta/calendar/connectors/providers/list/0.1",
+      "consts": [
+        "TASK_VTA_CALENDAR_CONNECTORS_PROVIDERS_LIST_0_1"
       ]
     },
     {
@@ -1577,9 +1641,21 @@
       ]
     },
     {
+      "uri": "https://trusttasks.org/spec/vta/calendar/connectors/show/0.2",
+      "consts": [
+        "TASK_VTA_CALENDAR_CONNECTORS_SHOW_0_2"
+      ]
+    },
+    {
       "uri": "https://trusttasks.org/spec/vta/calendar/connectors/update/0.1",
       "consts": [
         "TASK_VTA_CALENDAR_CONNECTORS_UPDATE_0_1"
+      ]
+    },
+    {
+      "uri": "https://trusttasks.org/spec/vta/calendar/connectors/update/0.2",
+      "consts": [
+        "TASK_VTA_CALENDAR_CONNECTORS_UPDATE_0_2"
       ]
     },
     {

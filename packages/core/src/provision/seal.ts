@@ -124,3 +124,14 @@ export function sealCalendarCredential(
 ): Promise<string> {
   return sealPayloadV1(x25519FromEd25519DidKey(wrappingKeyDid), "calendar_credential", { endpoint, username, password });
 }
+
+/**
+ * Seal a calendar's private iCalendar address to the VTA's single-use wrapping
+ * key, for an `icsBusy` connector (`ics.sealedAddress` on `create/0.2`,
+ * `icsAddress` on `update/0.2`). The address is a credential — whoever holds it
+ * reads the calendar — so it reaches the VTA only sealed (VTI-CAL-124). Mirrors
+ * `seal_calendar_ics_address` in `vta-sdk/src/sealed_transfer/calendar.rs`.
+ */
+export function sealCalendarIcsAddress(wrappingKeyDid: string, address: string): Promise<string> {
+  return sealPayloadV1(x25519FromEd25519DidKey(wrappingKeyDid), "calendar_ics_address", { address });
+}

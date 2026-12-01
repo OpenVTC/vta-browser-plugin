@@ -2004,6 +2004,33 @@ password asks for the server and account again. Microsoft's broad
 log, a URL), relaying a redirect whose `state` differs, or sending the password
 unsealed.
 
+**Connect a calendar** (`panes/calendar-connect-wizard.tsx`, the wizard half of
+`manager/connectors.ts`; VTI-CAL-119 – 126; the same choices and words as
+`pnm calendar connect`) is the only way the Connected calendars panel starts a
+connection. It asks the agent what it offers (`providers/list/0.1`) and shows
+only what this console can complete (`whyUnavailable`, `waysIn` — the agent's
+order, a device code always, an authorization code only through a redirect kind
+this browser can catch); what is not offered is listed with why. Apple is CalDAV
+at `https://caldav.icloud.com` with an app-specific password; Google signs in as
+above, and when the agent has no app for it (and `icsBusy` is offered) it is
+offered as **busy time only** — Google's "Secret address in iCal format" sealed
+as `SealedPayloadV1::CalendarIcsAddress` (`sealCalendarIcsAddress`), plus a
+busy-only feed Google can subscribe to (`panes/feed-address.tsx`, shared with
+the Feeds panel). Microsoft takes a **device code** where the agent offers one
+(`connectDeviceCode`): the code is shown large with Microsoft's address, never
+kept — the agent polls Microsoft itself, and the console only re-reads the
+connector every `checkAfterSeconds` (`awaitDeviceGrant`) until it leaves
+`awaitingUser`; a refusal (`deviceOutcome`: a fault since the code was opened,
+so a renewal refused on an active connector is not success) offers the sign-in
+instead, and a device code the agent cannot give (`flowUnavailable`) falls back
+to it. Defaults: write busy times, read busy time back from the main calendar;
+an `icsBusy` connector writes nothing. The connector tasks are pinned at **0.2**
+(`create`, `update`, `show`, `list`; `remove` stays at 0.1 until the agent serves 0.2); `authorize/complete` has one
+version and answers 0.1's shape, so `grantAccess` reads the connector back with
+`show/0.2`. **What breaks it:** offering a way the agent did not list, showing
+or keeping a device code past its screen, or sending an iCal address unsealed —
+it is a credential (VTI-CAL-124).
+
 The *Notifications* pane knows the events programme's kinds (`event`,
 `findTime`, `schedulingPoll`, `eventFeedback`, `bookingHost`, `eventSpeaker`)
 and opens each only on the member's click, from what the notification states

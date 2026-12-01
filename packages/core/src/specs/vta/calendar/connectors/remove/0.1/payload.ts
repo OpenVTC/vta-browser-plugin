@@ -3,11 +3,13 @@
  * Source: https://trusttasks.org/spec/vta/calendar/connectors/remove/0.1 (registry bundle)
  */
 
-import type { Ext, VtaCalendarConnector, VtaCalendarConnectorBusy, VtaCalendarConnectorCommunityWrite, VtaCalendarConnectorCoverage, VtaCalendarConnectorFault, VtaCalendarConnectorId, VtaCalendarConnectorProvider, VtaCalendarConnectorState, VtaCalendarConnectorWrite, VtaCalendarContextId, VtaCalendarDid, VtaCalendarInstant } from "../../../../../_shared/components.js";
+import type { Ext, VtaCalendarConnector_VtaCalendarConnectorsV0_1 as VtaCalendarConnector, VtaCalendarConnectorBusy, VtaCalendarConnectorCommunityWrite, VtaCalendarConnectorCoverage, VtaCalendarConnectorFault_VtaCalendarConnectorsV0_1 as VtaCalendarConnectorFault, VtaCalendarConnectorId, VtaCalendarConnectorProvider_VtaCalendarConnectorsV0_1 as VtaCalendarConnectorProvider, VtaCalendarConnectorState, VtaCalendarConnectorWrite, VtaCalendarContextId, VtaCalendarDid, VtaCalendarInstant } from "../../../../../_shared/components.js";
 
 
 /**
  * A client removes a calendar connector: the VTA deletes the calendar it created at the provider (or, if asked, keeps it and only stops writing), revokes the grant where the provider allows, and erases the credential. The outer document members are owned by the framework — SPEC §6.3.
+ *
+ * @deprecated superseded by vta/calendar/connectors/remove/0.2
  */
 export interface VTACalendarConnectorsRemovePayload {
   connectorId: VtaCalendarConnectorId;
@@ -19,6 +21,8 @@ export interface VTACalendarConnectorsRemovePayload {
 }
 /**
  * The success response to a vta/calendar/connectors/remove/0.1 request. Carried in a Trust Task document whose type is https://trusttasks.org/spec/vta/calendar/connectors/remove/0.1#response.
+ *
+ * @deprecated superseded by vta/calendar/connectors/remove/0.2
  */
 export interface VTACalendarConnectorsRemoveResponsePayload {
   connector: VtaCalendarConnector;
@@ -45,15 +49,23 @@ export const EXTENDS: string | null = null;
  * this package in a later scheduled batch (SPEC "Superseded and Withdrawn
  * Versions").
  */
-export const DEPRECATION: string | null = null;
+export const DEPRECATION: string | null = "superseded by vta/calendar/connectors/remove/0.2";
 
-/** Stable alias for this specification's request payload shape. */
+/**
+ * Stable alias for this specification's request payload shape.
+ *
+ * @deprecated superseded by vta/calendar/connectors/remove/0.2
+ */
 export type Payload = VTACalendarConnectorsRemovePayload;
 
 /** Trust Task response type URI (request type URI + "#response"). */
 export const RESPONSE_TYPE_URI = "https://trusttasks.org/spec/vta/calendar/connectors/remove/0.1#response" as const;
 
-/** Stable alias for this specification's success-response payload shape. */
+/**
+ * Stable alias for this specification's success-response payload shape.
+ *
+ * @deprecated superseded by vta/calendar/connectors/remove/0.2
+ */
 export type Response = VTACalendarConnectorsRemoveResponsePayload;
 
 /**

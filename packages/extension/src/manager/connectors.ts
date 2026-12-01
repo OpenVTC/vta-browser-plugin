@@ -25,6 +25,7 @@
 import {
   calendarConnectorsAuthorizeComplete,
   calendarConnectorsCreate,
+  calendarConnectorsShow,
   calendarConnectorsUpdate,
   keysImportWrappingKey,
   readProviderRedirect,
@@ -32,20 +33,24 @@ import {
   type CalendarConnector,
   type CalendarConnectorAuthorization,
   type CalendarConnectorBusy,
+  type CalendarConnectorDeviceAuthorization,
   type CalendarConnectorProvider,
   type CalendarConnectorWrite,
+  type CalendarProviderOffer,
 } from "@openvtc/pnm-core/calendar";
-import { sealCalendarCredential } from "@openvtc/pnm-core/provision";
+import { sealCalendarCredential, sealCalendarIcsAddress } from "@openvtc/pnm-core/provision";
 import type { TrustTaskSender } from "@openvtc/pnm-core";
 
 export const PROVIDER_WORDS: Record<CalendarConnectorProvider, string> = {
   google: "Google Calendar",
   microsoft: "Microsoft 365 / Outlook",
   caldav: "CalDAV (iCloud, Fastmail, Nextcloud…)",
+  icsBusy: "Busy time from a private iCal address",
 };
 
 export const STATE_WORDS: Record<CalendarConnector["state"], string> = {
   authorizing: "waiting for you to grant access",
+  awaitingUser: "waiting for you to enter the code",
   active: "connected",
   failing: "retrying",
   reauthorizationRequired: "needs you to connect again",
@@ -65,6 +70,9 @@ const FAULT_WORDS: Record<string, string> = {
   grantRevoked: "access was revoked or expired at the provider",
   calendarMissing: "the agent's calendar was deleted at the provider (it will be made again)",
   credentialRejected: "the provider refused the app-specific password",
+  authorizationDenied: "the sign-in was refused (your organisation may not allow signing in with a code)",
+  authorizationExpired: "the code expired before it was entered",
+  addressRejected: "the iCal address did not answer with a calendar",
 };
 
 /** The last failure as words — a class only; the provider's own message,
@@ -75,7 +83,13 @@ export function faultWords(code: string): string {
 
 /** Whether the connector needs the member to grant access again. */
 export function needsReconnect(c: Pick<CalendarConnector, "state" | "provider">): boolean {
-  return c.state === "reauthorizationRequired" || (c.state === "authorizing" && c.provider !== "caldav");
+  return c.state === "reauthorizationRequired" || (c.state === "authorizing" && isOAuth(c.provider));
+}
+
+/** Google and Microsoft are granted at the provider; CalDAV and an iCal
+ *  address are given to the agent sealed. */
+export function isOAuth(p: CalendarConnectorProvider): p is "google" | "microsoft" {
+  return p === "google" || p === "microsoft";
 }
 
 export function labelProblem(label: string): string | null {
@@ -274,8 +288,10 @@ export async function grantAccess(
 ): Promise<CalendarConnector> {
   const redirectedTo = await launch(authorization.url);
   const answer = readProviderRedirect(redirectedTo, authorization.state);
-  const done = await calendarConnectorsAuthorizeComplete(sender, agent, connectorId, authorization.state, answer);
-  return done.connector;
+  await calendarConnectorsAuthorizeComplete(sender, agent, connectorId, authorization.state, answer);
+  // `authorize/complete` has one version and answers the connector in 0.1's
+  // shape; read it back at 0.2, which this console speaks.
+  return calendarConnectorsShow(sender, agent, connectorId);
 }
 
 export interface NewConnector {
@@ -378,5 +394,240 @@ export async function replaceCaldavPassword(
   const wrapping = await keysImportWrappingKey(sender, agent);
   const caldavPassword = await sealCalendarCredential(wrapping.wrappingKey, server.endpoint.trim(), server.username.trim(), server.password);
   const done = await calendarConnectorsUpdate(sender, agent, connectorId, { caldavPassword });
+  return done.connector;
+}
+
+// ------------------------------------------------------------------ the wizard
+//
+// "Connect a calendar" asks the agent what it offers (`providers/list`,
+// VTI-CAL-125) and shows only what can be completed from this console, the
+// easiest way first — the same choices and words as `pnm calendar connect`.
+
+/** What the member picks. Apple is CalDAV at iCloud with the server filled in. */
+export type WizardChoice = "apple" | "google" | "microsoft" | "icsBusy" | "caldav";
+
+export const WIZARD_CHOICES: readonly WizardChoice[] = ["apple", "google", "microsoft", "icsBusy", "caldav"];
+
+export const CHOICE_WORDS: Record<WizardChoice, string> = {
+  apple: "Apple iCloud",
+  google: "Google Calendar",
+  microsoft: "Microsoft (Outlook.com, Microsoft 365)",
+  icsBusy: "Busy time only, from a private iCal address (any calendar)",
+  caldav: "Another CalDAV server (Fastmail, Nextcloud, …)",
+};
+
+/** The name a new connection starts with — only the member sees it. */
+export const CHOICE_LABELS: Record<WizardChoice, string> = {
+  apple: "iCloud",
+  google: "Google Calendar",
+  microsoft: "Outlook",
+  icsBusy: "Busy time",
+  caldav: "Calendar",
+};
+
+export const ICLOUD_CALDAV = "https://caldav.icloud.com";
+export const APPLE_PASSWORD_PAGE = "https://account.apple.com";
+
+/** The provider as the agent names it. */
+export function providerOf(choice: WizardChoice): CalendarConnectorProvider {
+  return choice === "apple" ? "caldav" : choice;
+}
+
+export function offerFor(
+  offers: readonly CalendarProviderOffer[],
+  provider: CalendarConnectorProvider,
+): CalendarProviderOffer | undefined {
+  return offers.find((o) => o.provider === provider);
+}
+
+/** A way in this console can complete, in the agent's recommended order. */
+export type WayIn = { kind: "deviceCode" } | { kind: "signIn"; way: SignInWay; redirectKind: "loopback" | "extension" };
+
+/** What this browser can open: a loopback capture and the sign-in window
+ *  (each null where the API is absent). Injected so a test can stand them in. */
+export interface BrowserWays {
+  loopback: () => SignInWay | null;
+  window: () => SignInWay | null;
+}
+
+export const CHROME_WAYS: BrowserWays = { loopback: chromeLoopback, window: chromeIdentity };
+
+/** The ways in for an OAuth provider, from its offer, that this browser can
+ *  complete — a device code always (the agent polls the provider itself); an
+ *  authorization code through each redirect kind the agent accepts and this
+ *  browser can catch. Google never has a device code (VTI-CAL-119). */
+export function waysIn(offer: CalendarProviderOffer | undefined, browser: BrowserWays = CHROME_WAYS): WayIn[] {
+  if (!offer?.available) return [];
+  const out: WayIn[] = [];
+  for (const f of offer.flows) {
+    if (f.flow === "deviceCode") {
+      if (offer.provider !== "google") out.push({ kind: "deviceCode" });
+      continue;
+    }
+    for (const kind of f.redirectKinds ?? []) {
+      const way = kind === "loopback" ? browser.loopback() : browser.window();
+      if (way) out.push({ kind: "signIn", way, redirectKind: kind });
+    }
+  }
+  return out;
+}
+
+/** The sign-in ways among `ways`, in order — what `connectOAuth` tries. */
+export function signInsOf(ways: readonly WayIn[]): SignInWay[] {
+  return ways.flatMap((w) => (w.kind === "signIn" ? [w.way] : []));
+}
+
+/** Why `choice` cannot be connected from here, or null when it can. */
+export function whyUnavailable(
+  offers: readonly CalendarProviderOffer[],
+  choice: WizardChoice,
+  browser: BrowserWays = CHROME_WAYS,
+): string | null {
+  const o = offerFor(offers, providerOf(choice));
+  if (!o) return "Your agent does not offer it.";
+  if (!o.available) {
+    if (o.unavailableBecause === "disabledByOperator") return "Your agent's operator turned it off.";
+    if (o.unavailableBecause === "unreachable") return "Your agent cannot reach it.";
+    return "Your agent's operator has not registered an app for it.";
+  }
+  if ((choice === "google" || choice === "microsoft") && waysIn(o, browser).length === 0) {
+    return "Your agent offers no way to sign in that this browser can complete.";
+  }
+  if (choice === "apple" && o.caldavHosts && !o.caldavHosts.includes("caldav.icloud.com")) {
+    return "Your agent's operator does not let it reach caldav.icloud.com.";
+  }
+  return null;
+}
+
+/** Connect Microsoft with a device code: the agent asks Microsoft for one and
+ *  answers it — only to this caller, never kept (VTI-CAL-121) — then polls
+ *  Microsoft for the grant itself (VTI-CAL-120). `opened` is the connector's
+ *  `updatedAt` as created, to tell a refusal since from an older fault. */
+export async function connectDeviceCode(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  provider: "microsoft",
+  spec: NewConnector,
+): Promise<{ connector: CalendarConnector; device: CalendarConnectorDeviceAuthorization | undefined; opened: string }> {
+  const made = await calendarConnectorsCreate(sender, agent, {
+    contextId: spec.contextId,
+    provider,
+    label: spec.label.trim(),
+    coverage: [{ contextId: spec.contextId, write: spec.write }],
+    busy: spec.busy,
+    flow: "deviceCode",
+  });
+  return { connector: made.connector, device: made.deviceAuthorization, opened: made.connector.updatedAt };
+}
+
+/** Whether a refusal says the agent has no device code to give, so the
+ *  sign-in window is worth offering instead. Nothing was created. */
+export function deviceCodeNotOffered(err: unknown): boolean {
+  const details = (err as { details?: { code?: unknown } } | null)?.details;
+  const code = typeof details?.code === "string" ? details.code : "";
+  const local = code.slice(code.lastIndexOf(":") + 1);
+  return local === "flowUnavailable" || local === "providerUnavailable";
+}
+
+export type DeviceOutcome =
+  | { ok: true; connector: CalendarConnector }
+  | { ok: false; connector: CalendarConnector; fault: string };
+
+/** What a device authorization opened at `opened` ended as. A renewal refused
+ *  leaves the connector active on its earlier grant (VTI-CAL-122), so a fault
+ *  since `opened` is what says it was refused. */
+export function deviceOutcome(connector: CalendarConnector, opened: string): DeviceOutcome {
+  const refusedSince = connector.lastFault !== undefined && connector.lastFault.occurredAt >= opened;
+  if (connector.state === "active" && !refusedSince) return { ok: true, connector };
+  return { ok: false, connector, fault: connector.lastFault?.code ?? "authorizationExpired" };
+}
+
+export interface Waiting {
+  sleep: (ms: number) => Promise<void>;
+  now: () => number;
+  /** True once the member cancelled; the agent's code then lapses on its own. */
+  cancelled: () => boolean;
+}
+
+const REAL_WAITING: Waiting = {
+  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  now: () => Date.now(),
+  cancelled: () => false,
+};
+
+/** Wait while the agent polls the provider: read the connector every
+ *  `checkAfterSeconds` (1 – 300) until it leaves `awaitingUser`, or the code
+ *  has been expired for half a minute. Answers the outcome. */
+export async function awaitDeviceGrant(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  connectorId: string,
+  device: CalendarConnectorDeviceAuthorization,
+  opened: string,
+  waiting: Partial<Waiting> = {},
+): Promise<DeviceOutcome | "cancelled"> {
+  const w = { ...REAL_WAITING, ...waiting };
+  const every = Math.min(300, Math.max(1, device.checkAfterSeconds ?? 5)) * 1000;
+  const until = Date.parse(device.expiresAt) + 30_000;
+  for (;;) {
+    await w.sleep(every);
+    if (w.cancelled()) return "cancelled";
+    const k = await calendarConnectorsShow(sender, agent, connectorId);
+    if (k.state !== "awaitingUser" || w.now() > until) return deviceOutcome(k, opened);
+  }
+}
+
+/** `webcal://` is read as `https://`, as the agent does. */
+export function normalIcsAddress(address: string): string {
+  const a = address.trim();
+  return a.toLowerCase().startsWith("webcal://") ? `https://${a.slice("webcal://".length)}` : a;
+}
+
+/** An iCal address the agent will accept: https (or webcal) at a host. */
+export function icsAddressProblem(address: string): string | null {
+  const a = normalIcsAddress(address);
+  if (a === "") return "Give the calendar's private iCal address.";
+  let url: URL;
+  try {
+    url = new URL(a);
+  } catch {
+    return "That is not an address.";
+  }
+  if (url.protocol !== "https:") return "The address must start with https:// or webcal://.";
+  return null;
+}
+
+/** Connect busy time from a private iCal address: seal it to a fresh wrapping
+ *  key from the agent and create. The agent reads it and writes nothing
+ *  (VTI-CAL-123, 124). The address never leaves this page unsealed. */
+export async function connectIcsBusy(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  spec: Omit<NewConnector, "write">,
+  address: string,
+): Promise<CalendarConnector> {
+  const wrapping = await keysImportWrappingKey(sender, agent);
+  const sealedAddress = await sealCalendarIcsAddress(wrapping.wrappingKey, normalIcsAddress(address));
+  const made = await calendarConnectorsCreate(sender, agent, {
+    contextId: spec.contextId,
+    provider: "icsBusy",
+    label: spec.label.trim(),
+    busy: { ...spec.busy, enabled: true },
+    ics: { sealedAddress },
+  });
+  return made.connector;
+}
+
+/** Replace an iCal address, sealed as on creation; the agent checks it before
+ *  dropping the old one. */
+export async function replaceIcsAddress(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  connectorId: string,
+  address: string,
+): Promise<CalendarConnector> {
+  const wrapping = await keysImportWrappingKey(sender, agent);
+  const icsAddress = await sealCalendarIcsAddress(wrapping.wrappingKey, normalIcsAddress(address));
+  const done = await calendarConnectorsUpdate(sender, agent, connectorId, { icsAddress });
   return done.connector;
 }

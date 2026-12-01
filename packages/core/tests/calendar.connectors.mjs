@@ -61,10 +61,10 @@ test("create asks connectors/create 0.1 with only the members given, addressed t
     caldav: undefined,
   });
   const { envelope, opts } = s.sent[0];
-  assert.equal(envelope.type, `${SPEC}vta/calendar/connectors/create/0.1`);
+  assert.equal(envelope.type, `${SPEC}vta/calendar/connectors/create/0.2`);
   assert.equal(envelope.issuer, AGENT.holder.did);
   assert.equal(envelope.recipient, AGENT.service.did);
-  assert.equal(opts.expectedResponseType, `${SPEC}vta/calendar/connectors/create/0.1#response`);
+  assert.equal(opts.expectedResponseType, `${SPEC}vta/calendar/connectors/create/0.2#response`);
   assert.ok(!("caldav" in envelope.payload));
   assert.equal(envelope.payload.redirectUri, "https://abc.chromiumapp.org/connectors");
 });
@@ -94,10 +94,10 @@ test("list, show, update and remove ask their 0.1 tasks", async () => {
   assert.deepEqual(
     s.sent.map((x) => x.envelope.type.slice(SPEC.length)),
     [
-      "vta/calendar/connectors/list/0.1",
-      "vta/calendar/connectors/list/0.1",
-      "vta/calendar/connectors/show/0.1",
-      "vta/calendar/connectors/update/0.1",
+      "vta/calendar/connectors/list/0.2",
+      "vta/calendar/connectors/list/0.2",
+      "vta/calendar/connectors/show/0.2",
+      "vta/calendar/connectors/update/0.2",
       "vta/calendar/connectors/remove/0.1",
       "vta/calendar/connectors/remove/0.1",
     ],

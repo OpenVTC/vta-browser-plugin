@@ -584,7 +584,9 @@ test("coverage against the agent's surface is recorded, not discovered", () => {
   // (calendar/connectors.ts) — `vta/calendar/connectors/{create,
   // authorize/complete,list,show,update,remove}` (+6) — and
   // `keys/import-wrapping-key`, which seals a CalDAV password (+1).
-  const expected = 294;
+  // 294 → 295, resynced from vta-sdk at #2972: the connect wizard asks what the
+  // agent offers, `vta/calendar/connectors/providers/list` (+1).
+  const expected = 295;
   assert.equal(
     implemented.size,
     expected,
