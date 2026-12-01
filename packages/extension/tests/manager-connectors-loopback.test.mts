@@ -108,11 +108,12 @@ test("a random port and nonce are chosen when none is given", () => {
 test("Google: create with the loopback redirect, capture, relay the code with the state", async () => {
   const t = fakeTabs();
   const a = agent({
-    "vta/calendar/connectors/create/0.1": () => ({
+    "vta/calendar/connectors/create/0.2": () => ({
       connector: connector({ state: "authorizing" }),
       authorization: { url: "https://accounts.google.com/o?x", state: STATE, expiresAt: "2027-01-01T00:10:00Z" },
     }),
     "vta/calendar/connectors/authorize/complete/0.1": () => ({ connector: connector() }),
+    "vta/calendar/connectors/show/0.2": () => ({ connector: connector() }),
   });
   const way = loopbackCapture(t.tabs, { port: 51234, nonce: "abc123" });
   const done = connectOAuth(a as never, AGENT, "google", SPEC_OF, [way]);
@@ -126,7 +127,7 @@ test("Google: create with the loopback redirect, capture, relay the code with th
 test("a captured redirect carrying another request's state is refused, never relayed", async () => {
   const t = fakeTabs();
   const a = agent({
-    "vta/calendar/connectors/create/0.1": () => ({
+    "vta/calendar/connectors/create/0.2": () => ({
       connector: connector({ state: "authorizing" }),
       authorization: { url: "https://accounts.google.com/o", state: STATE, expiresAt: "2027-01-01T00:10:00Z" },
     }),
@@ -164,11 +165,12 @@ test("the code, the state and the redirect address are never written to the cons
   try {
     const t = fakeTabs();
     const a = agent({
-      "vta/calendar/connectors/create/0.1": () => ({
+      "vta/calendar/connectors/create/0.2": () => ({
         connector: connector({ state: "authorizing" }),
         authorization: { url: "https://accounts.google.com/o", state: STATE, expiresAt: "2027-01-01T00:10:00Z" },
       }),
       "vta/calendar/connectors/authorize/complete/0.1": () => ({ connector: connector() }),
+      "vta/calendar/connectors/show/0.2": () => ({ connector: connector() }),
     });
     const done = connectOAuth(a as never, AGENT, "google", SPEC_OF, [loopbackCapture(t.tabs, { port: 51234, nonce: "abc123" })]);
     while (t.opened.length === 0) await tick();
@@ -185,12 +187,13 @@ test("the next way is tried only when the agent has no client for the redirect",
   const refused = (code: string) => Object.assign(new Error("refused"), { details: { code } });
   const tried: string[] = [];
   const a = agent({
-    "vta/calendar/connectors/create/0.1": (p) => {
+    "vta/calendar/connectors/create/0.2": (p) => {
       tried.push(String(p.redirectUri));
       if (p.redirectUri === LOOPBACK) throw refused("vta/calendar/connectors/create:redirectInvalid");
       return { connector: connector({ state: "authorizing" }), authorization: { url: "https://accounts.google.com/o", state: STATE, expiresAt: "x" } };
     },
     "vta/calendar/connectors/authorize/complete/0.1": () => ({ connector: connector() }),
+    "vta/calendar/connectors/show/0.2": () => ({ connector: connector() }),
   });
   const ways = [
     { redirectUri: LOOPBACK, launch: async () => assert.fail("the refused way is not opened") },
@@ -200,7 +203,7 @@ test("the next way is tried only when the agent has no client for the redirect",
   assert.deepEqual(tried, [LOOPBACK, CHROMIUM]);
 
   // Any other refusal stops at once.
-  const b = agent({ "vta/calendar/connectors/create/0.1": () => { throw refused("vta/calendar/connectors/create:limitReached"); } });
+  const b = agent({ "vta/calendar/connectors/create/0.2": () => { throw refused("vta/calendar/connectors/create:limitReached"); } });
   await assert.rejects(connectOAuth(b as never, AGENT, "google", SPEC_OF, ways), /refused/);
   assert.equal(b.asked.length, 1);
 

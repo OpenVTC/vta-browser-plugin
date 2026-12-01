@@ -10,7 +10,7 @@ export { decodeArmor, buildChunkAad } from "./armor.js";
 export { crc24, crc24ToBytes } from "./crc24.js";
 export { hpkeOpen, type HpkeOpenInput } from "./hpke.js";
 export { openSealedBundle, openBundle, openAdminRotationBundle, type OpenedBundle } from "./open.js";
-export { sealCalendarCredential, sealPayloadV1, x25519FromEd25519DidKey } from "./seal.js";
+export { sealCalendarCredential, sealCalendarIcsAddress, sealPayloadV1, x25519FromEd25519DidKey } from "./seal.js";
 export {
   buildBootstrapRequest,
   type BootstrapAsk,

@@ -11,7 +11,6 @@ import {
   calendarConnectorsList,
   calendarConnectorsRemove,
   calendarConnectorsUpdate,
-  MICROSOFT_PERMISSION_NOTICE,
   type CalendarConnector,
   type CalendarConnectorWrite,
 } from "@openvtc/pnm-core/calendar";
@@ -22,19 +21,17 @@ import {
   PROVIDER_WORDS,
   STATE_WORDS,
   WRITE_WORDS,
-  busyChoice,
   caldavProblem,
-  connectCaldav,
-  connectOAuth,
   faultWords,
-  labelProblem,
+  icsAddressProblem,
+  isOAuth,
   needsReconnect,
-  parseBusyCalendars,
   reconnectOAuth,
   replaceCaldavPassword,
+  replaceIcsAddress,
   signInWays,
-  splitContexts,
 } from "../connectors.js";
+import { ConnectWizard } from "./calendar-connect-wizard.js";
 import { Destructive } from "../destructive.js";
 import { formatInstant } from "../format.js";
 import { managerSender } from "../sender.js";
@@ -83,123 +80,12 @@ function stateTone(s: CalendarConnector["state"]): "ok" | "warn" | "danger" | "o
   return "off";
 }
 
-function Connect({ parties, contextId, onDone }: { parties: Parties; contextId: string; onDone: () => void }) {
-  const [provider, setProvider] = useState<"google" | "microsoft" | "caldav">("google");
-  const [label, setLabel] = useState("");
-  const [write, setWrite] = useState<CalendarConnectorWrite>("busy");
-  const [readBusy, setReadBusy] = useState(true);
-  const [busyCalendars, setBusyCalendars] = useState("");
-  const [busyContexts, setBusyContexts] = useState("");
-  const [endpoint, setEndpoint] = useState("");
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [working, setWorking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const ways = provider === "caldav" ? [] : signInWays(provider);
-
-  const cals = parseBusyCalendars(busyCalendars);
-  const problem =
-    labelProblem(label) ??
-    (!cals.ok ? cals.error : null) ??
-    (provider === "caldav" ? caldavProblem(endpoint, username, password) : ways.length > 0 ? null : "This browser cannot open a sign-in window.");
-
-  const connect = () => {
-    if (problem || !cals.ok) return;
-    setWorking(true);
-    setError(null);
-    const spec = { contextId, label, write, busy: busyChoice(readBusy, cals.calendars, splitContexts(busyContexts)) };
-    const work =
-      provider === "caldav"
-        ? connectCaldav(managerSender, parties, spec, { endpoint, username, password })
-        : connectOAuth(managerSender, parties, provider, spec, ways);
-    void work
-      .then(() => {
-        setLabel("");
-        setBusyCalendars("");
-        setEndpoint("");
-        setUsername("");
-        onDone();
-      })
-      .catch((e: unknown) => setError(errorOf(e)))
-      .finally(() => {
-        // The password is never kept past the attempt, whatever its outcome.
-        setPassword("");
-        setWorking(false);
-      });
-  };
-
-  return (
-    <div style={{ display: "grid", gap: 8 }}>
-      <div style={{ ...row, fontSize: t.sm }}>
-        <select style={input} value={provider} onChange={(e) => setProvider(e.target.value as typeof provider)}>
-          {(["google", "microsoft", "caldav"] as const).map((p) => (
-            <option key={p} value={p}>
-              {PROVIDER_WORDS[p]}
-            </option>
-          ))}
-        </select>
-        <input style={{ ...input, width: 180 }} placeholder="Work calendar" value={label} onChange={(e) => setLabel(e.target.value)} />
-        <WriteSelect value={write} onChange={setWrite} />
-        <label style={row}>
-          <input type="checkbox" checked={readBusy} onChange={(e) => setReadBusy(e.target.checked)} />
-          read my busy time back
-        </label>
-      </div>
-      {provider === "caldav" && (
-        <div style={{ ...row, fontSize: t.sm }}>
-          <input style={{ ...input, width: 260 }} placeholder="https://caldav.icloud.com/" value={endpoint} onChange={(e) => setEndpoint(e.target.value)} />
-          <input style={{ ...input, width: 200 }} placeholder="user name" autoComplete="off" value={username} onChange={(e) => setUsername(e.target.value)} />
-          <input
-            style={{ ...input, width: 200 }}
-            type="password"
-            placeholder="app-specific password"
-            autoComplete="new-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </div>
-      )}
-      {readBusy && (
-        <input
-          style={{ ...input, width: "100%" }}
-          placeholder={`Contexts your busy time counts in, comma-separated (empty: ${contextId})`}
-          value={busyContexts}
-          onChange={(e) => setBusyContexts(e.target.value)}
-        />
-      )}
-      {readBusy && (
-        <textarea
-          style={{ ...input, minHeight: 40, width: "100%" }}
-          placeholder="Calendars to read busy time from, one per line (empty: your primary calendar)"
-          value={busyCalendars}
-          onChange={(e) => setBusyCalendars(e.target.value)}
-        />
-      )}
-      {provider === "microsoft" && <Note tone="warn">{MICROSOFT_PERMISSION_NOTICE}</Note>}
-      {provider === "caldav" && (
-        <span style={{ fontSize: t.xs, color: c.muted }}>
-          Use an app-specific password, not your account password. It is sealed in this page to your agent and sent only
-          sealed; this console never keeps it.
-        </span>
-      )}
-      <div style={row}>
-        <Button kind="primary" disabled={problem !== null || working} onClick={connect}>
-          {working ? "Connecting…" : provider === "caldav" ? "Connect" : "Connect — opens the provider's sign-in"}
-        </Button>
-        {problem && (label !== "" || endpoint !== "" || username !== "" || password !== "") && (
-          <span style={{ color: c.muted, fontSize: t.xs }}>{problem}</span>
-        )}
-      </div>
-      {error && <Note tone="danger">{error}</Note>}
-    </div>
-  );
-}
-
 function ConnectorCard({ parties, connector: k, onChanged }: { parties: Parties; connector: CalendarConnector; onChanged: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pw, setPw] = useState({ endpoint: "", username: "", password: "", open: false });
-  const ways = k.provider === "caldav" ? [] : signInWays(k.provider);
+  const ways = isOAuth(k.provider) ? signInWays(k.provider) : [];
+  const [ics, setIcs] = useState({ address: "", open: false });
   const own = k.coverage.find((cv) => cv.contextId === k.contextId);
 
   const run = (what: string, work: () => Promise<unknown>) => {
@@ -262,7 +148,7 @@ function ConnectorCard({ parties, connector: k, onChanged }: { parties: Parties;
         <span style={{ fontSize: t.xs, color: c.muted }}>Busy time from {k.busy.calendars.length} named calendar(s).</span>
       )}
       <div style={row}>
-        {k.provider !== "caldav" && needsReconnect(k) && (
+        {isOAuth(k.provider) && needsReconnect(k) && (
           <Button
             kind="primary"
             disabled={busy !== null || ways.length === 0}
@@ -276,14 +162,23 @@ function ConnectorCard({ parties, connector: k, onChanged }: { parties: Parties;
             Replace the password
           </Button>
         )}
+        {k.provider === "icsBusy" && (
+          <Button disabled={busy !== null} onClick={() => setIcs((p) => ({ ...p, open: !p.open }))}>
+            Replace the address
+          </Button>
+        )}
         <Destructive<{ label: string }>
           label="Remove"
           preview={async () => ({ label: k.label })}
           renderPreview={(p) => (
             <span>
-              “{p.label}” stops at once. Your agent deletes the calendar it made at the provider, revokes its access where the
-              provider allows it{k.provider === "microsoft" ? " (Microsoft does not: remove the app from your account's permissions too)" : ""},
-              and forgets the password or grant and everything it wrote or read.
+              {k.provider === "icsBusy"
+                ? `“${p.label}” stops at once. Your agent forgets the address and the busy time it read.`
+                : <>
+                    “{p.label}” stops at once. Your agent deletes the calendar it made at the provider, revokes its access where
+                    the provider allows it{k.provider === "microsoft" ? " (Microsoft does not: remove the app from your account's permissions too)" : ""},
+                    and forgets the password or grant and everything it wrote or read.
+                  </>}
             </span>
           )}
           commit={async () => {
@@ -291,20 +186,22 @@ function ConnectorCard({ parties, connector: k, onChanged }: { parties: Parties;
           }}
           onDone={onChanged}
         />
-        <Destructive<{ label: string }>
-          label="Remove, keep the calendar"
-          preview={async () => ({ label: k.label })}
-          renderPreview={(p) => (
-            <span>
-              “{p.label}” stops at once and your agent forgets its access, but leaves the calendar it made at the provider as it
-              is — it will no longer be updated.
-            </span>
-          )}
-          commit={async () => {
-            await calendarConnectorsRemove(managerSender, parties, k.connectorId, true);
-          }}
-          onDone={onChanged}
-        />
+        {k.provider !== "icsBusy" && (
+          <Destructive<{ label: string }>
+            label="Remove, keep the calendar"
+            preview={async () => ({ label: k.label })}
+            renderPreview={(p) => (
+              <span>
+                “{p.label}” stops at once and your agent forgets its access, but leaves the calendar it made at the provider as
+                it is — it will no longer be updated.
+              </span>
+            )}
+            commit={async () => {
+              await calendarConnectorsRemove(managerSender, parties, k.connectorId, true);
+            }}
+            onDone={onChanged}
+          />
+        )}
       </div>
       {k.provider === "caldav" && pw.open && (
         <div style={{ ...row, fontSize: t.sm }}>
@@ -329,6 +226,29 @@ function ConnectorCard({ parties, connector: k, onChanged }: { parties: Parties;
               const server = { endpoint: pw.endpoint, username: pw.username, password: pw.password };
               setPw({ endpoint: "", username: "", password: "", open: false });
               run("password", () => replaceCaldavPassword(managerSender, parties, k.connectorId, server));
+            }}
+          >
+            Seal and send
+          </Button>
+        </div>
+      )}
+      {k.provider === "icsBusy" && ics.open && (
+        <div style={{ ...row, fontSize: t.sm }}>
+          <input
+            style={{ ...input, width: 360 }}
+            type="password"
+            autoComplete="off"
+            placeholder="New private iCal address (https:// or webcal://)"
+            value={ics.address}
+            onChange={(e) => setIcs({ ...ics, address: e.target.value })}
+          />
+          <Button
+            kind="primary"
+            disabled={busy !== null || icsAddressProblem(ics.address) !== null}
+            onClick={() => {
+              const address = ics.address;
+              setIcs({ address: "", open: false });
+              run("address", () => replaceIcsAddress(managerSender, parties, k.connectorId, address));
             }}
           >
             Seal and send
@@ -362,10 +282,14 @@ export function ConnectedCalendars({ parties, contextId }: { parties: Parties; c
           </div>
         ))}
       {adding ? (
-        <Connect
+        <ConnectWizard
           parties={parties}
           contextId={contextId}
           onDone={() => {
+            setAdding(false);
+            list.reload();
+          }}
+          onCancel={() => {
             setAdding(false);
             list.reload();
           }}

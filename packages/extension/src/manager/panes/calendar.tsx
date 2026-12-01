@@ -36,19 +36,16 @@ import {
   type CalendarTier,
 } from "@openvtc/pnm-core/calendar";
 
-import { QrCode } from "../../did-qr-view.js";
 import { ConnectedCalendars } from "./calendar-connectors.js";
+import { NewFeedAddress } from "./feed-address.js";
 import { c, font, t } from "../../theme.js";
 import { Button, CopyButton, Note, Panel, Pill } from "../../ui.js";
 import {
   FEED_DETAIL_WORDS,
-  FEED_REFRESH_NOTE,
-  FEED_SECRET_WARNING,
   busyTargetProblem,
   entryKindWords,
   feedExpiry,
   feedLabelProblem,
-  feedLinks,
   groupByDay,
   isClock,
   parseReminders,
@@ -489,45 +486,6 @@ function BusySharing({ parties, contextId }: { parties: Parties; contextId: stri
 }
 
 // ------------------------------------------------------------------ feeds
-
-/** The one moment a feed's address is on screen. Kept in this component's
- *  state only — never stored, never logged — and gone when it is closed. */
-function NewFeedAddress({ address, label, onClose }: { address: string; label: string; onClose: () => void }) {
-  const links = feedLinks(address, label);
-  return (
-    <Note tone="warn">
-      <div style={{ display: "grid", gap: 10 }}>
-        <strong>Your new feed's address</strong>
-        <span>{FEED_SECRET_WARNING}</span>
-        <code style={{ fontFamily: font.mono, fontSize: t.xs, wordBreak: "break-all" }}>{address}</code>
-        <div style={row}>
-          <CopyButton value={address} label="Copy address" title="the feed's address" />
-          {links && (
-            <>
-              <Button onClick={() => window.open(links.google, "_blank", "noopener")}>Add to Google Calendar</Button>
-              <Button onClick={() => window.open(links.webcal, "_self")}>Add to Apple Calendar</Button>
-              <Button onClick={() => window.open(links.outlook, "_blank", "noopener")}>Add to Outlook.com</Button>
-              <Button onClick={() => window.open(links.office365, "_blank", "noopener")}>Add to Microsoft 365</Button>
-            </>
-          )}
-        </div>
-        {links && (
-          <div style={{ ...row, alignItems: "flex-start" }}>
-            <QrCode text={links.webcal} size={168} />
-            <span style={{ fontSize: t.xs, maxWidth: 320 }}>
-              Scan with your phone's camera to subscribe in its calendar. The code holds the address, so keep it as private
-              as the address itself.
-            </span>
-          </div>
-        )}
-        <span style={{ fontSize: t.xs }}>{FEED_REFRESH_NOTE}</span>
-        <div>
-          <Button onClick={onClose}>I have it — hide the address</Button>
-        </div>
-      </div>
-    </Note>
-  );
-}
 
 function Feeds({ parties, asked }: { parties: Parties; asked: string[] }) {
   const [showRevoked, setShowRevoked] = useState(false);
