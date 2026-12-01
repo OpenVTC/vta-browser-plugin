@@ -1956,8 +1956,13 @@ rename, cancel and delete (confirmed first), invitations sent and revoked, the
 registrations — and `vta/events/invited/{list,show,respond}`: listing tells
 nobody; reading or answering tells the host, and the agent answers as the
 invited identifier, keeping the host's signed reply as a receipt. A withdrawal
-is confirmed first. Registration questions are not answered from this console
-yet; the pane points to `pnm calendar invited respond`.
+is confirmed first. The event's registration questions are rendered exactly as
+`invited/show` answered them and answered with `invited/respond`
+(`manager/invited-answers.ts`: a `text` answer ≤ 500 characters, a `choice`
+from its `choices`, a `boolean`, every `required` one answered — checked before
+sending, the buttons held until it passes); a code of conduct is acknowledged
+by its `sha256`. **What breaks it:** sending an answer to a question the agent
+did not answer, or rewording one.
 
 The *Notifications* pane knows the events programme's kinds (`event`,
 `findTime`, `schedulingPoll`, `eventFeedback`, `bookingHost`, `eventSpeaker`)
