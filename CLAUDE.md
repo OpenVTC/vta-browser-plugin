@@ -1969,12 +1969,26 @@ over `@openvtc/pnm-core/calendar` `connectors.ts`; VTI-CAL-100 – 118). The
 connection — grant, refresh token or app password, outbox — lives in the agent;
 the console only starts it and relays. Google / Microsoft: `create` (or
 `update` with `reauthorize`) answers an authorization URL and a `state`; the
-console opens it with `chrome.identity.launchWebAuthFlow` (the manifest's
-`identity` permission), redirecting to `chrome.identity.getRedirectURL(
-"connectors")` — `https://<extension-id>.chromiumapp.org/connectors`, which the
-operator registers with Google (a *Web application* client) and Microsoft, and
-lists in the agent's `[calendar.connectors.<provider>] redirect_uris` — reads
-`code` / `error` from the redirect **only when it carries that `state`**
+console opens it one of two ways (`signInWays`, tried in order — Google:
+loopback first; Microsoft: the sign-in window first — moving to the next only
+when the agent refuses the redirect with `redirectInvalid` /
+`providerUnavailable`, which it does before creating anything):
+**loopback capture** (`loopbackCapture`) for an installed-app ("Desktop")
+client such as OpenVTC's built-in Google client, which has no confidential
+secret — redirect `http://127.0.0.1:<random port>/connectors/<128-bit nonce>`
+(RFC 8252 §7.3; Google still supports loopback for the Desktop client type),
+opened in a tab the console creates; it watches **only that tab**
+(`chrome.tabs.onUpdated`, the `tabs` permission the manifest already holds — no
+new permission; `webNavigation` would be one more), takes the address when it
+starts with this flow's exact redirect (nothing listens there, so the page
+never loads), closes the tab, and gives up on a tab the member closes or after
+10 minutes (the agent's `state` lifetime); or **the sign-in window**,
+`chrome.identity.launchWebAuthFlow` (the manifest's `identity` permission),
+redirecting to `chrome.identity.getRedirectURL("connectors")` —
+`https://<extension-id>.chromiumapp.org/connectors`, which needs an operator's
+own Google *Web application* client (its secret is confidential, so it can't
+ship built in) and which Microsoft's app lists as a platform. Either way the
+console reads `code` / `error` from the redirect **only when it carries that `state`**
 (`readProviderRedirect`), relays it to `authorize/complete`, and drops it. The
 agent redeems the code with a PKCE verifier only it holds. CalDAV: the
 app-specific password is sealed in the page to a fresh single-use wrapping key

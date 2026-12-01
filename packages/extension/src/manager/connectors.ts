@@ -3,11 +3,17 @@
 //
 // The connection lives in the member's agent. The console only starts it:
 //  - Google / Microsoft: `create` (or `update` with `reauthorize`) answers an
-//    authorization URL and a `state`; the console opens it with
-//    `chrome.identity.launchWebAuthFlow`, reads the `code` (or the provider's
-//    error) from the redirect only when it carries that `state`, relays it to
-//    `authorize/complete`, and drops it. The agent redeems the code with a PKCE
-//    verifier only it holds, so a code that leaks is useless (VTI-CAL-101, 102).
+//    authorization URL and a `state`; the console opens it, reads the `code`
+//    (or the provider's error) from the redirect only when it carries that
+//    `state`, relays it to `authorize/complete`, and drops it. The agent
+//    redeems the code with a PKCE verifier only it holds, so a code that leaks
+//    is useless (VTI-CAL-101, 102). Two ways to open it ({@link signInWays}):
+//    a loopback redirect captured from the tab the console opened (an
+//    installed-app client, such as OpenVTC's built-in Google client, which has
+//    no confidential secret), or `chrome.identity.launchWebAuthFlow` with the
+//    extension's own `chromiumapp.org` redirect (an operator's Web client).
+//    The console tries them in order, moving on only when the agent has no
+//    client for that redirect.
 //  - CalDAV: the app-specific password is sealed in this page to a fresh,
 //    single-use wrapping key from the agent (`keys/import-wrapping-key`) and
 //    sent only sealed (VTI-CAL-106). The password lives in the form's state
@@ -139,6 +145,123 @@ export function chromeIdentity(): { redirectUri: string; launch: LaunchWebAuthFl
   };
 }
 
+/** One way to sign in: the redirect address the agent is told, and how the
+ *  console opens the provider's page and learns where it redirected to. */
+export interface SignInWay {
+  redirectUri: string;
+  launch: LaunchWebAuthFlow;
+}
+
+/** The part of `chrome.tabs` the loopback capture needs (a test stands it in). */
+export interface TabsLike {
+  create(props: { url: string; active?: boolean }): Promise<{ id?: number }>;
+  remove(tabId: number): Promise<void>;
+  onUpdated: {
+    addListener(f: (tabId: number, change: { url?: string }, tab: { url?: string }) => void): void;
+    removeListener(f: (tabId: number, change: { url?: string }, tab: { url?: string }) => void): void;
+  };
+  onRemoved: {
+    addListener(f: (tabId: number) => void): void;
+    removeListener(f: (tabId: number) => void): void;
+  };
+}
+
+/** How long a sign-in tab may stay open — the agent's `state` lasts 10 minutes (VTI-CAL-101). */
+export const SIGN_IN_TIMEOUT_MS = 10 * 60 * 1000;
+
+function randomHex(bytes: number): string {
+  const b = new Uint8Array(bytes);
+  globalThis.crypto.getRandomValues(b);
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Sign in by loopback capture, for a provider's installed-app ("Desktop")
+ * client — the kind OpenVTC can ship built in, because it has no confidential
+ * secret and the agent redeems the code with PKCE (RFC 8252 §7.3, §8.5).
+ *
+ * The redirect is `http://127.0.0.1:<random port>/connectors/<nonce>`. Nothing
+ * listens there: the provider sends the browser to it, the page never loads,
+ * and the console reads `code` and `state` from that one tab's address — only
+ * the tab it opened, only an address starting with this flow's own redirect.
+ * It then closes the tab. A tab closed by the member, or still open after
+ * {@link SIGN_IN_TIMEOUT_MS}, ends the attempt. The address is never kept or
+ * logged: it is in this function's locals until it is returned.
+ */
+export function loopbackCapture(
+  tabs: TabsLike,
+  opts: { timeoutMs?: number; port?: number; nonce?: string } = {},
+): SignInWay {
+  const port = opts.port ?? 49152 + (globalThis.crypto.getRandomValues(new Uint16Array(1))[0]! % 16383);
+  const redirectUri = `http://127.0.0.1:${port}/connectors/${opts.nonce ?? randomHex(16)}`;
+  const timeoutMs = opts.timeoutMs ?? SIGN_IN_TIMEOUT_MS;
+  return {
+    redirectUri,
+    launch: async (url) => {
+      const tab = await tabs.create({ url, active: true });
+      const tabId = tab.id;
+      if (tabId === undefined) throw new Error("The sign-in tab could not be opened.");
+      return new Promise<string>((resolve, reject) => {
+        let done = false;
+        const finish = (f: () => void, closeTab: boolean) => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          tabs.onUpdated.removeListener(onUpdated);
+          tabs.onRemoved.removeListener(onRemoved);
+          if (closeTab) void tabs.remove(tabId).catch(() => undefined);
+          f();
+        };
+        const isOurs = (to: string | undefined): to is string =>
+          typeof to === "string" && (to === redirectUri || to.startsWith(`${redirectUri}?`) || to.startsWith(`${redirectUri}#`));
+        const onUpdated = (id: number, change: { url?: string }, t: { url?: string }) => {
+          if (id !== tabId) return;
+          const to = change.url ?? t.url;
+          if (isOurs(to)) finish(() => resolve(to), true);
+        };
+        const onRemoved = (id: number) => {
+          if (id === tabId) finish(() => reject(new Error("The sign-in tab was closed before access was granted.")), false);
+        };
+        const timer = setTimeout(
+          () => finish(() => reject(new Error("The sign-in took longer than 10 minutes; start again.")), true),
+          timeoutMs,
+        );
+        tabs.onUpdated.addListener(onUpdated);
+        tabs.onRemoved.addListener(onRemoved);
+      });
+    },
+  };
+}
+
+/** The loopback capture over `chrome.tabs`, or null where the API is absent. */
+export function chromeLoopback(): SignInWay | null {
+  const tabs = (globalThis as { chrome?: { tabs?: TabsLike } }).chrome?.tabs;
+  if (!tabs?.create || !tabs.onUpdated) return null;
+  return loopbackCapture(tabs);
+}
+
+/**
+ * The ways to sign in to a provider, in the order to try them. Google's
+ * built-in client is an installed-app client, so the loopback capture comes
+ * first, then the extension's own redirect for an operator's Web client.
+ * Microsoft's app takes both; the browser's sign-in window comes first.
+ */
+export function signInWays(provider: "google" | "microsoft"): SignInWay[] {
+  const loopback = chromeLoopback();
+  const window = chromeIdentity();
+  const order = provider === "google" ? [loopback, window] : [window, loopback];
+  return order.filter((w): w is SignInWay => w !== null);
+}
+
+/** Whether a refusal says the agent has no client for that redirect, so the
+ *  next way to sign in is worth trying. Nothing was created when it says so. */
+export function redirectNotAdmitted(err: unknown): boolean {
+  const details = (err as { details?: { code?: unknown } } | null)?.details;
+  const code = typeof details?.code === "string" ? details.code : "";
+  const local = code.slice(code.lastIndexOf(":") + 1);
+  return local === "redirectInvalid" || local === "providerUnavailable";
+}
+
 /** Grant access for one authorization: open it, read the redirect for its
  *  `state`, relay the code (or the provider's error) to the agent. The code
  *  is never kept — it is in this function's locals until relayed. */
@@ -170,18 +293,40 @@ export async function connectOAuth(
   agent: CalendarAgent,
   provider: "google" | "microsoft",
   spec: NewConnector,
-  identity: { redirectUri: string; launch: LaunchWebAuthFlow },
+  ways: SignInWay | SignInWay[],
 ): Promise<CalendarConnector> {
-  const made = await calendarConnectorsCreate(sender, agent, {
-    contextId: spec.contextId,
-    provider,
-    label: spec.label.trim(),
-    coverage: [{ contextId: spec.contextId, write: spec.write }],
-    busy: spec.busy,
-    redirectUri: identity.redirectUri,
-  });
+  const { way, answer: made } = await firstAdmitted(ways, (w) =>
+    calendarConnectorsCreate(sender, agent, {
+      contextId: spec.contextId,
+      provider,
+      label: spec.label.trim(),
+      coverage: [{ contextId: spec.contextId, write: spec.write }],
+      busy: spec.busy,
+      redirectUri: w.redirectUri,
+    }),
+  );
   if (!made.authorization) return made.connector;
-  return grantAccess(sender, agent, made.connector.connectorId, made.authorization, identity.launch);
+  return grantAccess(sender, agent, made.connector.connectorId, made.authorization, way.launch);
+}
+
+/** Ask with each way to sign in in turn, moving on only when the agent has no
+ *  client for that redirect; answer with the way it accepted. */
+async function firstAdmitted<R>(
+  ways: SignInWay | SignInWay[],
+  ask: (w: SignInWay) => Promise<R>,
+): Promise<{ way: SignInWay; answer: R }> {
+  const list = Array.isArray(ways) ? ways : [ways];
+  if (list.length === 0) throw new Error("This browser cannot open a sign-in window.");
+  let last: unknown;
+  for (const way of list) {
+    try {
+      return { way, answer: await ask(way) };
+    } catch (err) {
+      if (!redirectNotAdmitted(err)) throw err;
+      last = err;
+    }
+  }
+  throw last;
 }
 
 /** Connect a CalDAV server: seal the password to a fresh wrapping key from
@@ -212,11 +357,13 @@ export async function reconnectOAuth(
   sender: TrustTaskSender,
   agent: CalendarAgent,
   connectorId: string,
-  identity: { redirectUri: string; launch: LaunchWebAuthFlow },
+  ways: SignInWay | SignInWay[],
 ): Promise<CalendarConnector> {
-  const asked = await calendarConnectorsUpdate(sender, agent, connectorId, { reauthorize: { redirectUri: identity.redirectUri } });
+  const { way, answer: asked } = await firstAdmitted(ways, (w) =>
+    calendarConnectorsUpdate(sender, agent, connectorId, { reauthorize: { redirectUri: w.redirectUri } }),
+  );
   if (!asked.authorization) return asked.connector;
-  return grantAccess(sender, agent, connectorId, asked.authorization, identity.launch);
+  return grantAccess(sender, agent, connectorId, asked.authorization, way.launch);
 }
 
 /** Replace a CalDAV connector's password, sealed as on creation. The agent
