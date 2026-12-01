@@ -183,31 +183,32 @@ export interface TabsLike {
 /** How long a sign-in tab may stay open — the agent's `state` lasts 10 minutes (VTI-CAL-101). */
 export const SIGN_IN_TIMEOUT_MS = 10 * 60 * 1000;
 
-function randomHex(bytes: number): string {
-  const b = new Uint8Array(bytes);
-  globalThis.crypto.getRandomValues(b);
-  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-}
+/** The loopback redirect's path. The agent admits a loopback redirect only when it
+ *  equals one its operator configured, but for the port (RFC 8252 §7.3), so the
+ *  path is fixed — the same `/callback` pnm uses and the agent's docs configure. */
+export const LOOPBACK_PATH = "/callback";
 
 /**
  * Sign in by loopback capture, for a provider's installed-app ("Desktop")
  * client — the kind OpenVTC can ship built in, because it has no confidential
  * secret and the agent redeems the code with PKCE (RFC 8252 §7.3, §8.5).
  *
- * The redirect is `http://127.0.0.1:<random port>/connectors/<nonce>`. Nothing
- * listens there: the provider sends the browser to it, the page never loads,
- * and the console reads `code` and `state` from that one tab's address — only
- * the tab it opened, only an address starting with this flow's own redirect.
- * It then closes the tab. A tab closed by the member, or still open after
- * {@link SIGN_IN_TIMEOUT_MS}, ends the attempt. The address is never kept or
- * logged: it is in this function's locals until it is returned.
+ * The redirect is `http://127.0.0.1:<random port>/callback`. Nothing listens
+ * there: the provider sends the browser to it, the page never loads, and the
+ * console reads `code` and `state` from that one tab's address — only the tab
+ * it opened, only an address starting with exactly this flow's redirect
+ * (port included). What binds the code to this flow is that tab and the
+ * `state` check in {@link grantAccess}, not the path. It then closes the tab.
+ * A tab closed by the member, or still open after {@link SIGN_IN_TIMEOUT_MS},
+ * ends the attempt. The address is never kept or logged: it is in this
+ * function's locals until it is returned.
  */
 export function loopbackCapture(
   tabs: TabsLike,
-  opts: { timeoutMs?: number; port?: number; nonce?: string } = {},
+  opts: { timeoutMs?: number; port?: number } = {},
 ): SignInWay {
   const port = opts.port ?? 49152 + (globalThis.crypto.getRandomValues(new Uint16Array(1))[0]! % 16383);
-  const redirectUri = `http://127.0.0.1:${port}/connectors/${opts.nonce ?? randomHex(16)}`;
+  const redirectUri = `http://127.0.0.1:${port}${LOOPBACK_PATH}`;
   const timeoutMs = opts.timeoutMs ?? SIGN_IN_TIMEOUT_MS;
   return {
     redirectUri,

@@ -1975,13 +1975,18 @@ when the agent refuses the redirect with `redirectInvalid` /
 `providerUnavailable`, which it does before creating anything):
 **loopback capture** (`loopbackCapture`) for an installed-app ("Desktop")
 client such as OpenVTC's built-in Google client, which has no confidential
-secret — redirect `http://127.0.0.1:<random port>/connectors/<128-bit nonce>`
+secret — redirect `http://127.0.0.1:<random port>/callback`
 (RFC 8252 §7.3; Google still supports loopback for the Desktop client type),
-opened in a tab the console creates; it watches **only that tab**
-(`chrome.tabs.onUpdated`, the `tabs` permission the manifest already holds — no
-new permission; `webNavigation` would be one more), takes the address when it
-starts with this flow's exact redirect (nothing listens there, so the page
-never loads), closes the tab, and gives up on a tab the member closes or after
+opened in a tab the console creates. The path is fixed at `/callback`, the
+same as `pnm`'s and the one the agent's docs configure: the agent admits a
+loopback redirect only when it equals a configured `redirect_uris` entry but
+for the port, so a per-flow path would be refused. What binds the code to
+this flow is the one tab and the `state` check, not the path. It watches
+**only that tab** (`chrome.tabs.onUpdated`, the `tabs` permission the manifest
+already holds — no new permission; `webNavigation` would be one more), takes
+the address when it starts with this flow's exact redirect, port included
+(nothing listens there, so the page never loads), closes the tab, and gives
+up on a tab the member closes or after
 10 minutes (the agent's `state` lifetime); or **the sign-in window**,
 `chrome.identity.launchWebAuthFlow` (the manifest's `identity` permission),
 redirecting to `chrome.identity.getRedirectURL("connectors")` —

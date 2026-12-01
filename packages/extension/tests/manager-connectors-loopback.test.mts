@@ -1,6 +1,7 @@
 // Google sign-in by loopback capture (VTI-CAL-101, 102): the console opens the
 // provider in a tab of its own, reads `code` and `state` from that tab when the
-// provider sends it to `http://127.0.0.1:<port>/connectors/<nonce>`, closes it,
+// provider sends it to `http://127.0.0.1:<port>/callback` — the path the agent's
+// config admits (any port, RFC 8252 §7.3) — closes it,
 // and relays the code — refusing another request's `state`, giving up on a
 // closed tab or after the timeout, and never writing the address anywhere.
 // The ways to sign in are tried in order, moving on only when the agent has no
@@ -15,7 +16,7 @@ const AGENT = { holder: { did: "did:key:zWallet" }, service: { did: "did:webvh:Q
 const SPEC = "https://trusttasks.org/spec/";
 const STATE = "S".repeat(43);
 const CODE = "4/0AbSecretCode";
-const LOOPBACK = "http://127.0.0.1:51234/connectors/abc123";
+const LOOPBACK = "http://127.0.0.1:51234/callback";
 const CHROMIUM = "https://dbjgfkjlgfamanmbiihldgncpjeknphl.chromiumapp.org/connectors";
 const SPEC_OF = { contextId: "personal", label: "Work", write: "busy" as const, busy: busyChoice(true, [], []) };
 
@@ -84,25 +85,32 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 
 test("the code and state are read from the tab the console opened, and the tab is closed", async () => {
   const t = fakeTabs();
-  const way = loopbackCapture(t.tabs, { port: 51234, nonce: "abc123" });
+  const way = loopbackCapture(t.tabs, { port: 51234 });
   assert.equal(way.redirectUri, LOOPBACK);
   const got = way.launch("https://accounts.google.com/o/oauth2/v2/auth?x=1");
   await tick();
   assert.deepEqual(t.opened, ["https://accounts.google.com/o/oauth2/v2/auth?x=1"]);
   t.navigate(99, `${LOOPBACK}?state=${STATE}&code=other-tab`); // another tab: ignored
   t.navigate(7, "https://accounts.google.com/signin/challenge"); // still signing in: ignored
-  t.navigate(7, "http://127.0.0.1:51234/connectors/abc123-not-ours?code=x"); // a look-alike path: ignored
+  t.navigate(7, "http://127.0.0.1:51234/callbackx?code=x"); // a look-alike path: ignored
+  t.navigate(7, "http://127.0.0.1:51234/other?code=x"); // another path: ignored
+  t.navigate(7, `http://127.0.0.1:51235/callback?state=${STATE}&code=x`); // another port: ignored
   t.navigate(7, `${LOOPBACK}?state=${STATE}&code=${encodeURIComponent(CODE)}`);
   assert.equal(await got, `${LOOPBACK}?state=${STATE}&code=${encodeURIComponent(CODE)}`);
   assert.deepEqual(t.closed, [7]);
   assert.equal(t.listening(), 0, "every listener is removed");
 });
 
-test("a random port and nonce are chosen when none is given", () => {
-  const a = loopbackCapture(fakeTabs().tabs).redirectUri;
-  const b = loopbackCapture(fakeTabs().tabs).redirectUri;
-  assert.match(a, /^http:\/\/127\.0\.0\.1:\d{5}\/connectors\/[0-9a-f]{32}$/);
-  assert.notEqual(a, b);
+test("the redirect is /callback on a random high port, as the agent's config admits", () => {
+  const ports = new Set<string>();
+  for (let i = 0; i < 8; i++) {
+    const uri = loopbackCapture(fakeTabs().tabs).redirectUri;
+    const m = /^http:\/\/127\.0\.0\.1:(\d{5})\/callback$/.exec(uri);
+    assert.ok(m, `redirect ${uri} is http://127.0.0.1:<port>/callback`);
+    assert.ok(Number(m[1]) >= 49152 && Number(m[1]) <= 65535);
+    ports.add(m[1]!);
+  }
+  assert.ok(ports.size > 1, "the port is random");
 });
 
 test("Google: create with the loopback redirect, capture, relay the code with the state", async () => {
@@ -115,7 +123,7 @@ test("Google: create with the loopback redirect, capture, relay the code with th
     "vta/calendar/connectors/authorize/complete/0.1": () => ({ connector: connector() }),
     "vta/calendar/connectors/show/0.2": () => ({ connector: connector() }),
   });
-  const way = loopbackCapture(t.tabs, { port: 51234, nonce: "abc123" });
+  const way = loopbackCapture(t.tabs, { port: 51234 });
   const done = connectOAuth(a as never, AGENT, "google", SPEC_OF, [way]);
   while (t.opened.length === 0) await tick();
   t.navigate(7, `${LOOPBACK}?state=${STATE}&code=${encodeURIComponent(CODE)}&scope=x`);
@@ -132,7 +140,7 @@ test("a captured redirect carrying another request's state is refused, never rel
       authorization: { url: "https://accounts.google.com/o", state: STATE, expiresAt: "2027-01-01T00:10:00Z" },
     }),
   });
-  const done = connectOAuth(a as never, AGENT, "google", SPEC_OF, [loopbackCapture(t.tabs, { port: 51234, nonce: "abc123" })]);
+  const done = connectOAuth(a as never, AGENT, "google", SPEC_OF, [loopbackCapture(t.tabs, { port: 51234 })]);
   while (t.opened.length === 0) await tick();
   t.navigate(7, `${LOOPBACK}?state=someone-else&code=x`);
   await assert.rejects(done, /state does not match/);
@@ -141,7 +149,7 @@ test("a captured redirect carrying another request's state is refused, never rel
 
 test("a tab the member closes ends the attempt; nothing is relayed", async () => {
   const t = fakeTabs();
-  const way = loopbackCapture(t.tabs, { port: 51234, nonce: "abc123" });
+  const way = loopbackCapture(t.tabs, { port: 51234 });
   const got = way.launch("https://accounts.google.com/o");
   await tick();
   t.userCloses(7);
@@ -152,7 +160,7 @@ test("a tab the member closes ends the attempt; nothing is relayed", async () =>
 
 test("an attempt still open at the timeout ends, and its tab is closed", async () => {
   const t = fakeTabs();
-  const way = loopbackCapture(t.tabs, { port: 51234, nonce: "abc123", timeoutMs: 20 });
+  const way = loopbackCapture(t.tabs, { port: 51234, timeoutMs: 20 });
   await assert.rejects(way.launch("https://accounts.google.com/o"), /longer than 10 minutes/);
   assert.deepEqual(t.closed, [7]);
   assert.equal(t.listening(), 0);
@@ -172,7 +180,7 @@ test("the code, the state and the redirect address are never written to the cons
       "vta/calendar/connectors/authorize/complete/0.1": () => ({ connector: connector() }),
       "vta/calendar/connectors/show/0.2": () => ({ connector: connector() }),
     });
-    const done = connectOAuth(a as never, AGENT, "google", SPEC_OF, [loopbackCapture(t.tabs, { port: 51234, nonce: "abc123" })]);
+    const done = connectOAuth(a as never, AGENT, "google", SPEC_OF, [loopbackCapture(t.tabs, { port: 51234 })]);
     while (t.opened.length === 0) await tick();
     t.navigate(7, `${LOOPBACK}?state=${STATE}&code=${encodeURIComponent(CODE)}`);
     await done;
