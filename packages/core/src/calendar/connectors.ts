@@ -50,7 +50,7 @@ import {
   TYPE_URI as REMOVE,
   RESPONSE_TYPE_URI as REMOVE_RESPONSE,
   type VTACalendarConnectorsRemoveResponsePayload,
-} from "../specs/vta/calendar/connectors/remove/0.1/payload.js";
+} from "../specs/vta/calendar/connectors/remove/0.2/payload.js";
 import {
   TYPE_URI as WRAPPING_KEY,
   RESPONSE_TYPE_URI as WRAPPING_KEY_RESPONSE,
@@ -190,9 +190,12 @@ export function calendarConnectorsUpdate(
   return ask(sender, agent, UPDATE, UPDATE_RESPONSE, given({ connectorId, ...change }));
 }
 
-/** Remove a connector: the VTA deletes its calendar at the provider unless
- *  `keepCalendar`, revokes the grant where the provider can, and erases the
- *  credential and everything written or read. */
+/** Remove a connector (`remove/0.2`): the VTA deletes its calendar at the
+ *  provider unless `keepCalendar`, revokes the grant where the provider can,
+ *  closes any open device authorization, and erases the credential and
+ *  everything written or read. An `icsBusy` connector has no calendar or
+ *  grant: removing it erases the sealed address. 0.2 is the version that
+ *  can answer an `icsBusy` connector — the VTA answers it `notFound` at 0.1. */
 export function calendarConnectorsRemove(
   sender: TrustTaskSender,
   agent: CalendarAgent,

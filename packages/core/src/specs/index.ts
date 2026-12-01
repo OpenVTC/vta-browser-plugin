@@ -217,7 +217,7 @@ export * as VtaCalendarConnectorsAuthorizeComplete_v0_1 from "./vta/calendar/con
 export * as VtaCalendarConnectorsCreate_v0_2 from "./vta/calendar/connectors/create/0.2/payload.js";
 export * as VtaCalendarConnectorsList_v0_2 from "./vta/calendar/connectors/list/0.2/payload.js";
 export * as VtaCalendarConnectorsProvidersList_v0_1 from "./vta/calendar/connectors/providers/list/0.1/payload.js";
-export * as VtaCalendarConnectorsRemove_v0_1 from "./vta/calendar/connectors/remove/0.1/payload.js";
+export * as VtaCalendarConnectorsRemove_v0_2 from "./vta/calendar/connectors/remove/0.2/payload.js";
 export * as VtaCalendarConnectorsShow_v0_2 from "./vta/calendar/connectors/show/0.2/payload.js";
 export * as VtaCalendarConnectorsUpdate_v0_2 from "./vta/calendar/connectors/update/0.2/payload.js";
 export * as VtaCalendarExport_v0_1 from "./vta/calendar/export/0.1/payload.js";

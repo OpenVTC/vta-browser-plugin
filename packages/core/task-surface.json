@@ -1635,6 +1635,12 @@
       ]
     },
     {
+      "uri": "https://trusttasks.org/spec/vta/calendar/connectors/remove/0.2",
+      "consts": [
+        "TASK_VTA_CALENDAR_CONNECTORS_REMOVE_0_2"
+      ]
+    },
+    {
       "uri": "https://trusttasks.org/spec/vta/calendar/connectors/show/0.1",
       "consts": [
         "TASK_VTA_CALENDAR_CONNECTORS_SHOW_0_1"
