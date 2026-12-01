@@ -44,6 +44,7 @@ import {
   whenWords,
 } from "../events-words.js";
 import { formatInstant } from "../format.js";
+import { answersFor, draftFrom, TEXT_ANSWER_MAX, type AnswerDraft, type InvitedQuestion } from "../invited-answers.js";
 import { MailDid } from "../mail-did.js";
 import { managerSender } from "../sender.js";
 import { Loading, LoadError } from "../table.js";
@@ -86,6 +87,75 @@ function useAct() {
 
 // -------------------------------------------------- invitations from people
 
+/** The host's questions, exactly as the agent answered them, with the
+ *  member's answers checked against each question's kind and bounds. */
+function QuestionsForm({
+  questions,
+  draft,
+  problems,
+  onChange,
+}: {
+  questions: InvitedQuestion[];
+  draft: AnswerDraft;
+  problems: Record<string, string>;
+  onChange: (d: AnswerDraft) => void;
+}) {
+  const set = (id: string, v: string | boolean | undefined) => onChange({ ...draft, [id]: v });
+  return (
+    <div style={{ display: "grid", gap: 8 }}>
+      <span style={{ fontSize: t.xs, color: c.muted }}>The host asks these when you register. Your answers go to the host only.</span>
+      {questions.map((q) => {
+        const v = draft[q.questionId];
+        return (
+          <div key={q.questionId} style={{ display: "grid", gap: 4, fontSize: t.sm }}>
+            <span>
+              {q.label}
+              {q.required ? " *" : ""}
+            </span>
+            {q.kind === "text" && (
+              <textarea
+                aria-label={q.label}
+                style={{ ...input, minHeight: 40 }}
+                maxLength={TEXT_ANSWER_MAX}
+                value={typeof v === "string" ? v : ""}
+                onChange={(e) => set(q.questionId, e.target.value)}
+              />
+            )}
+            {q.kind === "choice" && (
+              <select
+                aria-label={q.label}
+                style={input}
+                value={typeof v === "string" ? v : ""}
+                onChange={(e) => set(q.questionId, e.target.value === "" ? undefined : e.target.value)}
+              >
+                <option value="">—</option>
+                {(q.choices ?? []).map((ch) => (
+                  <option key={ch} value={ch}>
+                    {ch}
+                  </option>
+                ))}
+              </select>
+            )}
+            {q.kind === "boolean" && (
+              <span style={row}>
+                <label style={row}>
+                  <input type="radio" name={q.questionId} checked={v === true} onChange={() => set(q.questionId, true)} />
+                  Yes
+                </label>
+                <label style={row}>
+                  <input type="radio" name={q.questionId} checked={v === false} onChange={() => set(q.questionId, false)} />
+                  No
+                </label>
+              </span>
+            )}
+            {problems[q.questionId] && <span style={{ fontSize: t.xs, color: c.muted }}>{problems[q.questionId]}</span>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function InvitedCard({
   parties,
   contextId,
@@ -108,14 +178,34 @@ function InvitedCard({
   const [view, setView] = useState<InvitedView | null>(null);
   const [receipt, setReceipt] = useState<string | null>(null);
   const [guests, setGuests] = useState(0);
+  const [draft, setDraft] = useState<AnswerDraft>({});
+  const [conductAcknowledged, setConductAcknowledged] = useState(false);
   const act = useAct();
   const status = view?.registration?.status ?? registration;
-  const answer = (a: "going" | "maybe") =>
+  const questions = (view?.event.registration.questions ?? []) as InvitedQuestion[];
+  const conduct = view?.event.registration.codeOfConduct;
+  const checked = answersFor(questions, draft);
+  const cannotAnswer = !checked.ok
+    ? "Answer the questions above first."
+    : conduct && !conductAcknowledged
+      ? "Acknowledge the code of conduct first."
+      : null;
+  const show = (v: InvitedView) => {
+    setView(v);
+    setDraft(draftFrom((v.event.registration.questions ?? []) as InvitedQuestion[], v.registration?.answers));
+  };
+  const answer = (a: "going" | "maybe") => {
+    if (!checked.ok) return;
     act.run(a, async () => {
-      const res = await invitedEventRespond(managerSender, parties, contextId, host, eventId, a, guests > 0 ? { guests } : {});
-      setView({ event: res.event, registration: res.registration });
+      const res = await invitedEventRespond(managerSender, parties, contextId, host, eventId, a, {
+        ...(guests > 0 ? { guests } : {}),
+        ...(Object.keys(checked.answers).length > 0 ? { answers: checked.answers } : {}),
+        ...(conduct && conductAcknowledged ? { codeOfConductAcknowledged: conduct.sha256 } : {}),
+      });
+      show({ event: res.event, registration: res.registration });
       setReceipt(JSON.stringify(res.receipt, null, 2));
     });
+  };
   return (
     <div style={card}>
       <div style={row}>
@@ -131,7 +221,7 @@ function InvitedCard({
             disabled={act.busy !== null}
             onClick={() =>
               act.run("read", async () => {
-                setView(await invitedEventShow(managerSender, parties, contextId, host, eventId));
+                show(await invitedEventShow(managerSender, parties, contextId, host, eventId));
               })
             }
           >
@@ -166,11 +256,28 @@ function InvitedCard({
                   guests
                 </label>
               )}
+              {questions.length > 0 && (
+                <QuestionsForm questions={questions} draft={draft} problems={checked.ok ? {} : checked.problems} onChange={setDraft} />
+              )}
+              {conduct && (
+                <label style={{ ...row, fontSize: t.sm }}>
+                  <input type="checkbox" checked={conductAcknowledged} onChange={(e) => setConductAcknowledged(e.target.checked)} />
+                  I have read and accept the host's{" "}
+                  <a href={conduct.url} target="_blank" rel="noopener noreferrer">
+                    code of conduct
+                  </a>
+                </label>
+              )}
               <div style={row}>
-                <Button kind="primary" disabled={act.busy !== null} title={answerWords("going")} onClick={() => answer("going")}>
+                <Button
+                  kind="primary"
+                  disabled={act.busy !== null || cannotAnswer !== null}
+                  title={answerWords("going")}
+                  onClick={() => answer("going")}
+                >
                   Going
                 </Button>
-                <Button disabled={act.busy !== null} title={answerWords("maybe")} onClick={() => answer("maybe")}>
+                <Button disabled={act.busy !== null || cannotAnswer !== null} title={answerWords("maybe")} onClick={() => answer("maybe")}>
                   Maybe
                 </Button>
                 {status && status !== "withdrawn" && (
@@ -181,19 +288,14 @@ function InvitedCard({
                     renderPreview={(p) => <span>{answerWords("withdraw")} (“{p.title}”)</span>}
                     commit={async () => {
                       const res = await invitedEventRespond(managerSender, parties, contextId, host, eventId, "withdraw");
-                      setView({ event: res.event, registration: res.registration });
+                      show({ event: res.event, registration: res.registration });
                       setReceipt(JSON.stringify(res.receipt, null, 2));
                     }}
                     onDone={() => undefined}
                   />
                 )}
               </div>
-              {view.event.registration.questions && view.event.registration.questions.length > 0 && (
-                <span style={{ fontSize: t.xs, color: c.muted }}>
-                  The host asks questions when you register; answer them with `pnm calendar invited respond` — this console does
-                  not send answers yet.
-                </span>
-              )}
+              {cannotAnswer && <span style={{ fontSize: t.xs, color: c.muted }}>{cannotAnswer}</span>}
             </div>
           )}
           {receipt && (
