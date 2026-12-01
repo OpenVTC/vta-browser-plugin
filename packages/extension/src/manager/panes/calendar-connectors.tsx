@@ -24,7 +24,6 @@ import {
   WRITE_WORDS,
   busyChoice,
   caldavProblem,
-  chromeIdentity,
   connectCaldav,
   connectOAuth,
   faultWords,
@@ -33,6 +32,7 @@ import {
   parseBusyCalendars,
   reconnectOAuth,
   replaceCaldavPassword,
+  signInWays,
   splitContexts,
 } from "../connectors.js";
 import { Destructive } from "../destructive.js";
@@ -95,13 +95,13 @@ function Connect({ parties, contextId, onDone }: { parties: Parties; contextId: 
   const [password, setPassword] = useState("");
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const identity = chromeIdentity();
+  const ways = provider === "caldav" ? [] : signInWays(provider);
 
   const cals = parseBusyCalendars(busyCalendars);
   const problem =
     labelProblem(label) ??
     (!cals.ok ? cals.error : null) ??
-    (provider === "caldav" ? caldavProblem(endpoint, username, password) : identity ? null : "This browser cannot open a sign-in window.");
+    (provider === "caldav" ? caldavProblem(endpoint, username, password) : ways.length > 0 ? null : "This browser cannot open a sign-in window.");
 
   const connect = () => {
     if (problem || !cals.ok) return;
@@ -111,7 +111,7 @@ function Connect({ parties, contextId, onDone }: { parties: Parties; contextId: 
     const work =
       provider === "caldav"
         ? connectCaldav(managerSender, parties, spec, { endpoint, username, password })
-        : connectOAuth(managerSender, parties, provider, spec, identity!);
+        : connectOAuth(managerSender, parties, provider, spec, ways);
     void work
       .then(() => {
         setLabel("");
@@ -199,7 +199,7 @@ function ConnectorCard({ parties, connector: k, onChanged }: { parties: Parties;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pw, setPw] = useState({ endpoint: "", username: "", password: "", open: false });
-  const identity = chromeIdentity();
+  const ways = k.provider === "caldav" ? [] : signInWays(k.provider);
   const own = k.coverage.find((cv) => cv.contextId === k.contextId);
 
   const run = (what: string, work: () => Promise<unknown>) => {
@@ -265,8 +265,8 @@ function ConnectorCard({ parties, connector: k, onChanged }: { parties: Parties;
         {k.provider !== "caldav" && needsReconnect(k) && (
           <Button
             kind="primary"
-            disabled={busy !== null || !identity}
-            onClick={() => identity && run("reconnect", () => reconnectOAuth(managerSender, parties, k.connectorId, identity))}
+            disabled={busy !== null || ways.length === 0}
+            onClick={() => ways.length > 0 && run("reconnect", () => reconnectOAuth(managerSender, parties, k.connectorId, ways))}
           >
             Connect again
           </Button>
