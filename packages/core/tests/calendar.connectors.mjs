@@ -78,7 +78,7 @@ test("authorize/complete relays the code, or the provider's error, with the stat
   assert.deepEqual(s.sent[1].envelope.payload, { connectorId: "cc_1", state: "st", providerError: "access_denied" });
 });
 
-test("list, show, update and remove ask their 0.1 tasks", async () => {
+test("list, show, update and remove ask their 0.2 tasks", async () => {
   const s = recordingSender({ connectors: [CONNECTOR], connector: CONNECTOR });
   assert.deepEqual(await calendarConnectorsList(s, AGENT), [CONNECTOR]);
   assert.deepEqual(s.sent[0].envelope.payload, {});
@@ -98,10 +98,22 @@ test("list, show, update and remove ask their 0.1 tasks", async () => {
       "vta/calendar/connectors/list/0.2",
       "vta/calendar/connectors/show/0.2",
       "vta/calendar/connectors/update/0.2",
-      "vta/calendar/connectors/remove/0.1",
-      "vta/calendar/connectors/remove/0.1",
+      "vta/calendar/connectors/remove/0.2",
+      "vta/calendar/connectors/remove/0.2",
     ],
   );
+});
+
+// VTI answers an icsBusy connector `notFound` at remove/0.1, so it is removed at 0.2,
+// whose response carries the 0.2 connector shape.
+test("an icsBusy connector is removed at remove/0.2", async () => {
+  const ics = { ...CONNECTOR, connectorId: "cc_ics", provider: "icsBusy" };
+  const s = recordingSender({ connector: ics });
+  const answer = await calendarConnectorsRemove(s, AGENT, "cc_ics");
+  assert.equal(s.sent[0].envelope.type, `${SPEC}vta/calendar/connectors/remove/0.2`);
+  assert.equal(s.sent[0].opts.expectedResponseType, `${SPEC}vta/calendar/connectors/remove/0.2#response`);
+  assert.deepEqual(s.sent[0].envelope.payload, { connectorId: "cc_ics" });
+  assert.equal(answer.connector.provider, "icsBusy");
 });
 
 test("a fresh wrapping key is asked of keys/import-wrapping-key 0.1", async () => {
