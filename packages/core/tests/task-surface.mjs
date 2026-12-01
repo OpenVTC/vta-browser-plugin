@@ -580,7 +580,11 @@ test("coverage against the agent's surface is recorded, not discovered", () => {
   // (events/index.ts) — `vta/events/{create,update,publish,cancel,delete,list,
   // show}`, `invitations/{send,revoke}`, `registrations/list` and
   // `invited/{list,show,respond}` (+13).
-  const expected = 287;
+  // 287 → 294, resynced from vta-sdk 0.98.0: connected calendars
+  // (calendar/connectors.ts) — `vta/calendar/connectors/{create,
+  // authorize/complete,list,show,update,remove}` (+6) — and
+  // `keys/import-wrapping-key`, which seals a CalDAV password (+1).
+  const expected = 294;
   assert.equal(
     implemented.size,
     expected,
