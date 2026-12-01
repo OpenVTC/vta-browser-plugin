@@ -1,0 +1,235 @@
+// Connected calendars: the words, the checks, and the two connect flows
+// (VTI-CAL-100 – 118).
+//
+// The connection lives in the member's agent. The console only starts it:
+//  - Google / Microsoft: `create` (or `update` with `reauthorize`) answers an
+//    authorization URL and a `state`; the console opens it with
+//    `chrome.identity.launchWebAuthFlow`, reads the `code` (or the provider's
+//    error) from the redirect only when it carries that `state`, relays it to
+//    `authorize/complete`, and drops it. The agent redeems the code with a PKCE
+//    verifier only it holds, so a code that leaks is useless (VTI-CAL-101, 102).
+//  - CalDAV: the app-specific password is sealed in this page to a fresh,
+//    single-use wrapping key from the agent (`keys/import-wrapping-key`) and
+//    sent only sealed (VTI-CAL-106). The password lives in the form's state
+//    until it is sealed, and nowhere else.
+//
+// The flows take their dependencies as arguments so they can be tested with a
+// stand-in for the agent and for `launchWebAuthFlow`.
+
+import {
+  calendarConnectorsAuthorizeComplete,
+  calendarConnectorsCreate,
+  calendarConnectorsUpdate,
+  keysImportWrappingKey,
+  readProviderRedirect,
+  type CalendarAgent,
+  type CalendarConnector,
+  type CalendarConnectorAuthorization,
+  type CalendarConnectorBusy,
+  type CalendarConnectorProvider,
+  type CalendarConnectorWrite,
+} from "@openvtc/pnm-core/calendar";
+import { sealCalendarCredential } from "@openvtc/pnm-core/provision";
+import type { TrustTaskSender } from "@openvtc/pnm-core";
+
+export const PROVIDER_WORDS: Record<CalendarConnectorProvider, string> = {
+  google: "Google Calendar",
+  microsoft: "Microsoft 365 / Outlook",
+  caldav: "CalDAV (iCloud, Fastmail, Nextcloud…)",
+};
+
+export const STATE_WORDS: Record<CalendarConnector["state"], string> = {
+  authorizing: "waiting for you to grant access",
+  active: "connected",
+  failing: "retrying",
+  reauthorizationRequired: "needs you to connect again",
+  removing: "being removed",
+};
+
+export const WRITE_WORDS: Record<CalendarConnectorWrite, string> = {
+  off: "nothing",
+  busy: "busy times only",
+  titles: "titles and times",
+};
+
+const FAULT_WORDS: Record<string, string> = {
+  providerRefused: "the provider refused a request",
+  providerUnreachable: "the provider could not be reached",
+  rateLimited: "the provider asked the agent to slow down",
+  grantRevoked: "access was revoked or expired at the provider",
+  calendarMissing: "the agent's calendar was deleted at the provider (it will be made again)",
+  credentialRejected: "the provider refused the app-specific password",
+};
+
+/** The last failure as words — a class only; the provider's own message,
+ *  which can carry an account name, is never answered (VTI-CAL-106). */
+export function faultWords(code: string): string {
+  return FAULT_WORDS[code] ?? code;
+}
+
+/** Whether the connector needs the member to grant access again. */
+export function needsReconnect(c: Pick<CalendarConnector, "state" | "provider">): boolean {
+  return c.state === "reauthorizationRequired" || (c.state === "authorizing" && c.provider !== "caldav");
+}
+
+export function labelProblem(label: string): string | null {
+  const l = label.trim();
+  if (l === "") return "Give the connection a name.";
+  if (l.length > 120) return "At most 120 characters.";
+  return null;
+}
+
+/** A CalDAV server address the agent will accept: an https URL. */
+export function caldavProblem(endpoint: string, username: string, password: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(endpoint.trim());
+  } catch {
+    return "The server address is not a URL.";
+  }
+  if (url.protocol !== "https:") return "The server address must start with https://.";
+  if (username.trim() === "") return "Give the account's user name.";
+  if (password === "") return "Give the app-specific password.";
+  return null;
+}
+
+/** The provider calendars to read busy time from, one identifier per line.
+ *  Empty means the primary calendar only. At most 20. */
+export function parseBusyCalendars(text: string): { ok: true; calendars: string[] } | { ok: false; error: string } {
+  const calendars = text
+    .split(/[\n,]/)
+    .map((s) => s.trim())
+    .filter((s) => s !== "");
+  if (calendars.length > 20) return { ok: false, error: "At most 20 calendars." };
+  if (new Set(calendars).size !== calendars.length) return { ok: false, error: "A calendar is named twice." };
+  return { ok: true, calendars };
+}
+
+/** Context identifiers typed comma- or space-separated, without repeats. */
+export function splitContexts(text: string): string[] {
+  return [...new Set(text.split(/[\s,]+/).filter((s) => s !== ""))];
+}
+
+/** The busy-reading choice as the task takes it — only the members given. */
+export function busyChoice(enabled: boolean, calendars: string[], contextIds: string[]): CalendarConnectorBusy {
+  return {
+    enabled,
+    ...(enabled && calendars.length > 0 ? { calendars: calendars as CalendarConnectorBusy["calendars"] } : {}),
+    ...(enabled && contextIds.length > 0 ? { contextIds: contextIds as CalendarConnectorBusy["contextIds"] } : {}),
+  } as CalendarConnectorBusy;
+}
+
+// ------------------------------------------------------------------ flows
+
+/** Opens the provider's address and resolves with the URL it redirected to
+ *  (`chrome.identity.launchWebAuthFlow`, interactive). */
+export type LaunchWebAuthFlow = (url: string) => Promise<string>;
+
+/** The `chrome.identity` the console uses, or null where the API is absent. */
+export function chromeIdentity(): { redirectUri: string; launch: LaunchWebAuthFlow } | null {
+  const identity = (globalThis as { chrome?: { identity?: typeof chrome.identity } }).chrome?.identity;
+  if (!identity?.launchWebAuthFlow || !identity.getRedirectURL) return null;
+  return {
+    redirectUri: identity.getRedirectURL("connectors"),
+    launch: async (url) => {
+      const to = await identity.launchWebAuthFlow({ url, interactive: true });
+      if (!to) throw new Error("The sign-in window closed without an answer.");
+      return to;
+    },
+  };
+}
+
+/** Grant access for one authorization: open it, read the redirect for its
+ *  `state`, relay the code (or the provider's error) to the agent. The code
+ *  is never kept — it is in this function's locals until relayed. */
+export async function grantAccess(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  connectorId: string,
+  authorization: CalendarConnectorAuthorization,
+  launch: LaunchWebAuthFlow,
+): Promise<CalendarConnector> {
+  const redirectedTo = await launch(authorization.url);
+  const answer = readProviderRedirect(redirectedTo, authorization.state);
+  const done = await calendarConnectorsAuthorizeComplete(sender, agent, connectorId, authorization.state, answer);
+  return done.connector;
+}
+
+export interface NewConnector {
+  contextId: string;
+  label: string;
+  write: CalendarConnectorWrite;
+  busy: CalendarConnectorBusy;
+}
+
+/** Connect Google or Microsoft: create, then grant access through the
+ *  browser's sign-in window, redirecting to `redirectUri` (which the operator
+ *  registered with the provider and in the agent's config). */
+export async function connectOAuth(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  provider: "google" | "microsoft",
+  spec: NewConnector,
+  identity: { redirectUri: string; launch: LaunchWebAuthFlow },
+): Promise<CalendarConnector> {
+  const made = await calendarConnectorsCreate(sender, agent, {
+    contextId: spec.contextId,
+    provider,
+    label: spec.label.trim(),
+    coverage: [{ contextId: spec.contextId, write: spec.write }],
+    busy: spec.busy,
+    redirectUri: identity.redirectUri,
+  });
+  if (!made.authorization) return made.connector;
+  return grantAccess(sender, agent, made.connector.connectorId, made.authorization, identity.launch);
+}
+
+/** Connect a CalDAV server: seal the password to a fresh wrapping key from
+ *  the agent, naming the server and account inside the seal, then create. */
+export async function connectCaldav(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  spec: NewConnector,
+  server: { endpoint: string; username: string; password: string },
+): Promise<CalendarConnector> {
+  const endpoint = server.endpoint.trim();
+  const username = server.username.trim();
+  const wrapping = await keysImportWrappingKey(sender, agent);
+  const sealedPassword = await sealCalendarCredential(wrapping.wrappingKey, endpoint, username, server.password);
+  const made = await calendarConnectorsCreate(sender, agent, {
+    contextId: spec.contextId,
+    provider: "caldav",
+    label: spec.label.trim(),
+    coverage: [{ contextId: spec.contextId, write: spec.write }],
+    busy: spec.busy,
+    caldav: { endpoint, username, sealedPassword },
+  });
+  return made.connector;
+}
+
+/** Grant Google / Microsoft access again (`update` with `reauthorize`). */
+export async function reconnectOAuth(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  connectorId: string,
+  identity: { redirectUri: string; launch: LaunchWebAuthFlow },
+): Promise<CalendarConnector> {
+  const asked = await calendarConnectorsUpdate(sender, agent, connectorId, { reauthorize: { redirectUri: identity.redirectUri } });
+  if (!asked.authorization) return asked.connector;
+  return grantAccess(sender, agent, connectorId, asked.authorization, identity.launch);
+}
+
+/** Replace a CalDAV connector's password, sealed as on creation. The agent
+ *  checks it with the server before dropping the old one. The server and
+ *  account are the member's to give again: the agent never answers them. */
+export async function replaceCaldavPassword(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  connectorId: string,
+  server: { endpoint: string; username: string; password: string },
+): Promise<CalendarConnector> {
+  const wrapping = await keysImportWrappingKey(sender, agent);
+  const caldavPassword = await sealCalendarCredential(wrapping.wrappingKey, server.endpoint.trim(), server.username.trim(), server.password);
+  const done = await calendarConnectorsUpdate(sender, agent, connectorId, { caldavPassword });
+  return done.connector;
+}

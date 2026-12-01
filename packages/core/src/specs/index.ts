@@ -78,6 +78,7 @@ export * as GitNsAccountUnlink_v0_1 from "./git-ns/account/unlink/0.1/payload.js
 export * as KeysCreate_v0_1 from "./keys/create/0.1/payload.js";
 export * as KeysDeriveAndSignDocument_v0_1 from "./keys/derive-and-sign-document/0.1/payload.js";
 export * as KeysDeriveAndSign_v0_1 from "./keys/derive-and-sign/0.1/payload.js";
+export * as KeysImportWrappingKey_v0_1 from "./keys/import-wrapping-key/0.1/payload.js";
 export * as KeysImport_v0_1 from "./keys/import/0.1/payload.js";
 export * as KeysList_v0_2 from "./keys/list/0.2/payload.js";
 export * as KeysRename_v0_1 from "./keys/rename/0.1/payload.js";
@@ -212,6 +213,12 @@ export * as VtaCalendarAgendaRemove_v0_1 from "./vta/calendar/agenda/remove/0.1/
 export * as VtaCalendarAlertsClear_v0_1 from "./vta/calendar/alerts/clear/0.1/payload.js";
 export * as VtaCalendarAlertsSet_v0_1 from "./vta/calendar/alerts/set/0.1/payload.js";
 export * as VtaCalendarBusyShare_v0_1 from "./vta/calendar/busy/share/0.1/payload.js";
+export * as VtaCalendarConnectorsAuthorizeComplete_v0_1 from "./vta/calendar/connectors/authorize/complete/0.1/payload.js";
+export * as VtaCalendarConnectorsCreate_v0_1 from "./vta/calendar/connectors/create/0.1/payload.js";
+export * as VtaCalendarConnectorsList_v0_1 from "./vta/calendar/connectors/list/0.1/payload.js";
+export * as VtaCalendarConnectorsRemove_v0_1 from "./vta/calendar/connectors/remove/0.1/payload.js";
+export * as VtaCalendarConnectorsShow_v0_1 from "./vta/calendar/connectors/show/0.1/payload.js";
+export * as VtaCalendarConnectorsUpdate_v0_1 from "./vta/calendar/connectors/update/0.1/payload.js";
 export * as VtaCalendarExport_v0_1 from "./vta/calendar/export/0.1/payload.js";
 export * as VtaCalendarFeedsCreate_v0_1 from "./vta/calendar/feeds/create/0.1/payload.js";
 export * as VtaCalendarFeedsList_v0_1 from "./vta/calendar/feeds/list/0.1/payload.js";

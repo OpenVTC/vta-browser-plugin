@@ -1,0 +1,214 @@
+// Calendar connectors: the principal's calendar written into Google, Microsoft
+// or a CalDAV server, and busy time read back (VTI-CAL-100 – 118).
+//
+// The connection lives in the VTA — the grant, the refresh token or app
+// password, the outbox. A client only starts it and relays what the provider
+// redirected back with: for Google / Microsoft, `create` (or `update` with
+// `reauthorize`) answers an authorization URL and a `state`; the client opens
+// the URL, and hands the `code` and `state` it was redirected back with to
+// `authorize/complete`, which the VTA redeems with a PKCE verifier only it
+// holds (VTI-CAL-101, 102). For CalDAV the app-specific password reaches the
+// VTA only sealed to a single-use wrapping key (`keys/import-wrapping-key`,
+// VTI-CAL-106) — sealing is `@openvtc/pnm-core/provision`'s
+// `sealCalendarCredential`; this module never sees the password.
+//
+// `list` / `show` never answer a credential, a code, or the provider account's
+// name or address. The reference client is `pnm calendar connectors`
+// (verifiable-trust-infrastructure `vta-cli-common/src/commands/calendar_connectors.rs`).
+
+import type { TrustTaskSender } from "../vta/channel.js";
+import { buildTrustTask } from "../vta/trust-task.js";
+
+import {
+  TYPE_URI as CREATE,
+  RESPONSE_TYPE_URI as CREATE_RESPONSE,
+  type VTACalendarConnectorsCreatePayload,
+  type VTACalendarConnectorsCreateResponsePayload,
+} from "../specs/vta/calendar/connectors/create/0.1/payload.js";
+import {
+  TYPE_URI as COMPLETE,
+  RESPONSE_TYPE_URI as COMPLETE_RESPONSE,
+  type VTACalendarConnectorsAuthorizeCompleteResponsePayload,
+} from "../specs/vta/calendar/connectors/authorize/complete/0.1/payload.js";
+import {
+  TYPE_URI as LIST,
+  RESPONSE_TYPE_URI as LIST_RESPONSE,
+  type VTACalendarConnectorsListResponsePayload,
+} from "../specs/vta/calendar/connectors/list/0.1/payload.js";
+import {
+  TYPE_URI as SHOW,
+  RESPONSE_TYPE_URI as SHOW_RESPONSE,
+  type VTACalendarConnectorsShowResponsePayload,
+} from "../specs/vta/calendar/connectors/show/0.1/payload.js";
+import {
+  TYPE_URI as UPDATE,
+  RESPONSE_TYPE_URI as UPDATE_RESPONSE,
+  type VTACalendarConnectorsUpdatePayload,
+  type VTACalendarConnectorsUpdateResponsePayload,
+} from "../specs/vta/calendar/connectors/update/0.1/payload.js";
+import {
+  TYPE_URI as REMOVE,
+  RESPONSE_TYPE_URI as REMOVE_RESPONSE,
+  type VTACalendarConnectorsRemoveResponsePayload,
+} from "../specs/vta/calendar/connectors/remove/0.1/payload.js";
+import {
+  TYPE_URI as WRAPPING_KEY,
+  RESPONSE_TYPE_URI as WRAPPING_KEY_RESPONSE,
+  type KeysImportWrappingKeyResponsePayload,
+} from "../specs/keys/import-wrapping-key/0.1/payload.js";
+
+import type { CalendarAgent } from "./index.js";
+
+export {
+  CREATE as CALENDAR_CONNECTORS_CREATE_TYPE,
+  COMPLETE as CALENDAR_CONNECTORS_AUTHORIZE_COMPLETE_TYPE,
+  LIST as CALENDAR_CONNECTORS_LIST_TYPE,
+  SHOW as CALENDAR_CONNECTORS_SHOW_TYPE,
+  UPDATE as CALENDAR_CONNECTORS_UPDATE_TYPE,
+  REMOVE as CALENDAR_CONNECTORS_REMOVE_TYPE,
+  WRAPPING_KEY as KEYS_IMPORT_WRAPPING_KEY_TYPE,
+};
+export type {
+  VTACalendarConnectorsCreateResponsePayload,
+  VTACalendarConnectorsAuthorizeCompleteResponsePayload,
+  VTACalendarConnectorsListResponsePayload,
+  VTACalendarConnectorsShowResponsePayload,
+  VTACalendarConnectorsUpdateResponsePayload,
+  VTACalendarConnectorsRemoveResponsePayload,
+  KeysImportWrappingKeyResponsePayload,
+};
+
+/** A connector as the VTA answers it — never a credential or the account. */
+export type CalendarConnector = VTACalendarConnectorsShowResponsePayload["connector"];
+/** Where the principal grants access at the provider: an URL and its `state`. */
+export type CalendarConnectorAuthorization = NonNullable<VTACalendarConnectorsCreateResponsePayload["authorization"]>;
+export type CalendarConnectorProvider = CalendarConnector["provider"];
+export type CalendarConnectorWrite = CalendarConnector["coverage"][number]["write"];
+export type CalendarConnectorCoverage = CalendarConnector["coverage"][number];
+export type CalendarConnectorBusy = CalendarConnector["busy"];
+
+function ask<R>(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  type: string,
+  responseType: string,
+  payload: Record<string, unknown>,
+): Promise<R> {
+  const envelope = buildTrustTask(type, payload, { issuer: agent.holder.did, recipient: agent.service.did });
+  return sender.send<R>(envelope, { expectedResponseType: responseType, operationLabel: type.slice(type.indexOf("/spec/") + 6) });
+}
+
+function given(o: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+}
+
+/** What a new connector is. For Google / Microsoft, `redirectUri` is the
+ *  client's own redirect (a registered one, or a loopback address); for
+ *  CalDAV, `caldav` carries the server, the account and the sealed password. */
+export type CalendarConnectorRequest = Omit<VTACalendarConnectorsCreatePayload, "ext">;
+
+/** Create a connector. An OAuth provider answers `authorization` for the
+ *  client to open; CalDAV goes `active` at once. */
+export function calendarConnectorsCreate(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  request: CalendarConnectorRequest,
+): Promise<VTACalendarConnectorsCreateResponsePayload> {
+  return ask(sender, agent, CREATE, CREATE_RESPONSE, given({ ...request }));
+}
+
+/** Relay what the provider redirected back with. Exactly one of `code` /
+ *  `providerError`; the VTA redeems the code with its own PKCE verifier. */
+export function calendarConnectorsAuthorizeComplete(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  connectorId: string,
+  state: string,
+  answer: { code: string } | { providerError: string },
+): Promise<VTACalendarConnectorsAuthorizeCompleteResponsePayload> {
+  return ask(sender, agent, COMPLETE, COMPLETE_RESPONSE, { connectorId, state, ...answer });
+}
+
+/** The connectors the caller has standing for, in one context or every one. */
+export async function calendarConnectorsList(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  contextId?: string,
+): Promise<CalendarConnector[]> {
+  const res = await ask<VTACalendarConnectorsListResponsePayload>(sender, agent, LIST, LIST_RESPONSE, given({ contextId }));
+  return res.connectors;
+}
+
+export async function calendarConnectorsShow(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  connectorId: string,
+): Promise<CalendarConnector> {
+  const res = await ask<VTACalendarConnectorsShowResponsePayload>(sender, agent, SHOW, SHOW_RESPONSE, { connectorId });
+  return res.connector;
+}
+
+/** What may change: label, coverage, busy reading, a new grant
+ *  (`reauthorize`, which answers a fresh `authorization`) or a new sealed
+ *  CalDAV password (`caldavPassword`). Only the members given change. */
+export type CalendarConnectorChange = Omit<VTACalendarConnectorsUpdatePayload, "connectorId" | "ext">;
+
+export function calendarConnectorsUpdate(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  connectorId: string,
+  change: CalendarConnectorChange,
+): Promise<VTACalendarConnectorsUpdateResponsePayload> {
+  return ask(sender, agent, UPDATE, UPDATE_RESPONSE, given({ connectorId, ...change }));
+}
+
+/** Remove a connector: the VTA deletes its calendar at the provider unless
+ *  `keepCalendar`, revokes the grant where the provider can, and erases the
+ *  credential and everything written or read. */
+export function calendarConnectorsRemove(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  connectorId: string,
+  keepCalendar?: boolean,
+): Promise<VTACalendarConnectorsRemoveResponsePayload> {
+  return ask(sender, agent, REMOVE, REMOVE_RESPONSE, given({ connectorId, keepCalendar }));
+}
+
+/** A fresh, single-use, 60-second wrapping key to seal a CalDAV password to. */
+export function keysImportWrappingKey(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+): Promise<KeysImportWrappingKeyResponsePayload> {
+  return ask(sender, agent, WRAPPING_KEY, WRAPPING_KEY_RESPONSE, {});
+}
+
+/**
+ * Read the provider's redirect. Answers `code` or `providerError` only when
+ * the redirect carries the `state` this connector's authorization was given —
+ * any other `state` is refused here rather than relayed (VTI-CAL-101). Nothing
+ * is kept: the caller relays it and drops it.
+ */
+export function readProviderRedirect(
+  redirectedTo: string,
+  expectedState: string,
+): { code: string } | { providerError: string } {
+  const url = new URL(redirectedTo);
+  // Microsoft may answer in the fragment (response_mode=fragment); read both.
+  const params = new URLSearchParams(url.search);
+  if (url.hash.length > 1) {
+    for (const [k, v] of new URLSearchParams(url.hash.slice(1))) if (!params.has(k)) params.set(k, v);
+  }
+  if (params.get("state") !== expectedState) {
+    throw new Error("The provider redirected back for a different request (state does not match).");
+  }
+  const code = params.get("code");
+  if (code) return { code };
+  const err = params.get("error");
+  if (err) return { providerError: err };
+  throw new Error("The provider redirected back with neither a code nor an error.");
+}
+
+/** Microsoft's narrowest calendar permission is broader than what the VTA
+ *  keeps; the connect flow says so before the principal grants it (VTI-CAL-105). */
+export const MICROSOFT_PERMISSION_NOTICE =
+  "Microsoft has no narrower calendar permission: Calendars.ReadWrite lets the VTA read and change every calendar in the account. The VTA writes only to a calendar it creates and reads only start, end and free/busy status.";

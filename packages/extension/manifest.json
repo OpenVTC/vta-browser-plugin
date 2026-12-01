@@ -35,6 +35,6 @@
       "matches": ["<all_urls>"]
     }
   ],
-  "permissions": ["storage", "offscreen", "notifications", "tabs", "scripting"],
+  "permissions": ["storage", "offscreen", "notifications", "tabs", "scripting", "identity"],
   "optional_host_permissions": ["<all_urls>"]
 }
