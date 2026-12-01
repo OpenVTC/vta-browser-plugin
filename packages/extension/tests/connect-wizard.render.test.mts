@@ -17,7 +17,7 @@ const WRAP = "keys/import-wrapping-key/0.1";
 
 const NO_BROWSER = { loopback: () => null, window: () => null };
 const A_BROWSER = {
-  loopback: () => ({ redirectUri: "http://127.0.0.1:50000/connectors/n", launch: async () => "" }),
+  loopback: () => ({ redirectUri: "http://127.0.0.1:50000/callback", launch: async () => "" }),
   window: () => null,
 };
 
