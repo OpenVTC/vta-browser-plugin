@@ -488,3 +488,4 @@ export function calendarAgendaRemove(
 // --------------------------------------------------------- connectors
 
 export * from "./connectors.js";
+export * from "./connector-help.js";

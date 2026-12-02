@@ -61,10 +61,10 @@ test("create asks connectors/create 0.1 with only the members given, addressed t
     caldav: undefined,
   });
   const { envelope, opts } = s.sent[0];
-  assert.equal(envelope.type, `${SPEC}vta/calendar/connectors/create/0.2`);
+  assert.equal(envelope.type, `${SPEC}vta/calendar/connectors/create/0.3`);
   assert.equal(envelope.issuer, AGENT.holder.did);
   assert.equal(envelope.recipient, AGENT.service.did);
-  assert.equal(opts.expectedResponseType, `${SPEC}vta/calendar/connectors/create/0.2#response`);
+  assert.equal(opts.expectedResponseType, `${SPEC}vta/calendar/connectors/create/0.3#response`);
   assert.ok(!("caldav" in envelope.payload));
   assert.equal(envelope.payload.redirectUri, "https://abc.chromiumapp.org/connectors");
 });
@@ -94,12 +94,12 @@ test("list, show, update and remove ask their 0.2 tasks", async () => {
   assert.deepEqual(
     s.sent.map((x) => x.envelope.type.slice(SPEC.length)),
     [
-      "vta/calendar/connectors/list/0.2",
-      "vta/calendar/connectors/list/0.2",
-      "vta/calendar/connectors/show/0.2",
-      "vta/calendar/connectors/update/0.2",
-      "vta/calendar/connectors/remove/0.2",
-      "vta/calendar/connectors/remove/0.2",
+      "vta/calendar/connectors/list/0.3",
+      "vta/calendar/connectors/list/0.3",
+      "vta/calendar/connectors/show/0.3",
+      "vta/calendar/connectors/update/0.3",
+      "vta/calendar/connectors/remove/0.3",
+      "vta/calendar/connectors/remove/0.3",
     ],
   );
 });
@@ -110,8 +110,8 @@ test("an icsBusy connector is removed at remove/0.2", async () => {
   const ics = { ...CONNECTOR, connectorId: "cc_ics", provider: "icsBusy" };
   const s = recordingSender({ connector: ics });
   const answer = await calendarConnectorsRemove(s, AGENT, "cc_ics");
-  assert.equal(s.sent[0].envelope.type, `${SPEC}vta/calendar/connectors/remove/0.2`);
-  assert.equal(s.sent[0].opts.expectedResponseType, `${SPEC}vta/calendar/connectors/remove/0.2#response`);
+  assert.equal(s.sent[0].envelope.type, `${SPEC}vta/calendar/connectors/remove/0.3`);
+  assert.equal(s.sent[0].opts.expectedResponseType, `${SPEC}vta/calendar/connectors/remove/0.3#response`);
   assert.deepEqual(s.sent[0].envelope.payload, { connectorId: "cc_ics" });
   assert.equal(answer.connector.provider, "icsBusy");
 });

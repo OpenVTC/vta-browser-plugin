@@ -58,12 +58,12 @@ function agent(answers: Record<string, (payload: Record<string, unknown>) => unk
 
 test("Google: create with the extension's redirect, open the sign-in, relay the code with the state", async () => {
   const a = agent({
-    "vta/calendar/connectors/create/0.2": () => ({
+    "vta/calendar/connectors/create/0.3": () => ({
       connector: connector({ state: "authorizing" }),
       authorization: { url: "https://accounts.google.com/o/oauth2/v2/auth?x=1", state: STATE, expiresAt: "2027-01-01T00:10:00Z" },
     }),
     "vta/calendar/connectors/authorize/complete/0.1": () => ({ connector: connector() }),
-    "vta/calendar/connectors/show/0.2": () => ({ connector: connector() }),
+    "vta/calendar/connectors/show/0.3": () => ({ connector: connector() }),
   });
   const opened: string[] = [];
   const got = await connectOAuth(
@@ -82,7 +82,7 @@ test("Google: create with the extension's redirect, open the sign-in, relay the 
   assert.equal(got.state, "active");
   assert.deepEqual(opened, ["https://accounts.google.com/o/oauth2/v2/auth?x=1"]);
   assert.deepEqual(a.asked[0], {
-    type: "vta/calendar/connectors/create/0.2",
+    type: "vta/calendar/connectors/create/0.3",
     payload: {
       contextId: "personal",
       provider: "google",
@@ -100,7 +100,7 @@ test("Google: create with the extension's redirect, open the sign-in, relay the 
 
 test("a redirect carrying another request's state is refused, never relayed", async () => {
   const a = agent({
-    "vta/calendar/connectors/create/0.2": () => ({
+    "vta/calendar/connectors/create/0.3": () => ({
       connector: connector({ state: "authorizing" }),
       authorization: { url: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?x", state: STATE, expiresAt: "2027-01-01T00:10:00Z" },
     }),
@@ -117,12 +117,12 @@ test("a redirect carrying another request's state is refused, never relayed", as
 
 test("the provider's refusal is relayed as providerError", async () => {
   const a = agent({
-    "vta/calendar/connectors/create/0.2": () => ({
+    "vta/calendar/connectors/create/0.3": () => ({
       connector: connector({ state: "authorizing" }),
       authorization: { url: "https://accounts.google.com/o", state: STATE, expiresAt: "2027-01-01T00:10:00Z" },
     }),
     "vta/calendar/connectors/authorize/complete/0.1": () => ({ connector: connector({ state: "authorizing" }) }),
-    "vta/calendar/connectors/show/0.2": () => ({ connector: connector({ state: "authorizing" }) }),
+    "vta/calendar/connectors/show/0.3": () => ({ connector: connector({ state: "authorizing" }) }),
   });
   await connectOAuth(a as never, AGENT, "google", { contextId: "personal", label: "W", write: "busy", busy: { enabled: false } }, {
     redirectUri: REDIRECT,
@@ -140,14 +140,14 @@ test("CalDAV: the password goes only sealed to a fresh wrapping key, naming the 
   const w = wrappingKey();
   const a = agent({
     "keys/import-wrapping-key/0.1": () => ({ wrappingKey: w.did, keyId: "k1", expiresAt: "2027-01-01T00:01:00Z" }),
-    "vta/calendar/connectors/create/0.2": () => ({ connector: connector({ provider: "caldav" }) }),
+    "vta/calendar/connectors/create/0.3": () => ({ connector: connector({ provider: "caldav" }) }),
   });
   await connectCaldav(a as never, AGENT, { contextId: "personal", label: "iCloud", write: "busy", busy: { enabled: true } }, {
     endpoint: " https://caldav.icloud.com/ ",
     username: "ada@icloud.com",
     password: "abcd-efgh-ijkl-mnop",
   });
-  assert.deepEqual(a.asked.map((x) => x.type), ["keys/import-wrapping-key/0.1", "vta/calendar/connectors/create/0.2"]);
+  assert.deepEqual(a.asked.map((x) => x.type), ["keys/import-wrapping-key/0.1", "vta/calendar/connectors/create/0.3"]);
   const sent = a.asked[1]!.payload as { caldav: { endpoint: string; username: string; sealedPassword: string } };
   assert.equal(sent.caldav.endpoint, "https://caldav.icloud.com/");
   assert.equal(sent.caldav.username, "ada@icloud.com");
@@ -162,12 +162,12 @@ test("CalDAV: the password goes only sealed to a fresh wrapping key, naming the 
 
 test("reconnect asks update with reauthorize, then grants as on creation", async () => {
   const a = agent({
-    "vta/calendar/connectors/update/0.2": () => ({
+    "vta/calendar/connectors/update/0.3": () => ({
       connector: connector({ state: "reauthorizationRequired" }),
       authorization: { url: "https://accounts.google.com/o", state: STATE, expiresAt: "2027-01-01T00:10:00Z" },
     }),
     "vta/calendar/connectors/authorize/complete/0.1": () => ({ connector: connector() }),
-    "vta/calendar/connectors/show/0.2": () => ({ connector: connector() }),
+    "vta/calendar/connectors/show/0.3": () => ({ connector: connector() }),
   });
   await reconnectOAuth(a as never, AGENT, "cc_1", { redirectUri: REDIRECT, launch: async () => `${REDIRECT}?code=c&state=${STATE}` });
   assert.deepEqual(a.asked[0]!.payload, { connectorId: "cc_1", reauthorize: { redirectUri: REDIRECT } });
@@ -178,7 +178,7 @@ test("replacing a CalDAV password seals it again and sends only caldavPassword",
   const w = wrappingKey();
   const a = agent({
     "keys/import-wrapping-key/0.1": () => ({ wrappingKey: w.did, keyId: "k2", expiresAt: "2027-01-01T00:01:00Z" }),
-    "vta/calendar/connectors/update/0.2": () => ({ connector: connector({ provider: "caldav" }) }),
+    "vta/calendar/connectors/update/0.3": () => ({ connector: connector({ provider: "caldav" }) }),
   });
   await replaceCaldavPassword(a as never, AGENT, "cc_1", { endpoint: "https://caldav.fastmail.com/", username: "ada", password: "new-one" });
   const p = a.asked[1]!.payload as { connectorId: string; caldavPassword: string };

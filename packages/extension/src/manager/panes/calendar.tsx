@@ -792,11 +792,11 @@ export function CalendarPane({
           <Agenda parties={parties} contextId={contextId} />
           <Settings parties={parties} contextId={contextId} />
           <BusySharing parties={parties} contextId={contextId} />
-          <ConnectedCalendars parties={parties} contextId={contextId} />
         </>
       ) : (
-        <Note tone="accent">Choose a context to change its calendar settings, busy-time sharing and connected calendars.</Note>
+        <Note tone="accent">Choose a context to change its calendar settings and busy-time sharing.</Note>
       )}
+      <ConnectedCalendars parties={parties} contexts={contexts} contextId={contextId} />
       <Feeds parties={parties} asked={asked} />
       <ReceiptsAndExport parties={parties} contextId={contextId} asked={asked} />
     </div>

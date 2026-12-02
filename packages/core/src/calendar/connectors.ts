@@ -24,7 +24,7 @@ import {
   RESPONSE_TYPE_URI as CREATE_RESPONSE,
   type VTACalendarConnectorsCreatePayload,
   type VTACalendarConnectorsCreateResponsePayload,
-} from "../specs/vta/calendar/connectors/create/0.2/payload.js";
+} from "../specs/vta/calendar/connectors/create/0.3/payload.js";
 import {
   TYPE_URI as COMPLETE,
   RESPONSE_TYPE_URI as COMPLETE_RESPONSE,
@@ -34,23 +34,23 @@ import {
   TYPE_URI as LIST,
   RESPONSE_TYPE_URI as LIST_RESPONSE,
   type VTACalendarConnectorsListResponsePayload,
-} from "../specs/vta/calendar/connectors/list/0.2/payload.js";
+} from "../specs/vta/calendar/connectors/list/0.3/payload.js";
 import {
   TYPE_URI as SHOW,
   RESPONSE_TYPE_URI as SHOW_RESPONSE,
   type VTACalendarConnectorsShowResponsePayload,
-} from "../specs/vta/calendar/connectors/show/0.2/payload.js";
+} from "../specs/vta/calendar/connectors/show/0.3/payload.js";
 import {
   TYPE_URI as UPDATE,
   RESPONSE_TYPE_URI as UPDATE_RESPONSE,
   type VTACalendarConnectorsUpdatePayload,
   type VTACalendarConnectorsUpdateResponsePayload,
-} from "../specs/vta/calendar/connectors/update/0.2/payload.js";
+} from "../specs/vta/calendar/connectors/update/0.3/payload.js";
 import {
   TYPE_URI as REMOVE,
   RESPONSE_TYPE_URI as REMOVE_RESPONSE,
   type VTACalendarConnectorsRemoveResponsePayload,
-} from "../specs/vta/calendar/connectors/remove/0.2/payload.js";
+} from "../specs/vta/calendar/connectors/remove/0.3/payload.js";
 import {
   TYPE_URI as WRAPPING_KEY,
   RESPONSE_TYPE_URI as WRAPPING_KEY_RESPONSE,
@@ -60,7 +60,7 @@ import {
   TYPE_URI as PROVIDERS,
   RESPONSE_TYPE_URI as PROVIDERS_RESPONSE,
   type VTACalendarConnectorsProvidersListResponsePayload,
-} from "../specs/vta/calendar/connectors/providers/list/0.1/payload.js";
+} from "../specs/vta/calendar/connectors/providers/list/0.2/payload.js";
 
 import type { CalendarAgent } from "./index.js";
 
@@ -102,6 +102,13 @@ export type CalendarConnectorProvider = CalendarConnector["provider"];
 export type CalendarConnectorWrite = CalendarConnector["coverage"][number]["write"];
 export type CalendarConnectorCoverage = CalendarConnector["coverage"][number];
 export type CalendarConnectorBusy = CalendarConnector["busy"];
+/** The calendar a connector made at the provider for one context it writes
+ *  (VTI-CAL-127): its name and state — never the provider's identifier. */
+export type CalendarConnectorContextCalendar = NonNullable<CalendarConnector["calendars"]>[number];
+/** A way in a provider does not offer, and why (VTI-CAL-132). */
+export type CalendarNotOffered = NonNullable<CalendarProviderOffer["notOffered"]>[number];
+/** Why something is not offered: what the operator would have to change. */
+export type CalendarNotOfferedReason = CalendarNotOffered["reason"];
 
 function ask<R>(
   sender: TrustTaskSender,
@@ -190,12 +197,13 @@ export function calendarConnectorsUpdate(
   return ask(sender, agent, UPDATE, UPDATE_RESPONSE, given({ connectorId, ...change }));
 }
 
-/** Remove a connector (`remove/0.2`): the VTA deletes its calendar at the
+/** Remove a connector (`remove/0.3`): the VTA deletes its calendar at the
  *  provider unless `keepCalendar`, revokes the grant where the provider can,
  *  closes any open device authorization, and erases the credential and
- *  everything written or read. An `icsBusy` connector has no calendar or
- *  grant: removing it erases the sealed address. 0.2 is the version that
- *  can answer an `icsBusy` connector — the VTA answers it `notFound` at 0.1. */
+ *  everything written or read — every per-context calendar it made unless
+ *  `keepCalendar` (VTI-CAL-129). An `icsBusy` connector has no calendar or
+ *  grant: removing it erases the sealed address. 0.2 and later answer an
+ *  `icsBusy` connector — the VTA answers it `notFound` at 0.1. */
 export function calendarConnectorsRemove(
   sender: TrustTaskSender,
   agent: CalendarAgent,

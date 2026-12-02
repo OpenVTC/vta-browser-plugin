@@ -10,9 +10,9 @@ import { base58 } from "@scure/base";
 import { agent, h, render, PARTIES } from "./harness/dom.mjs";
 import { ConnectWizard } from "../src/manager/panes/calendar-connect-wizard.js";
 
-const PROVIDERS = "vta/calendar/connectors/providers/list/0.1";
-const CREATE = "vta/calendar/connectors/create/0.2";
-const SHOW = "vta/calendar/connectors/show/0.2";
+const PROVIDERS = "vta/calendar/connectors/providers/list/0.2";
+const CREATE = "vta/calendar/connectors/create/0.3";
+const SHOW = "vta/calendar/connectors/show/0.3";
 const WRAP = "keys/import-wrapping-key/0.1";
 
 const NO_BROWSER = { loopback: () => null, window: () => null };
