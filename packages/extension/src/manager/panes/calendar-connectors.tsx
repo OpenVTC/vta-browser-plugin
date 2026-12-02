@@ -5,6 +5,10 @@
 // agent. This panel only starts a connection and relays what the provider's
 // sign-in window answered (see `../connectors.ts`); it never shows or keeps a
 // credential, a code, or the provider account — the agent never answers them.
+//
+// A connection is set up once and can serve several contexts, each into a
+// calendar of its own in the same account (VTI-CAL-127 – 131), so the list is
+// one, across every context, and each card shows its contexts and their calendars.
 
 import { useState } from "react";
 import {
@@ -18,10 +22,14 @@ import {
 import { c, t } from "../../theme.js";
 import { Button, Note, Panel, Pill } from "../../ui.js";
 import {
+  CALENDAR_STATE_WORDS,
   PROVIDER_WORDS,
   STATE_WORDS,
-  WRITE_WORDS,
+  addContextUse,
+  busyContextsOf,
   caldavProblem,
+  calendarFor,
+  changeContextUse,
   faultWords,
   icsAddressProblem,
   isOAuth,
@@ -29,8 +37,13 @@ import {
   reconnectOAuth,
   replaceCaldavPassword,
   replaceIcsAddress,
+  setBusyCounts,
   signInWays,
+  stopContextUse,
+  type ContextUse,
 } from "../connectors.js";
+import { ContextUseFields, SharedAccountNotice, WriteSelect, CommunityOverrides, HELP_CONTEXTS, defaultCalendarName } from "./context-uses.js";
+import { HelpTip } from "./connector-help.js";
 import { ConnectWizard } from "./calendar-connect-wizard.js";
 import { Destructive } from "../destructive.js";
 import { formatInstant } from "../format.js";
@@ -61,18 +74,6 @@ function errorOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-function WriteSelect({ value, onChange }: { value: CalendarConnectorWrite; onChange: (w: CalendarConnectorWrite) => void }) {
-  return (
-    <select style={input} value={value} onChange={(e) => onChange(e.target.value as CalendarConnectorWrite)}>
-      {(Object.keys(WRITE_WORDS) as CalendarConnectorWrite[]).map((w) => (
-        <option key={w} value={w}>
-          writes {WRITE_WORDS[w]}
-        </option>
-      ))}
-    </select>
-  );
-}
-
 function stateTone(s: CalendarConnector["state"]): "ok" | "warn" | "danger" | "off" {
   if (s === "active") return "ok";
   if (s === "failing" || s === "authorizing") return "warn";
@@ -80,13 +81,200 @@ function stateTone(s: CalendarConnector["state"]): "ok" | "warn" | "danger" | "o
   return "off";
 }
 
-function ConnectorCard({ parties, connector: k, onChanged }: { parties: Parties; connector: CalendarConnector; onChanged: () => void }) {
+/** One context the connection serves: its calendar and state, what it writes
+ *  there, whether busy time counts there, and — for any but its own — a way to
+ *  stop (VTI-CAL-129). */
+function ContextRow({
+  parties,
+  connector: k,
+  contextId,
+  busy,
+  run,
+  onChanged,
+}: {
+  parties: Parties;
+  connector: CalendarConnector;
+  contextId: string;
+  busy: string | null;
+  run: (what: string, work: () => Promise<unknown>) => void;
+  onChanged: () => void;
+}) {
+  const cov = k.coverage.find((cv) => cv.contextId === contextId);
+  const cal = calendarFor(k, contextId);
+  const own = contextId === k.contextId;
+  const writes = k.provider !== "icsBusy";
+  const counts = k.busy.enabled && busyContextsOf(k).includes(contextId);
+  const [rename, setRename] = useState<string | null>(null);
+  return (
+    <div style={{ ...row, fontSize: t.sm, borderTop: `1px solid ${c.line}`, paddingTop: 6 }} data-testid={`context-${contextId}`}>
+      <strong style={{ fontSize: t.sm }}>{contextId}</strong>
+      {own && <span style={{ fontSize: t.xs, color: c.faint }}>(its own context)</span>}
+      {writes && (
+        <span style={{ fontSize: t.xs, color: c.muted }}>
+          {cal
+            ? `“${cal.name}” — ${CALENDAR_STATE_WORDS[cal.state] ?? cal.state}`
+            : `“${cov?.calendarName ?? defaultCalendarName(contextId)}” — not made yet`}
+        </span>
+      )}
+      {writes && cov && (
+        <WriteSelect
+          label={`What it writes in ${contextId}`}
+          value={cov.write}
+          disabled={busy !== null}
+          onChange={(write: CalendarConnectorWrite) => run("write", () => changeContextUse(managerSender, parties, k, contextId, { write }))}
+        />
+      )}
+      {k.busy.enabled && (
+        <label style={row}>
+          <input
+            type="checkbox"
+            checked={counts}
+            disabled={busy !== null || (counts && busyContextsOf(k).length === 1)}
+            onChange={(e) => run("busy", () => setBusyCounts(managerSender, parties, k, contextId, e.target.checked))}
+          />
+          busy time counts here
+        </label>
+      )}
+      {writes && cov && (
+        <Button disabled={busy !== null} onClick={() => setRename(rename === null ? (cov.calendarName ?? cal?.name ?? "") : null)}>
+          Rename the calendar
+        </Button>
+      )}
+      {!own && (
+        <Destructive<{ label: string }>
+          label="Stop using in this context"
+          preview={async () => ({ label: k.label })}
+          renderPreview={(p) => (
+            <span>
+              “{p.label}” stops writing {contextId} at once.
+              {writes
+                ? ` Your agent deletes the calendar it made for ${contextId} at the provider${cal ? ` (“${cal.name}”)` : ""}, and every entry in it.`
+                : ""}{" "}
+              Its other contexts are not touched.
+            </span>
+          )}
+          commit={async () => {
+            await stopContextUse(managerSender, parties, k, contextId);
+          }}
+          onDone={onChanged}
+        />
+      )}
+      {writes && cov && (
+        <div style={{ width: "100%" }}>
+          <CommunityOverrides
+            contextId={contextId}
+            value={cov.communities ?? []}
+            disabled={busy !== null}
+            onChange={(communities) => run("communities", () => changeContextUse(managerSender, parties, k, contextId, { communities }))}
+          />
+        </div>
+      )}
+      {rename !== null && (
+        <div style={{ ...row, width: "100%" }}>
+          <input
+            style={{ ...input, width: 240 }}
+            aria-label={`New calendar name in ${contextId}`}
+            placeholder={defaultCalendarName(contextId)}
+            value={rename}
+            onChange={(e) => setRename(e.target.value)}
+          />
+          <Button
+            kind="primary"
+            disabled={busy !== null || rename.trim() === ""}
+            onClick={() => {
+              const calendarName = rename;
+              setRename(null);
+              run("rename", () => changeContextUse(managerSender, parties, k, contextId, { calendarName }));
+            }}
+          >
+            Rename
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** "Use in another context": one more context into the same account (VTI-CAL-131). */
+function AddContext({
+  parties,
+  connector: k,
+  contexts,
+  busy,
+  run,
+  onClose,
+}: {
+  parties: Parties;
+  connector: CalendarConnector;
+  contexts: readonly string[];
+  busy: string | null;
+  run: (what: string, work: () => Promise<unknown>) => void;
+  onClose: () => void;
+}) {
+  const free = contexts.filter((ctx) => !k.coverage.some((cv) => cv.contextId === ctx));
+  const [use, setUse] = useState<ContextUse>({ contextId: free[0] ?? "", write: "busy" });
+  const [countBusy, setCountBusy] = useState(false);
+  if (free.length === 0) {
+    return (
+      <div style={row}>
+        <span style={{ fontSize: t.xs, color: c.muted }}>It already writes every context this console lists.</span>
+        <Button onClick={onClose}>Close</Button>
+      </div>
+    );
+  }
+  return (
+    <div style={{ display: "grid", gap: 6, fontSize: t.sm }} role="group" aria-label="Use in another context">
+      <div style={row}>
+        <label style={row}>
+          Context
+          <select style={input} value={use.contextId} onChange={(e) => setUse({ ...use, contextId: e.target.value })}>
+            {free.map((ctx) => (
+              <option key={ctx} value={ctx}>
+                {ctx}
+              </option>
+            ))}
+          </select>
+        </label>
+        <HelpTip topic="Using it in another context">{HELP_CONTEXTS}</HelpTip>
+      </div>
+      <ContextUseFields use={use} onChange={setUse} countBusy={countBusy} onCountBusy={setCountBusy} disabled={busy !== null} />
+      <SharedAccountNotice />
+      <div style={row}>
+        <Button
+          kind="primary"
+          disabled={busy !== null || use.contextId === ""}
+          onClick={() =>
+            run("add", async () => {
+              await addContextUse(managerSender, parties, k, use, countBusy && k.busy.enabled);
+              onClose();
+            })
+          }
+        >
+          Use it in {use.contextId}
+        </Button>
+        <Button onClick={onClose}>Cancel</Button>
+      </div>
+    </div>
+  );
+}
+
+function ConnectorCard({
+  parties,
+  connector: k,
+  contexts,
+  onChanged,
+}: {
+  parties: Parties;
+  connector: CalendarConnector;
+  contexts: readonly string[];
+  onChanged: () => void;
+}) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pw, setPw] = useState({ endpoint: "", username: "", password: "", open: false });
   const ways = isOAuth(k.provider) ? signInWays(k.provider) : [];
   const [ics, setIcs] = useState({ address: "", open: false });
-  const own = k.coverage.find((cv) => cv.contextId === k.contextId);
+  const [adding, setAdding] = useState(false);
 
   const run = (what: string, work: () => Promise<unknown>) => {
     setBusy(what);
@@ -96,16 +284,6 @@ function ConnectorCard({ parties, connector: k, onChanged }: { parties: Parties;
       .catch((e: unknown) => setError(errorOf(e)))
       .finally(() => setBusy(null));
   };
-
-  const setWrite = (write: CalendarConnectorWrite) =>
-    run("write", () =>
-      calendarConnectorsUpdate(managerSender, parties, k.connectorId, {
-        coverage: k.coverage.map((cv) => (cv.contextId === k.contextId ? { ...cv, write } : cv)) as [
-          (typeof k.coverage)[number],
-          ...(typeof k.coverage)[number][],
-        ],
-      }),
-    );
 
   return (
     <div style={card}>
@@ -124,7 +302,6 @@ function ConnectorCard({ parties, connector: k, onChanged }: { parties: Parties;
         </span>
       )}
       <div style={{ ...row, fontSize: t.sm }}>
-        {own && <WriteSelect value={own.write} onChange={setWrite} />}
         <label style={row}>
           <input
             type="checkbox"
@@ -140,9 +317,21 @@ function ConnectorCard({ parties, connector: k, onChanged }: { parties: Parties;
           />
           read busy time back{k.busy.enabled && k.lastReadAt ? ` (last ${formatInstant(k.lastReadAt)})` : ""}
         </label>
-        {k.coverage.length > 1 && (
-          <span style={{ fontSize: t.xs, color: c.muted }}>also writes {k.coverage.length - 1} other context(s)</span>
-        )}
+      </div>
+      <div style={{ display: "grid", gap: 6 }} role="group" aria-label={`The contexts “${k.label}” serves`}>
+        {k.coverage.map((cv) => (
+          <ContextRow key={cv.contextId} parties={parties} connector={k} contextId={cv.contextId} busy={busy} run={run} onChanged={onChanged} />
+        ))}
+        {k.provider !== "icsBusy" &&
+          (adding ? (
+            <AddContext parties={parties} connector={k} contexts={contexts} busy={busy} run={run} onClose={() => setAdding(false)} />
+          ) : (
+            <div>
+              <Button disabled={busy !== null} onClick={() => setAdding(true)}>
+                Use in another context
+              </Button>
+            </div>
+          ))}
       </div>
       {k.busy.enabled && k.busy.calendars && k.busy.calendars.length > 0 && (
         <span style={{ fontSize: t.xs, color: c.muted }}>Busy time from {k.busy.calendars.length} named calendar(s).</span>
@@ -260,31 +449,46 @@ function ConnectorCard({ parties, connector: k, onChanged }: { parties: Parties;
   );
 }
 
-export function ConnectedCalendars({ parties, contextId }: { parties: Parties; contextId: string }) {
-  const list = useAsync(() => calendarConnectorsList(managerSender, parties, contextId), [parties.holder.did, parties.service.did, contextId]);
+/** Every connected calendar, across every context (`list` with no context):
+ *  one connection serves several contexts, so it is listed once. */
+export function ConnectedCalendars({
+  parties,
+  contexts,
+  contextId,
+}: {
+  parties: Parties;
+  /** The contexts this console lists — those a new or widened connection may serve. */
+  contexts: readonly string[];
+  /** The context selected, if any: a new connection's own context by default. */
+  contextId?: string | null | undefined;
+}) {
+  const list = useAsync(() => calendarConnectorsList(managerSender, parties), [parties.holder.did, parties.service.did]);
   const [adding, setAdding] = useState(false);
+  const home = contextId ?? contexts[0];
   return (
     <Panel
       title="Connected calendars"
       description="Your agent writes your calendar into Google Calendar, Microsoft 365 / Outlook or a CalDAV calendar (iCloud,
-        Fastmail, Nextcloud), into a calendar it makes there — never your own — and can read your busy time back so booking
-        pages and find-a-time skip it. The connection lives in your agent, not in this browser."
+        Fastmail, Nextcloud), into a calendar it makes there for each context — never your own — and can read your busy time
+        back so booking pages and find-a-time skip it. Set one up once and use it in as many of your contexts as you like.
+        The connection lives in your agent, not in this browser."
     >
       {list.error && <LoadError what="your connected calendars" error={list.error} />}
       {list.data &&
         (list.data.length === 0 ? (
-          <div style={{ fontSize: t.sm, color: c.faint }}>No connected calendars in this context.</div>
+          <div style={{ fontSize: t.sm, color: c.faint }}>No connected calendars yet.</div>
         ) : (
           <div style={{ display: "grid", gap: 8 }}>
             {list.data.map((k) => (
-              <ConnectorCard key={k.connectorId} parties={parties} connector={k} onChanged={list.reload} />
+              <ConnectorCard key={k.connectorId} parties={parties} connector={k} contexts={contexts} onChanged={list.reload} />
             ))}
           </div>
         ))}
-      {adding ? (
+      {adding && home ? (
         <ConnectWizard
           parties={parties}
-          contextId={contextId}
+          contextId={home}
+          contexts={contexts}
           onDone={() => {
             setAdding(false);
             list.reload();
@@ -296,7 +500,9 @@ export function ConnectedCalendars({ parties, contextId }: { parties: Parties; c
         />
       ) : (
         <div>
-          <Button onClick={() => setAdding(true)}>Connect a calendar</Button>
+          <Button disabled={!home} onClick={() => setAdding(true)}>
+            Connect a calendar
+          </Button>
         </div>
       )}
     </Panel>

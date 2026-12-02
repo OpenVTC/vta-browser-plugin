@@ -113,7 +113,7 @@ test("VTI-CAL-125: what is not offered says why; Apple needs caldav.icloud.com a
 test("VTI-CAL-120: a device code is asked for, shown, and the agent's own poll read back until granted", async () => {
   let reads = 0;
   const a = agent({
-    "vta/calendar/connectors/create/0.2": () => ({
+    "vta/calendar/connectors/create/0.3": () => ({
       connector: connector({ state: "awaitingUser", updatedAt: "2027-01-01T00:00:00Z" }),
       deviceAuthorization: {
         userCode: "ABCD-EFGH",
@@ -122,7 +122,7 @@ test("VTI-CAL-120: a device code is asked for, shown, and the agent's own poll r
         checkAfterSeconds: 5,
       },
     }),
-    "vta/calendar/connectors/show/0.2": () => {
+    "vta/calendar/connectors/show/0.3": () => {
       reads += 1;
       return { connector: connector(reads < 3 ? { state: "awaitingUser" } : { state: "active", flow: "deviceCode" }) };
     },
@@ -161,7 +161,7 @@ test("VTI-CAL-122: a refused code is reported, and a renewal refused while still
 });
 
 test("waiting for a code stops when the member cancels, and gives up once the code is long expired", async () => {
-  const a = agent({ "vta/calendar/connectors/show/0.2": () => ({ connector: connector({ state: "awaitingUser" }) }) });
+  const a = agent({ "vta/calendar/connectors/show/0.3": () => ({ connector: connector({ state: "awaitingUser" }) }) });
   const device = { userCode: "X", verificationUri: "https://microsoft.com/devicelogin", expiresAt: "2027-01-01T00:15:00Z", checkAfterSeconds: 1 };
   let cancel = false;
   const pending = awaitDeviceGrant(a as never, AGENT, "cc_1", device, "2027-01-01T00:00:00Z", {
@@ -189,11 +189,11 @@ test("VTI-CAL-124: an iCal address leaves only sealed, webcal read as https, and
   const w = wrappingKey();
   const a = agent({
     "keys/import-wrapping-key/0.1": () => ({ wrappingKey: w.did, keyId: "k1", expiresAt: "2027-01-01T00:01:00Z" }),
-    "vta/calendar/connectors/create/0.2": () => ({ connector: connector({ provider: "icsBusy", coverage: [] }) }),
+    "vta/calendar/connectors/create/0.3": () => ({ connector: connector({ provider: "icsBusy", coverage: [] }) }),
   });
   const webcal = ICS.replace("https://", "webcal://");
   await connectIcsBusy(a as never, AGENT, { contextId: "personal", label: "Busy time", busy: { enabled: true } }, ` ${webcal} `);
-  assert.deepEqual(a.asked.map((x) => x.type), ["keys/import-wrapping-key/0.1", "vta/calendar/connectors/create/0.2"]);
+  assert.deepEqual(a.asked.map((x) => x.type), ["keys/import-wrapping-key/0.1", "vta/calendar/connectors/create/0.3"]);
   const sent = a.asked[1]!.payload as { provider: string; coverage?: unknown; ics: { sealedAddress: string } };
   assert.equal(sent.provider, "icsBusy");
   assert.equal(sent.coverage, undefined, "an iCal address writes nothing");
@@ -206,7 +206,7 @@ test("replacing an iCal address seals it again and sends only icsAddress", async
   const w = wrappingKey();
   const a = agent({
     "keys/import-wrapping-key/0.1": () => ({ wrappingKey: w.did, keyId: "k1", expiresAt: "2027-01-01T00:01:00Z" }),
-    "vta/calendar/connectors/update/0.2": () => ({ connector: connector({ provider: "icsBusy", coverage: [] }) }),
+    "vta/calendar/connectors/update/0.3": () => ({ connector: connector({ provider: "icsBusy", coverage: [] }) }),
   });
   await replaceIcsAddress(a as never, AGENT, "cc_1", ICS);
   const sent = a.asked[1]!.payload as Record<string, unknown>;
@@ -232,14 +232,14 @@ test("the device code and the iCal address are never written to the console", as
     const w = wrappingKey();
     const a = agent({
       "keys/import-wrapping-key/0.1": () => ({ wrappingKey: w.did, keyId: "k1", expiresAt: "2027-01-01T00:01:00Z" }),
-      "vta/calendar/connectors/create/0.2": (p) =>
+      "vta/calendar/connectors/create/0.3": (p) =>
         p.flow === "deviceCode"
           ? {
               connector: connector({ state: "awaitingUser" }),
               deviceAuthorization: { userCode: "WXYZ-1234", verificationUri: "https://microsoft.com/devicelogin", expiresAt: "2099-01-01T00:00:00Z" },
             }
           : { connector: connector({ provider: "icsBusy", coverage: [] }) },
-      "vta/calendar/connectors/show/0.2": () => ({ connector: connector() }),
+      "vta/calendar/connectors/show/0.3": () => ({ connector: connector() }),
     });
     const made = await connectDeviceCode(a as never, AGENT, "microsoft", { contextId: "p", label: "O", write: "busy", busy: { enabled: true } });
     await awaitDeviceGrant(a as never, AGENT, "cc_1", made.device!, made.opened, { sleep: async () => undefined });

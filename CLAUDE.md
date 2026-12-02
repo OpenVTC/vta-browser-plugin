@@ -2012,7 +2012,7 @@ unsealed.
 **Connect a calendar** (`panes/calendar-connect-wizard.tsx`, the wizard half of
 `manager/connectors.ts`; VTI-CAL-119 – 126; the same choices and words as
 `pnm calendar connect`) is the only way the Connected calendars panel starts a
-connection. It asks the agent what it offers (`providers/list/0.1`) and shows
+connection. It asks the agent what it offers (`providers/list/0.2`) and shows
 only what this console can complete (`whyUnavailable`, `waysIn` — the agent's
 order, a device code always, an authorization code only through a redirect kind
 this browser can catch); what is not offered is listed with why. Apple is CalDAV
@@ -2029,12 +2029,46 @@ connector every `checkAfterSeconds` (`awaitDeviceGrant`) until it leaves
 so a renewal refused on an active connector is not success) offers the sign-in
 instead, and a device code the agent cannot give (`flowUnavailable`) falls back
 to it. Defaults: write busy times, read busy time back from the main calendar;
-an `icsBusy` connector writes nothing. The connector tasks are pinned at **0.2**
-(`create`, `update`, `show`, `list`; `remove` stays at 0.1 until the agent serves 0.2); `authorize/complete` has one
-version and answers 0.1's shape, so `grantAccess` reads the connector back with
-`show/0.2`. **What breaks it:** offering a way the agent did not list, showing
-or keeping a device code past its screen, or sending an iCal address unsealed —
-it is a credential (VTI-CAL-124).
+an `icsBusy` connector writes nothing. The connector tasks are pinned at **0.3**
+(`create`, `update`, `show`, `list`, `remove`) and `providers/list` at **0.2**;
+`authorize/complete` has one version and answers 0.1's shape, so `grantAccess`
+reads the connector back with `show/0.3`. **What breaks it:** offering a way the
+agent did not list, showing or keeping a device code past its screen, or sending
+an iCal address unsealed — it is a credential (VTI-CAL-124).
+
+**One connection, many contexts** (VTI-CAL-127 – 131; `coverageOf`,
+`addContextUse`, `stopContextUse`, `changeContextUse`, `setBusyCounts` in
+`manager/connectors.ts`; `panes/context-uses.tsx`). A connection is set up once
+and serves several contexts, each into a calendar of its own in the same account
+(`coverage[]` — `write`, per-community `communities[]`, `calendarName`, default
+`VTI — <context>`; the agent answers `calendars[] {contextId, name, state}`). So
+the Connected calendars panel is **one list across every context** (`list` with
+no context), rendered on the Calendar pane whatever context is selected; each
+card shows its contexts, their calendars and states (`CALENDAR_STATE_WORDS`),
+what each writes and whether busy time counts there (`busy.contextIds`; absent
+means the own context only, VTI-CAL-113). The wizard's context picker offers
+the contexts the console lists; before a second context goes into one account,
+and in "Use in another context", pnm's `SHARED_ACCOUNT_NOTICE` is shown.
+"Stop using in this context" confirms that the agent deletes that context's
+calendar and its entries (VTI-CAL-129); the own context cannot be dropped —
+the connection is removed instead.
+
+**Connector help** (`@openvtc/pnm-core/calendar` `connector-help.ts`,
+`panes/connector-help.tsx`; VTI-CAL-132). The texts are **pnm's, word for
+word** (`vta-cli-common/src/commands/calendar_connector_help.rs`:
+`operator_fix`, `user_fix`, `USER_*`, and `SHARED_ACCOUNT_NOTICE`), pinned by
+`tests/calendar.connector-help.mjs`; two are adapted and say so in their docs
+(`userFix` keeps the first sentence, without pnm's command line;
+`USER_DEVICE_CODE` says console, not terminal). A provider or a way in not
+offered (`reason`, `notOffered[]`) gets a (?) (`OfferHelp`) with why, what the
+member can do instead, and the operator's exact fix with this extension's own
+redirect filled in (`withExtensionId`, `chrome.runtime.id`), a Copy, and "Share
+with your operator" (`shareWithOperator`). Every wizard step and setting has a
+(?) (`HelpTip`: a real button with `aria-expanded` / `aria-controls`, Escape
+closes). Microsoft's extension redirect is a *Mobile and desktop applications*
+custom redirect URI — the app is a public client, so never SPA or Web.
+**What breaks it:** rewording a mirrored text without pnm, or a fix showing
+`<extension-id>` where the real id is known.
 
 The *Notifications* pane knows the events programme's kinds (`event`,
 `findTime`, `schedulingPoll`, `eventFeedback`, `bookingHost`, `eventSpeaker`)

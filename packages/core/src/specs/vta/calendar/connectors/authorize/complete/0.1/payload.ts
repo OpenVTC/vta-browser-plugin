@@ -3,7 +3,7 @@
  * Source: https://trusttasks.org/spec/vta/calendar/connectors/authorize/complete/0.1 (registry bundle)
  */
 
-import type { Ext, VtaCalendarConnector_VtaCalendarConnectorsV0_1 as VtaCalendarConnector, VtaCalendarConnectorBusy, VtaCalendarConnectorCommunityWrite, VtaCalendarConnectorCoverage, VtaCalendarConnectorFault_VtaCalendarConnectorsV0_1 as VtaCalendarConnectorFault, VtaCalendarConnectorId, VtaCalendarConnectorProvider_VtaCalendarConnectorsV0_1 as VtaCalendarConnectorProvider, VtaCalendarConnectorState, VtaCalendarConnectorWrite, VtaCalendarContextId, VtaCalendarDid, VtaCalendarInstant } from "../../../../../../_shared/components.js";
+import type { Ext, VtaCalendarConnector_VtaCalendarConnectorsV0_1 as VtaCalendarConnector, VtaCalendarConnectorBusy, VtaCalendarConnectorCommunityWrite, VtaCalendarConnectorCoverage_VtaCalendarConnectorsV0_1 as VtaCalendarConnectorCoverage, VtaCalendarConnectorFault_VtaCalendarConnectorsV0_1 as VtaCalendarConnectorFault, VtaCalendarConnectorId, VtaCalendarConnectorProvider_VtaCalendarConnectorsV0_1 as VtaCalendarConnectorProvider, VtaCalendarConnectorState, VtaCalendarConnectorWrite, VtaCalendarContextId, VtaCalendarDid, VtaCalendarInstant } from "../../../../../../_shared/components.js";
 
 
 /**

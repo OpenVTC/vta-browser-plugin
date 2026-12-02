@@ -33,10 +33,13 @@ import {
   type CalendarConnector,
   type CalendarConnectorAuthorization,
   type CalendarConnectorBusy,
+  type CalendarConnectorContextCalendar,
+  type CalendarConnectorCoverage,
   type CalendarConnectorDeviceAuthorization,
   type CalendarConnectorProvider,
   type CalendarConnectorWrite,
   type CalendarProviderOffer,
+  providerReason,
 } from "@openvtc/pnm-core/calendar";
 import { sealCalendarCredential, sealCalendarIcsAddress } from "@openvtc/pnm-core/provision";
 import type { TrustTaskSender } from "@openvtc/pnm-core";
@@ -295,11 +298,170 @@ export async function grantAccess(
   return calendarConnectorsShow(sender, agent, connectorId);
 }
 
+/** How a connector serves one more context, beside its own (VTI-CAL-127):
+ *  what it writes there and what its calendar at the provider is called. */
+export interface ContextUse {
+  contextId: string;
+  write: CalendarConnectorWrite;
+  /** Absent: the agent names it `VTI — <context>`. */
+  calendarName?: string;
+  /** Communities in the context written differently from `write`. */
+  communities?: CommunityWrite[];
+}
+
+/** One community written differently from its context's `write`. */
+export interface CommunityWrite {
+  community: string;
+  write: CalendarConnectorWrite;
+}
+
+/** Why a community override cannot be sent, or null. */
+export function communityProblem(community: string, taken: readonly string[] = []): string | null {
+  const d = community.trim();
+  if (!d.startsWith("did:")) return "A community is named by its DID (did:…).";
+  if (taken.includes(d)) return "That community already has its own choice here.";
+  return null;
+}
+
 export interface NewConnector {
+  /** The connector's own context — the first it writes. */
   contextId: string;
   label: string;
   write: CalendarConnectorWrite;
+  /** The own context's calendar name; absent: the agent's default. */
+  calendarName?: string;
+  /** Communities in the own context written differently from `write`. */
+  communities?: CommunityWrite[];
+  /** Other contexts it writes, each into a calendar of its own, in the same account. */
+  also?: ContextUse[];
   busy: CalendarConnectorBusy;
+}
+
+/** The coverage a new connector is created with: its own context first, then
+ *  each other context it serves. */
+export function coverageOf(
+  spec: Pick<NewConnector, "contextId" | "write" | "calendarName" | "communities" | "also">,
+): CalendarConnectorCoverage[] {
+  const own: ContextUse = {
+    contextId: spec.contextId,
+    write: spec.write,
+    ...(spec.calendarName ? { calendarName: spec.calendarName } : {}),
+    ...(spec.communities ? { communities: spec.communities } : {}),
+  };
+  return [own, ...(spec.also ?? []).filter((u) => u.contextId !== spec.contextId)].map(coverageEntry);
+}
+
+function coverageEntry(u: ContextUse): CalendarConnectorCoverage {
+  const communities = (u.communities ?? []).map((cw) => ({ community: cw.community.trim(), write: cw.write })).filter((cw) => cw.community !== "");
+  return {
+    contextId: u.contextId,
+    write: u.write,
+    ...(communities.length > 0 ? { communities } : {}),
+    ...(u.calendarName && u.calendarName.trim() !== "" ? { calendarName: u.calendarName.trim() } : {}),
+  } as CalendarConnectorCoverage;
+}
+
+type CoverageList = [CalendarConnectorCoverage, ...CalendarConnectorCoverage[]];
+
+/** Serve one more context: add it to the coverage (the agent checks standing
+ *  in it and makes its calendar before writing, VTI-CAL-128) and, when its
+ *  busy time should count there, to the busy contexts. */
+export async function addContextUse(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  k: CalendarConnector,
+  use: ContextUse,
+  countBusy: boolean,
+): Promise<CalendarConnector> {
+  if (k.coverage.some((c) => c.contextId === use.contextId)) throw new Error(`It already writes ${use.contextId}.`);
+  const coverage = [...k.coverage, ...coverageOf(use)] as CoverageList;
+  const change: Parameters<typeof calendarConnectorsUpdate>[3] = { coverage };
+  if (countBusy && k.busy.enabled) change.busy = withBusyContext(k, use.contextId, true);
+  const done = await calendarConnectorsUpdate(sender, agent, k.connectorId, change);
+  return done.connector;
+}
+
+/** Stop serving a context: drop it from the coverage and the busy contexts.
+ *  The agent stops writing it at once and deletes its calendar and entries
+ *  (VTI-CAL-129). The connector's own context cannot be dropped — remove the
+ *  connector instead. */
+export async function stopContextUse(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  k: CalendarConnector,
+  contextId: string,
+): Promise<CalendarConnector> {
+  if (contextId === k.contextId) throw new Error("This is the connection's own context: remove the connection instead.");
+  const coverage = k.coverage.filter((c) => c.contextId !== contextId);
+  if (coverage.length === 0) throw new Error("A connection writes at least its own context.");
+  const change: Parameters<typeof calendarConnectorsUpdate>[3] = { coverage: coverage as CoverageList };
+  if (k.busy.enabled && (k.busy.contextIds ?? []).includes(contextId)) change.busy = withBusyContext(k, contextId, false);
+  const done = await calendarConnectorsUpdate(sender, agent, k.connectorId, change);
+  return done.connector;
+}
+
+/** Change what a connector writes in one context, or its calendar's name. */
+export async function changeContextUse(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  k: CalendarConnector,
+  contextId: string,
+  change: { write?: CalendarConnectorWrite; calendarName?: string; communities?: CommunityWrite[] },
+): Promise<CalendarConnector> {
+  const coverage = k.coverage.map((c) => {
+    if (c.contextId !== contextId) return c;
+    const name = change.calendarName?.trim();
+    const next = { ...c, ...(change.write ? { write: change.write } : {}), ...(name ? { calendarName: name } : {}) };
+    if (change.communities) {
+      const { communities: _drop, ...rest } = next;
+      return change.communities.length > 0 ? coverageEntry({ ...rest, communities: change.communities }) : rest;
+    }
+    return next;
+  }) as CoverageList;
+  const done = await calendarConnectorsUpdate(sender, agent, k.connectorId, { coverage });
+  return done.connector;
+}
+
+/** The contexts busy time counts in: absent means the connector's own only (VTI-CAL-113). */
+export function busyContextsOf(k: Pick<CalendarConnector, "contextId" | "busy">): string[] {
+  return k.busy.contextIds && k.busy.contextIds.length > 0 ? [...k.busy.contextIds] : [k.contextId];
+}
+
+/** The busy choice with `contextId` counted, or not. */
+export function withBusyContext(k: Pick<CalendarConnector, "contextId" | "busy">, contextId: string, count: boolean): CalendarConnectorBusy {
+  const now = busyContextsOf(k);
+  const next = count ? [...new Set([...now, contextId])] : now.filter((c) => c !== contextId);
+  return busyChoice(next.length > 0, k.busy.calendars ? [...k.busy.calendars] : [], next);
+}
+
+/** Count busy time in `contextId`, or stop. */
+export async function setBusyCounts(
+  sender: TrustTaskSender,
+  agent: CalendarAgent,
+  k: CalendarConnector,
+  contextId: string,
+  count: boolean,
+): Promise<CalendarConnector> {
+  const done = await calendarConnectorsUpdate(sender, agent, k.connectorId, { busy: withBusyContext(k, contextId, count) });
+  return done.connector;
+}
+
+/** The calendar the agent made for `contextId`, as it answers it (VTI-CAL-127). */
+export function calendarFor(k: Pick<CalendarConnector, "calendars">, contextId: string): CalendarConnectorContextCalendar | undefined {
+  return (k.calendars ?? []).find((c) => c.contextId === contextId);
+}
+
+export const CALENDAR_STATE_WORDS: Record<CalendarConnectorContextCalendar["state"], string> = {
+  creating: "being made",
+  active: "in use",
+  removing: "being deleted",
+  missing: "missing at the provider (it will be made again)",
+};
+
+/** This extension's id — what the operator puts in the `chromiumapp.org`
+ *  redirect it registers (`https://<id>.chromiumapp.org/connectors`). */
+export function extensionId(): string | undefined {
+  return (globalThis as { chrome?: { runtime?: { id?: string } } }).chrome?.runtime?.id;
 }
 
 /** Connect Google or Microsoft: create, then grant access through the
@@ -317,7 +479,7 @@ export async function connectOAuth(
       contextId: spec.contextId,
       provider,
       label: spec.label.trim(),
-      coverage: [{ contextId: spec.contextId, write: spec.write }],
+      coverage: coverageOf(spec) as CoverageList,
       busy: spec.busy,
       redirectUri: w.redirectUri,
     }),
@@ -362,7 +524,7 @@ export async function connectCaldav(
     contextId: spec.contextId,
     provider: "caldav",
     label: spec.label.trim(),
-    coverage: [{ contextId: spec.contextId, write: spec.write }],
+    coverage: coverageOf(spec) as CoverageList,
     busy: spec.busy,
     caldav: { endpoint, username, sealedPassword },
   });
@@ -487,9 +649,16 @@ export function whyUnavailable(
   const o = offerFor(offers, providerOf(choice));
   if (!o) return "Your agent does not offer it.";
   if (!o.available) {
-    if (o.unavailableBecause === "disabledByOperator") return "Your agent's operator turned it off.";
-    if (o.unavailableBecause === "unreachable") return "Your agent cannot reach it.";
-    return "Your agent's operator has not registered an app for it.";
+    switch (providerReason(o)) {
+      case "disabledByOperator":
+        return "Your agent's operator turned it off.";
+      case "unreachable":
+        return "Your agent cannot reach it.";
+      case "builtinOff":
+        return "Your agent's operator has not turned on the app this agent ships for it.";
+      default:
+        return "Your agent's operator has not registered an app for it.";
+    }
   }
   if ((choice === "google" || choice === "microsoft") && waysIn(o, browser).length === 0) {
     return "Your agent offers no way to sign in that this browser can complete.";
@@ -514,7 +683,7 @@ export async function connectDeviceCode(
     contextId: spec.contextId,
     provider,
     label: spec.label.trim(),
-    coverage: [{ contextId: spec.contextId, write: spec.write }],
+    coverage: coverageOf(spec) as CoverageList,
     busy: spec.busy,
     flow: "deviceCode",
   });

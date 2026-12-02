@@ -9,12 +9,22 @@
 // an iCal address is sealed in this page to the agent and cleared; a device
 // code is on screen only while it is being entered; an authorization code is
 // read from the redirect and relayed (see `../connectors.ts`).
+//
+// A connection is set up once and can serve several of the member's contexts,
+// each into a calendar of its own in the same account (VTI-CAL-127 – 131): the
+// wizard asks which, and says what sharing one account means before a second
+// is added. Every step and setting has a (?) with what it asks; a provider or
+// a way in not offered says why, what to do instead, and the operator's fix
+// (VTI-CAL-132).
 
 import { useEffect, useRef, useState } from "react";
 import {
   calendarConnectorsProviders,
   calendarFeedsCreate,
   MICROSOFT_PERMISSION_NOTICE,
+  USER_APP_PASSWORD,
+  USER_DEVICE_CODE,
+  USER_PRIVATE_ICAL,
   type CalendarConnector,
   type CalendarConnectorDeviceAuthorization,
   type CalendarConnectorWrite,
@@ -44,11 +54,14 @@ import {
   icsAddressProblem,
   labelProblem,
   offerFor,
+  providerOf,
   reconnectOAuth,
   signInsOf,
   waysIn,
   whyUnavailable,
   type BrowserWays,
+  type ContextUse,
+  type NewConnector,
   type WayIn,
   type WizardChoice,
 } from "../connectors.js";
@@ -57,6 +70,18 @@ import { managerSender } from "../sender.js";
 import { useAsync } from "../use-async.js";
 import type { Parties } from "../use-vta.js";
 import { NewFeedAddress } from "./feed-address.js";
+import { HelpTip, OfferHelp } from "./connector-help.js";
+import {
+  CommunityOverrides,
+  ContextUseFields,
+  HELP_CALENDAR_NAME,
+  HELP_CONTEXTS,
+  HELP_LABEL,
+  HELP_READ_BUSY,
+  HELP_WRITE,
+  SharedAccountNotice,
+  defaultCalendarName,
+} from "./context-uses.js";
 
 const row = { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" as const };
 const input = {
@@ -86,6 +111,16 @@ const ICS_WHERE =
   "Outlook: Settings → Calendar → Shared calendars → Publish a calendar → ICS; iCloud: a calendar shared publicly. " +
   "Your agent keeps only when each event starts and ends, and writes nothing.";
 
+/** One context's choices in the wizard; the own context is always on. */
+interface Use {
+  use: ContextUse;
+  countBusy: boolean;
+  on: boolean;
+}
+
+const HELP_CHOOSE =
+  "Your agent lists what it can connect; this console shows the ones it can complete here, easiest first. Anything not offered says why, what you can do instead, and what your agent's operator would change.";
+
 type Phase =
   | { at: "choose" }
   | { at: "details"; choice: WizardChoice; fallback: boolean }
@@ -96,20 +131,28 @@ type Phase =
 export function ConnectWizard({
   parties,
   contextId,
+  contexts = [],
   onDone,
   onCancel,
   browser = CHROME_WAYS,
 }: {
   parties: Parties;
+  /** The context selected: the connection's own by default. */
   contextId: string;
+  /** Every context this console lists, any of which it may also serve. */
+  contexts?: readonly string[];
   onDone: () => void;
   onCancel: () => void;
   browser?: BrowserWays;
 }) {
+  const all = [...new Set([contextId, ...contexts])];
   const offers = useAsync(() => calendarConnectorsProviders(managerSender, parties, contextId), [parties.holder.did, parties.service.did, contextId]);
   const [phase, setPhase] = useState<Phase>({ at: "choose" });
   const [label, setLabel] = useState("");
-  const [write, setWrite] = useState<CalendarConnectorWrite>("busy");
+  const [own, setOwn] = useState(contextId);
+  const [uses, setUses] = useState<Record<string, Use>>(() =>
+    Object.fromEntries(all.map((ctx) => [ctx, { use: { contextId: ctx, write: "busy" }, countBusy: false, on: false }])),
+  );
   const [readBusy, setReadBusy] = useState(true);
   const [endpoint, setEndpoint] = useState("");
   const [username, setUsername] = useState("");
@@ -129,7 +172,26 @@ export function ConnectWizard({
   );
 
   const list = offers.data ?? [];
-  const spec = () => ({ contextId, label, write, busy: busyChoice(readBusy, [], []) });
+  const useOf = (ctx: string): Use => uses[ctx] ?? { use: { contextId: ctx, write: "busy" }, countBusy: false, on: false };
+  const setUse = (ctx: string, change: Partial<Use>) => setUses((u) => ({ ...u, [ctx]: { ...useOf(ctx), ...change } }));
+  const ownUse = useOf(own).use;
+  const write = ownUse.write;
+  const setWrite = (w: CalendarConnectorWrite) => setUse(own, { use: { ...ownUse, write: w } });
+  const others = all.filter((ctx) => ctx !== own && useOf(ctx).on);
+  /** Busy time counts in the own context and in each other one chosen; one alone is the default (VTI-CAL-113). */
+  const counted = (readOnly = false) => {
+    const ids = [own, ...others.filter((ctx) => readOnly || useOf(ctx).countBusy)];
+    return ids.length > 1 ? ids : [];
+  };
+  const spec = (): NewConnector => ({
+    contextId: own,
+    label,
+    write,
+    ...(ownUse.calendarName?.trim() ? { calendarName: ownUse.calendarName } : {}),
+    ...(ownUse.communities && ownUse.communities.length > 0 ? { communities: ownUse.communities } : {}),
+    ...(others.length > 0 ? { also: others.map((ctx) => ({ ...useOf(ctx).use, contextId: ctx })) } : {}),
+    busy: busyChoice(readBusy, [], readBusy ? counted() : []),
+  });
 
   const choose = (choice: WizardChoice, fallback: boolean) => {
     setLabel(CHOICE_LABELS[fallback ? "icsBusy" : choice]);
@@ -166,7 +228,7 @@ export function ConnectWizard({
   const connect = (choice: WizardChoice, fallback: boolean, ways: WayIn[]) =>
     run(async () => {
       if (fallback || choice === "icsBusy") {
-        finish(await connectIcsBusy(managerSender, parties, { contextId, label, busy: busyChoice(true, [], []) }, secret));
+        finish(await connectIcsBusy(managerSender, parties, { contextId: own, label, busy: busyChoice(true, [], counted(true)) }, secret));
         return;
       }
       if (choice === "apple" || choice === "caldav") {
@@ -197,7 +259,7 @@ export function ConnectWizard({
     run(async () => {
       const made = await calendarFeedsCreate(managerSender, parties, {
         label: "Google Calendar",
-        contextIds: [contextId],
+        contextIds: [own],
         detail: "busy",
         tiers: ["mine"],
         expiresAt: new Date(Date.now() + 365 * 24 * 3600 * 1000 - 60_000).toISOString().replace(/\.\d{3}Z$/, "Z"),
@@ -215,7 +277,10 @@ export function ConnectWizard({
     const hidden = WIZARD_CHOICES.filter((ch) => !shown.includes(ch));
     return (
       <div style={step}>
-        <strong style={{ fontSize: t.sm }}>Which calendar?</strong>
+        <span style={row}>
+          <strong style={{ fontSize: t.sm }}>Which calendar?</strong>
+          <HelpTip topic="Which calendar">{HELP_CHOOSE}</HelpTip>
+        </span>
         {shown.length === 0 && <Note tone="warn">Your agent offers no calendar this console can connect.</Note>}
         <div style={{ display: "grid", gap: 6 }}>
           {shown.map((ch) => {
@@ -231,8 +296,11 @@ export function ConnectWizard({
         {hidden.length > 0 && (
           <div style={help}>
             {hidden.map((ch) => (
-              <div key={ch}>
-                Not offered: {CHOICE_WORDS[ch]} — {whyUnavailable(list, ch, browser)}
+              <div key={ch} style={row}>
+                <span>
+                  Not offered: {CHOICE_WORDS[ch]} — {whyUnavailable(list, ch, browser)}
+                </span>
+                <OfferHelp offer={offerFor(list, providerOf(ch))} topic={`Why ${CHOICE_WORDS[ch]} is not offered`} />
               </div>
             ))}
           </div>
@@ -249,7 +317,10 @@ export function ConnectWizard({
     const { device } = phase;
     return (
       <div style={step}>
-        <strong style={{ fontSize: t.sm }}>Enter this code at Microsoft</strong>
+        <span style={row}>
+          <strong style={{ fontSize: t.sm }}>Enter this code at Microsoft</strong>
+          <HelpTip topic="Signing in with a code">{USER_DEVICE_CODE}</HelpTip>
+        </span>
         <span style={{ fontSize: t.sm }}>
           On any device, open{" "}
           <a href={device.verificationUri} target="_blank" rel="noopener noreferrer">
@@ -351,10 +422,16 @@ export function ConnectWizard({
 
   return (
     <div style={step}>
-      <strong style={{ fontSize: t.sm }}>
-        {CHOICE_WORDS[choice]}
-        {fallback ? " — busy time only" : ""}
-      </strong>
+      <span style={row}>
+        <strong style={{ fontSize: t.sm }}>
+          {CHOICE_WORDS[choice]}
+          {fallback ? " — busy time only" : ""}
+        </strong>
+        <OfferHelp
+          offer={offerFor(list, providerOf(choice))}
+          topic={fallback ? `Why ${CHOICE_WORDS[choice]} cannot be written` : `Ways into ${CHOICE_WORDS[choice]} not offered`}
+        />
+      </span>
 
       {choice === "apple" && (
         <span style={help}>
@@ -362,7 +439,8 @@ export function ConnectWizard({
           <a href={APPLE_PASSWORD_PAGE} target="_blank" rel="noopener noreferrer">
             account.apple.com
           </a>{" "}
-          → Sign-In and Security → App-Specific Passwords. It is sealed in this page to your agent and sent only sealed.
+          → Sign-In and Security → App-Specific Passwords. It is sealed in this page to your agent and sent only sealed.{" "}
+          <HelpTip topic="App-specific passwords">{USER_APP_PASSWORD}</HelpTip>
         </span>
       )}
       {fallback && (
@@ -371,14 +449,27 @@ export function ConnectWizard({
           time from Google's private iCal address, and Google can show your agent's calendar by subscribing to a feed.
         </span>
       )}
-      {icsOnly && <span style={help}>{ICS_WHERE}</span>}
+      {icsOnly && (
+        <span style={help}>
+          {ICS_WHERE} <HelpTip topic="Where the private iCal address is">{USER_PRIVATE_ICAL}</HelpTip>
+        </span>
+      )}
       {choice === "microsoft" && <Note tone="warn">{MICROSOFT_PERMISSION_NOTICE}</Note>}
 
-      <label style={{ ...row, fontSize: t.sm }}>
-        Name (only you see it)
-        <input style={{ ...input, width: 200 }} value={label} onChange={(e) => setLabel(e.target.value)} />
-      </label>
+      <div style={row}>
+        <label style={{ ...row, fontSize: t.sm }}>
+          Name (only you see it)
+          <input style={{ ...input, width: 200 }} value={label} onChange={(e) => setLabel(e.target.value)} />
+        </label>
+        <HelpTip topic="Name">{HELP_LABEL}</HelpTip>
+      </div>
 
+      {choice === "caldav" && !fallback && (
+        <span style={help}>
+          Use an app password your server makes for this, never your account password.{" "}
+          <HelpTip topic="App passwords">{USER_APP_PASSWORD}</HelpTip>
+        </span>
+      )}
       {(choice === "apple" || choice === "caldav") && !fallback && (
         <div style={{ ...row, fontSize: t.sm }}>
           <input
@@ -418,7 +509,10 @@ export function ConnectWizard({
 
       {ways.length > 1 && (
         <div style={{ display: "grid", gap: 4, fontSize: t.sm }}>
-          How do you want to sign in?
+          <span style={row}>
+            How do you want to sign in?
+            {ways.some((w) => w.kind === "deviceCode") && <HelpTip topic="Signing in with a code">{USER_DEVICE_CODE}</HelpTip>}
+          </span>
           {ways.map((w, i) => (
             <label key={i} style={row}>
               <input type="radio" checked={wayIndex === i} onChange={() => setWayIndex(i)} />
@@ -431,7 +525,10 @@ export function ConnectWizard({
 
       {!icsOnly && (
         <div style={{ display: "grid", gap: 4, fontSize: t.sm }}>
-          What should your agent write into it?
+          <span style={row}>
+            What should your agent write into it?
+            <HelpTip topic="What it writes">{HELP_WRITE}</HelpTip>
+          </span>
           {(["busy", "titles", "off"] as const).map((w) => (
             <label key={w} style={row}>
               <input type="radio" checked={write === w} onChange={() => setWrite(w)} />
@@ -443,8 +540,85 @@ export function ConnectWizard({
             <input type="checkbox" checked={readBusy} onChange={(e) => setReadBusy(e.target.checked)} />
             Read my busy time back from my main calendar, so polls and find-a-time count it
           </label>
+          <span>
+            <HelpTip topic="Reading busy time back">{HELP_READ_BUSY}</HelpTip>
+          </span>
         </div>
       )}
+
+      <div style={{ display: "grid", gap: 6, fontSize: t.sm }} role="group" aria-label="Contexts">
+        <span style={row}>
+          <strong style={{ fontSize: t.sm }}>Contexts</strong>
+          <HelpTip topic="Contexts">{HELP_CONTEXTS}</HelpTip>
+        </span>
+        {all.length > 1 ? (
+          <label style={row}>
+            Its own context
+            <select
+              style={input}
+              value={own}
+              onChange={(e) => {
+                const next = e.target.value;
+                setUse(next, { on: false });
+                setOwn(next);
+              }}
+            >
+              {all.map((ctx) => (
+                <option key={ctx} value={ctx}>
+                  {ctx}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <span>
+            Its own context: <strong>{own}</strong>
+          </span>
+        )}
+        {!icsOnly && (
+          <>
+            <CommunityOverrides contextId={own} value={ownUse.communities ?? []} onChange={(communities) => setUse(own, { use: { ...ownUse, communities } })} />
+            <div style={row}>
+              <label style={row}>
+                Calendar name
+                <input
+                  style={{ ...input, width: 220 }}
+                  aria-label={`Calendar name in ${own}`}
+                  placeholder={defaultCalendarName(own)}
+                  value={ownUse.calendarName ?? ""}
+                  onChange={(e) => setUse(own, { use: { ...ownUse, calendarName: e.target.value } })}
+                />
+              </label>
+              <HelpTip topic="Calendar name">{HELP_CALENDAR_NAME}</HelpTip>
+            </div>
+          </>
+        )}
+        {all
+          .filter((ctx) => ctx !== own)
+          .map((ctx) => {
+            const u = useOf(ctx);
+            return (
+              <div key={ctx} style={{ display: "grid", gap: 4 }}>
+                <label style={row}>
+                  <input type="checkbox" checked={u.on} onChange={(e) => setUse(ctx, { on: e.target.checked })} />
+                  {icsOnly ? `Count busy time in ${ctx} too` : `Also use it in ${ctx}`}
+                </label>
+                {u.on && !icsOnly && (
+                  <div style={{ paddingLeft: 20 }}>
+                    <ContextUseFields
+                      use={u.use}
+                      onChange={(use) => setUse(ctx, { use })}
+                      countBusy={u.countBusy}
+                      onCountBusy={(countBusy) => setUse(ctx, { countBusy })}
+                      reads={readBusy}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        {others.length > 0 && !icsOnly && <SharedAccountNotice />}
+      </div>
 
       <div style={row}>
         <Button kind="primary" disabled={problem !== null || working} onClick={() => connect(choice, fallback, ways)}>
