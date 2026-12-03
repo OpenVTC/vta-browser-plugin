@@ -11,7 +11,6 @@
 //      After that click it reads the number the portal shows for the request
 //      and hands it to the worker too (contract C11).
 
-import { parseActiveVtaDid } from "./active-vta.js";
 import { installTriggerLinkClickHandler } from "./trigger-link-click.js";
 import { PageRefusal, forwardedCode } from "./page-error.js";
 import type {
@@ -49,6 +48,7 @@ const RUNTIME_APPROVE_DECISION = "vta-wallet/approve-decision";
 const RUNTIME_BROADCAST_EVENT = "vta-wallet/broadcast-event";
 const RUNTIME_TRIGGER_LINK = "vta-wallet/trigger-link";
 const RUNTIME_TRIGGER_LINK_NUMBER = "vta-wallet/trigger-link-number";
+const RUNTIME_WALLET_READY = "vta-wallet/wallet-ready";
 const RUNTIME_ROOMS_PAGE = "vta-wallet/rooms-page";
 const RUNTIME_DIRECTORY_PAGE = "vta-wallet/directory-page";
 const RUNTIME_GIT_PAGE = "vta-wallet/git-page";
@@ -278,24 +278,30 @@ chrome.runtime.onMessage.addListener((message) => {
 // With no active VTA connection the click is not taken at all, so a browser
 // with the plugin but no wallet behaves exactly as one without it (C2: the
 // click lands on the link host's no-wallet page). The flag starts false and is
-// read from the popup's persisted connection state, then kept current; a click
-// before the first read simply navigates.
-const CONNECTION_STORAGE_KEY = "pnm-connection/v3";
+// asked of the background, then asked again on every wallet lifecycle event
+// (connect, disconnect, lock, unlock); a click before the first answer simply
+// navigates. The content script cannot read local storage itself: the
+// background closes it to content scripts, because it holds security decisions.
 let walletReady = false;
+function refreshWalletReady(): void {
+  try {
+    void chrome.runtime
+      .sendMessage({ type: RUNTIME_WALLET_READY })
+      .then((res: { ok?: boolean; result?: { ready?: unknown } } | undefined) => {
+        walletReady = res?.ok === true && res.result?.ready === true;
+      })
+      .catch(() => undefined);
+  } catch {
+    // Extension context invalidated: leave every click to the browser.
+  }
+}
+refreshWalletReady();
 try {
-  void chrome.storage.local
-    .get(CONNECTION_STORAGE_KEY)
-    .then((stored) => {
-      walletReady = parseActiveVtaDid(stored[CONNECTION_STORAGE_KEY]) !== null;
-    })
-    .catch(() => undefined);
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && CONNECTION_STORAGE_KEY in changes) {
-      walletReady = parseActiveVtaDid(changes[CONNECTION_STORAGE_KEY]?.newValue) !== null;
-    }
+  chrome.runtime.onMessage.addListener((message) => {
+    if ((message as { type?: string })?.type === RUNTIME_BROADCAST_EVENT) refreshWalletReady();
   });
 } catch {
-  // Extension context invalidated: leave every click to the browser.
+  // Extension context invalidated.
 }
 installTriggerLinkClickHandler(window, {
   walletReady: () => walletReady,

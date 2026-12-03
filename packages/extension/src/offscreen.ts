@@ -373,6 +373,17 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
 
   const msg = message as { target?: string; type?: string };
   if (msg?.target !== OFFSCREEN_TARGET) return false; // not for us
+  // Deny by default: every op here holds or uses key material, and none is
+  // a page's to drive. `sender.id` admits content scripts (each carries this
+  // extension's id), so the only senders accepted are the extension's own
+  // pages and its service worker. Page traffic reaches this document only
+  // through the background, after the background's gates.
+  if (!isExtensionContextSender(sender)) {
+    // eslint-disable-next-line no-console
+    console.warn(`[offscreen] refusing ${msg.type} from a page context ${sender.url}`);
+    sendResponse({ ok: false, error: "offscreen operations come from the wallet itself" });
+    return false;
+  }
   if (msg.type === OFFSCREEN_DIDCOMM_LOGIN) {
     doDidcommLogin(message as OffscreenDidcommLoginRequest)
       .then(sendResponse)
