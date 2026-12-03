@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-import { MARKS_GRANT_PREFIX, type MarksGrant } from "../../directory-page.js";
+import { MARKS_GRANT_PREFIX, marksGrantKey, type MarksGrant } from "../../directory-page.js";
 import { Button, Panel } from "../../ui.js";
 
 async function readGrants(): Promise<MarksGrant[]> {
@@ -28,14 +28,14 @@ export function MarksGrantsPanel() {
     >
       <div style={{ display: "grid", gap: 8 }}>
         {grants.map((g) => (
-          <div key={g.hostDid} style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap" }}>
+          <div key={marksGrantKey(g)} style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap" }}>
             <strong style={{ fontSize: "var(--w-t-sm)" }}>{g.communityName}</strong>
             <span style={{ fontSize: "var(--w-t-xs)", color: "var(--w-faint)" }}>
-              {g.portalOrigin} · since {new Date(g.grantedAt).toLocaleDateString()}
+              {g.portalOrigin} · as {g.member} · since {new Date(g.grantedAt).toLocaleDateString()}
             </span>
             <Button
               kind="quiet"
-              onClick={() => void chrome.storage.local.remove(`${MARKS_GRANT_PREFIX}${g.hostDid}`).then(reload)}
+              onClick={() => void chrome.storage.local.remove(marksGrantKey(g)).then(reload)}
             >
               Withdraw
             </Button>

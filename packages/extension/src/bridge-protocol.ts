@@ -3898,6 +3898,8 @@ export interface PreparedPresent {
   fields: Array<{ key: string; label: string }>;
   claims: string[];
   candidates: PresentCandidate[];
+  /** None held: why, for the person's window only (`directory-page.ts`). */
+  notHeld?: string;
 }
 
 export interface OffscreenDirectoryPageRequest {

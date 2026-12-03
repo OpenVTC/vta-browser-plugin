@@ -418,3 +418,24 @@ test("the VTC's summary is reduced to its title and effect", () => {
   assert.equal(decisionSummaryText(undefined), undefined);
   assert.equal(decisionSummaryText([1]), undefined);
 });
+
+test("the response must echo the approved request's sessionId — no more, no other", () => {
+  // Unbound, a page could point an approval at a session the human never saw.
+  assert.equal(approverResponseRefusal(envelope({}, { sessionId: "s-1" }), issued({ sessionId: "s-1" }), ORIGIN, SUBJECT), null);
+  assert.match(
+    approverResponseRefusal(envelope({}, { sessionId: "s-2" }), issued({ sessionId: "s-1" }), ORIGIN, SUBJECT) ?? "",
+    /sessionId/,
+  );
+  assert.match(approverResponseRefusal(envelope({}, { sessionId: "s-1" }), issued(), ORIGIN, SUBJECT) ?? "", /sessionId/);
+  assert.match(approverResponseRefusal(envelope(), issued({ sessionId: "s-1" }), ORIGIN, SUBJECT) ?? "", /sessionId/);
+});
+
+test("a statement is claimed before the first await, so two requests cannot both spend it", async () => {
+  const { readFileSync } = await import("node:fs");
+  const bg = readFileSync(new URL("../src/background.ts", import.meta.url), "utf8");
+  for (const fn of ["handleSignApproverDecision", "handleSignApproverResponse"]) {
+    const body = bg.slice(bg.indexOf(`async function ${fn}(`));
+    const claim = body.indexOf("claimStatement(key)");
+    assert.ok(claim > 0 && claim < body.indexOf("await "), fn);
+  }
+});

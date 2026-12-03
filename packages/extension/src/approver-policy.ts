@@ -33,6 +33,7 @@
 //    (approve/deny), reason and action id the human was shown, signed as the
 //    statement's subject — once (`decisionResponseRefusal`).
 
+import { displayText } from "./prompt-text.js";
 import { APPROVER_RESPONSE_TYPE, jcsCanonicalize } from "@openvtc/pnm-core";
 
 import type { PageRpPin } from "./page-task-policy.js";
@@ -73,6 +74,9 @@ export interface IssuedApproverStatement {
   decision?: "approve" | "deny";
   reason?: string;
   actionId?: string;
+  /** stepUp only: the approve-request's `sessionId`, which the response must
+   *  echo — else a page could point the approval at another session. */
+  sessionId?: string;
 }
 
 /**
@@ -170,6 +174,9 @@ export function approverResponseRefusal(
   }
   if (p.subject !== issued.subject || p.challenge !== issued.challenge) {
     return refuse("its subject or challenge differs from the statement's");
+  }
+  if (p.sessionId !== issued.sessionId) {
+    return refuse("its sessionId is not the one the approved request named");
   }
   // Signed as the subject — the outer proof must be the subject's own DID
   // (approve-response 0.7, consumer step 1a), never the approver's.
@@ -334,11 +341,11 @@ export function decisionResponseRefusal(
  * labelled so, beside the payload the digest was recomputed from.
  */
 export function decisionSummaryText(summary: unknown): string | undefined {
-  if (typeof summary === "string") return summary.slice(0, 500) || undefined;
+  if (typeof summary === "string") return displayText(summary, 500) || undefined;
   if (!summary || typeof summary !== "object" || Array.isArray(summary)) return undefined;
   const { title, effect } = summary as { title?: unknown; effect?: unknown };
   const parts = [title, effect].filter((v): v is string => typeof v === "string" && v !== "");
-  return parts.length ? parts.join(" — ").slice(0, 500) : undefined;
+  return parts.length ? displayText(parts.join(" — "), 500) : undefined;
 }
 
 // Characters that change how text *reads* without being visible: bidi

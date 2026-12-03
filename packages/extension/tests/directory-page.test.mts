@@ -107,11 +107,11 @@ function harness(
         }
       }
     },
-    async marksGrant(hostDid) {
-      return grants.get(hostDid) ?? null;
+    async marksGrant(scope) {
+      return grants.get(`${scope.hostDid}|${scope.vtaDid}|${scope.member}`) ?? null;
     },
     async saveMarksGrant(g) {
-      grants.set(g.hostDid, g);
+      grants.set(`${g.hostDid}|${g.vtaDid}|${g.member}`, g);
     },
     async canReach() {
       return opts.reach ?? true;
@@ -273,7 +273,11 @@ test("the first marks call from a community asks once; the answer is kept for th
   assert.deepEqual(first, { ok: true, result: { entries: { dir_a: { starred: true } }, lists: [] } });
   assert.equal(h.prompts.length, 1);
   assert.deepEqual(h.prompts[0], { kind: "marksAccess", origin: PORTAL, hostDid: HOST, communityName: "Acme Guild" });
-  assert.equal(h.grants.get(HOST)?.portalOrigin, PORTAL);
+  const saved = [...h.grants.values()].find((g) => g.hostDid === HOST);
+  assert.equal(saved?.portalOrigin, PORTAL);
+  // Scoped to the identity and agent whose marks were shown, not the community alone.
+  assert.equal(saved?.member, MEMBER);
+  assert.equal(typeof saved?.vtaDid, "string");
 
   const again = await h.gates.handle(PORTAL, { op: "mark", hostDid: HOST, entryId: "dir_a", starred: false });
   assert.equal(again.ok, true);

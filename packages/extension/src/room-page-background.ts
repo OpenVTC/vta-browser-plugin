@@ -25,6 +25,7 @@
 // Written against injected dependencies, not `chrome.*`, so the gates are
 // tested as they run.
 
+import { displayText } from "./prompt-text.js";
 import type {
   OffscreenRoomsPageOp,
   OffscreenRoomsPageResponse,
@@ -45,6 +46,7 @@ import { RoomWatcher, roomWatchId, type RoomWatchKey, type RoomWatchBatch } from
 import { PageRefusal, forwardedCode, pageFailure, type PageErrorCode } from "./page-error.js";
 import {
   excerpt,
+  PROMPT_BODY_CHARS,
   glimpseOf,
   liveGrants,
   mergeRoomNames,
@@ -313,13 +315,27 @@ export class RoomPageGates {
     }
   }
 
-  /** The record at `key`, read by the wallet as the member, as a prompt names it. */
+  /**
+   * The record at `key`, read by the wallet as the member, as a prompt names it.
+   *
+   * When the write targets `version`, the record read must be that version.
+   * The host serves only the current one, and a prompt showing the current
+   * text over a reply or reaction bound to an older version would have the
+   * member approve something about content they were never shown.
+   */
   private async glimpse(
     vta: ActiveVta,
     at: { hostDid: string; roomId: string; member: string },
     key: string,
+    version?: number,
   ): Promise<RecordGlimpse> {
     const read = (await this.offscreen(vta, { op: "read", ...at, key })) as PageRecordView;
+    if (version !== undefined && read.version !== version) {
+      throw new RoomPageRefusal(
+        `that record has changed since the page showed it (version ${version}; it is now ${read.version})`,
+        "recordChanged",
+      );
+    }
     return glimpseOf(read);
   }
 
@@ -428,7 +444,14 @@ export class RoomPageGates {
           roomId: p.roomId,
           member: info.member,
           visibility: info.visibility,
-          what: { note: true, title: p.title, excerpt: excerpt(p.body), bodyChars: [...(p.body ?? "")].length },
+          what: {
+            note: true,
+            title: displayText(p.title),
+            excerpt: displayText(p.body ?? "", PROMPT_BODY_CHARS),
+            bodyChars: [...(p.body ?? "")].length,
+            ...(p.description !== undefined ? { description: displayText(p.description) } : {}),
+            ...(p.tags !== undefined ? { tags: p.tags.map((t) => displayText(t)) } : {}),
+          },
         });
         if (!decision.approved) throw new RoomPageRefusal("the member declined to add this note", "declined");
         return this.offscreen(vta, {
@@ -456,7 +479,7 @@ export class RoomPageGates {
         const cover = this.sessions.cover(scope, session, { messageChars: chars });
         if (cover !== "covered") {
           const info = (await this.offscreen(vta, { op: "info", ...at })) as PageRoomInfoView;
-          const replyingTo = p.replyTo !== undefined ? await this.glimpse(vta, at, p.replyTo.key) : undefined;
+          const replyingTo = p.replyTo !== undefined ? await this.glimpse(vta, at, p.replyTo.key, p.replyTo.version) : undefined;
           const offerSession = cover === "none" && this.sessionOffer(session, origin, p.hostDid, p.roomId);
           const roomLabel = offerSession ? await this.roomLabel(vta, p.hostDid, p.roomId, member) : undefined;
           const decision = await this.deps.prompt({
@@ -468,7 +491,7 @@ export class RoomPageGates {
             visibility: info.visibility,
             what: {
               message: true,
-              excerpt: excerpt(p.body),
+              excerpt: displayText(p.body ?? "", PROMPT_BODY_CHARS),
               bodyChars: chars,
               ...(replyingTo !== undefined ? { replyingTo } : {}),
               ...(offerSession ? { session: { ...(roomLabel ? { roomLabel } : {}) } } : {}),
@@ -485,7 +508,7 @@ export class RoomPageGates {
             ? { replyTo: { key: p.replyTo.key, ...(p.replyTo.version !== undefined ? { version: p.replyTo.version } : {}) } }
             : {}),
         });
-        this.sessions.used(scope, session);
+        this.sessions.used(scope, session, cover === "covered");
         return sent;
       }
       case "react":
@@ -505,7 +528,7 @@ export class RoomPageGates {
         if (cover !== "covered" && !reactionGrantLive(share, this.deps.now())) {
           const offerSession = cover === "none" && this.sessionOffer(session, origin, p.hostDid, p.roomId);
           const info = (await this.offscreen(vta, { op: "info", ...at })) as PageRoomInfoView;
-          const on = await this.glimpse(vta, at, p.key);
+          const on = await this.glimpse(vta, at, p.key, withdraw ? undefined : p.version);
           const roomLabel = await this.roomLabel(vta, p.hostDid, p.roomId, member);
           const decision = await this.deps.prompt({
             kind: "write",
@@ -540,7 +563,7 @@ export class RoomPageGates {
               target: { key: p.key, ...(p.version !== undefined ? { version: p.version } : {}) },
               value: p.value,
             });
-        this.sessions.used(scope, session);
+        this.sessions.used(scope, session, cover === "covered");
         return done;
       }
     }
@@ -748,9 +771,13 @@ export class RoomPageGates {
       // read its tier. Only for rooms the member just chose to share here.
       const res = await this.deps.offscreen(vta, { op: "info", hostDid, ...share });
       if (!res.ok) {
+        // A fixed sentence: the page learns the room was not shared, not the
+        // agent's or host's own account of why (which can name other rooms,
+        // contexts or members). The wallet's console keeps the detail.
+        console.warn("[rooms page] could not confirm room", share.roomId, res.error);
         refused.push({
           roomId: share.roomId,
-          reason: `the community could not confirm it holds this room for ${share.member}: ${res.error}`,
+          reason: "not shared: the community could not confirm it holds this room for you",
         });
         continue;
       }

@@ -248,3 +248,14 @@ member does not use at that community; sending a room request for a page or a
 console row without naming its member (the VTA refuses, and it must); keying a
 row or a tick by room alone; or adding a `rooms/*` URI to `provider.js`,
 `content.js` or `background.js` — CI fails the build on the last.
+
+## What a write prompt shows is what is written
+
+The write prompt shows the whole body (to `PROMPT_BODY_CHARS`, the cut marked),
+a note's description and tags, all through `displayText` (`prompt-text.ts`),
+which removes bidi overrides, isolates and invisible characters. A reply or
+reaction that names a record `version` is refused (`recordChanged`) when the
+record is no longer that version: the host serves only the current text, and a
+prompt must not show it over a write bound to another. A session grant's
+`cover()` reserves its place in the rate when it covers, so writes started
+together cannot all read "under the limit".

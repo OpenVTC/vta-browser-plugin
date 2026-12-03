@@ -21,6 +21,7 @@ import {
   rollPartyWords,
   textReleaseWarning,
   type ElectionAnswer,
+  type RollCredential,
 } from "@openvtc/pnm-core/vtc";
 
 import { CONSENT_KEEPALIVE_PORT, type PageElectionView } from "./bridge-protocol.js";
@@ -200,9 +201,47 @@ function TicketWindow({ view, decide }: { view: Extract<ElectionConsentView, { k
 /** Several tickets at once (a board's ideas): every election listed, with what
  *  claiming each presents, and one decision for them all. Each ticket is still
  *  asked for on its own, a pause apart, after the member agrees. */
+/** Elections a batch asked for that the member cannot take: put to a party
+ *  whose credential they do not hold. */
+function NotEligibleList({ items }: { items: { election: PageElectionView; presents: RollCredential }[] }) {
+  return (
+    <div>
+      <div style={label}>Not open to you</div>
+      <ul style={{ ...card, margin: 0, paddingLeft: 28, display: "grid", gap: 4 }} data-testid="election-tickets-not-eligible">
+        {items.map((e) => (
+          <li key={e.election.electionId}>
+            {e.election.title ?? e.election.electionId}
+            <span style={{ ...muted, fontSize: 12 }}> · for members of {e.presents.memberOfName ?? e.presents.memberOf}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function TicketsWindow({ view, decide }: { view: Extract<ElectionConsentView, { kind: "tickets" }>; decide: ElectionDecision }) {
   const n = view.elections.length;
   const presenting = view.elections.filter((e) => e.presents);
+  const notEligible = view.notEligible ?? [];
+  if (n === 0) {
+    return (
+      <div style={{ padding: 20, fontSize: 13, display: "grid", gap: 14 }}>
+        <strong style={{ fontSize: 14 }}>No tickets you can take</strong>
+        <NotEligibleList items={notEligible} />
+        <p style={muted}>
+          {originHost(view.origin)} learns which of these are not open to you only if you let it.
+        </p>
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 8 }}>
+          <button autoFocus onClick={() => decide({ approved: false })} style={{ padding: "8px 16px", fontSize: 13 }}>
+            Close
+          </button>
+          <button onClick={() => decide({ approved: true })} style={primary}>
+            Tell {originHost(view.origin)}
+          </button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div style={{ padding: 20, fontSize: 13, display: "grid", gap: 14 }}>
       <strong style={{ fontSize: 14 }}>
@@ -240,6 +279,7 @@ function TicketsWindow({ view, decide }: { view: Extract<ElectionConsentView, { 
           ))}
         </ul>
       </div>
+      {notEligible.length > 0 && <NotEligibleList items={notEligible} />}
       <div>
         <div style={label}>Your tickets are for</div>
         <div style={{ ...card, display: "grid", gap: 6 }}>
@@ -266,6 +306,29 @@ function TicketsWindow({ view, decide }: { view: Extract<ElectionConsentView, { 
  *  (VTI-VOT-015, VTI-VOT-016): asked before anything is shown, and only for the
  *  one party the election is said to be put to. */
 function DiscloseWindow({ view, decide }: { view: Extract<ElectionConsentView, { kind: "disclose" }>; decide: ElectionDecision }) {
+  if (view.notHeld) {
+    return (
+      <div style={{ padding: 20, fontSize: 13, display: "grid", gap: 14 }}>
+        <strong style={{ fontSize: 14 }}>{originHost(view.origin)} asked to read {view.electionId}</strong>
+        <p style={muted} data-testid="election-disclose-not-held">
+          It is put to the members of a party you hold no membership credential from, so there is nothing your
+          wallet can show. {originHost(view.origin)} will be told you did not show a membership — the same answer
+          it gets when someone chooses not to — so it does not learn which.
+        </p>
+        <div>
+          <div style={label}>The party</div>
+          <div style={card}>
+            <Did value={view.memberOf} />
+          </div>
+        </div>
+        <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
+          <button autoFocus onClick={() => decide({ approved: false })} style={primary}>
+            Close
+          </button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div style={{ padding: 20, fontSize: 13, display: "grid", gap: 14 }}>
       <strong style={{ fontSize: 14 }}>Show your membership to read {view.electionId}?</strong>

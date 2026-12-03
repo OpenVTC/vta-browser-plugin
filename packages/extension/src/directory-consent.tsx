@@ -201,6 +201,22 @@ function PresentCredential({
   decide: (approved: boolean, selectedCredential?: string) => void;
 }) {
   const [chosen, setChosen] = useState<string | null>(view.candidates.length === 1 ? view.candidates[0]!.id : null);
+  if (view.notHeld !== undefined) {
+    return (
+      <div style={{ padding: 20, fontSize: 13, display: "grid", gap: 14 }}>
+        <strong style={{ fontSize: 14 }}>No credential to verify your card in {view.communityName}</strong>
+        <p style={{ color: "var(--w-muted)", lineHeight: 1.45, margin: 0 }} data-testid="directory-present-not-held">
+          {view.notHeld} {originHost(view.origin)} will be told you did not present one — the same answer it gets
+          when someone chooses not to — so it does not learn which.
+        </p>
+        <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
+          <button autoFocus onClick={() => decide(false)} style={primary}>
+            Close
+          </button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div style={{ padding: 20, fontSize: 13, display: "grid", gap: 14 }}>
       <strong style={{ fontSize: 14 }}>Verify your card in {view.communityName} with a credential?</strong>

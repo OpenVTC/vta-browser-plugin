@@ -40,6 +40,7 @@
 // reply as such, or a room it was not given. The methods' answers are views the
 // wallet builds (`PageRoomView` and friends in `bridge-protocol.ts`).
 
+import { displayText } from "./prompt-text.js";
 import type { RoomsPageOp, RoomFilesPageOpen } from "./bridge-protocol.js";
 import { reactionValue } from "@openvtc/pnm-core/rooms";
 
@@ -569,7 +570,15 @@ export interface RoomWriteConsentView {
   member: string;
   visibility: string;
   what:
-    | { note: true; title: string; excerpt: string; bodyChars: number }
+    | {
+        note: true;
+        title: string;
+        excerpt: string;
+        bodyChars: number;
+        /** Written to the record too, so shown too. */
+        description?: string;
+        tags?: string[];
+      }
     | {
         message: true;
         excerpt: string;
@@ -620,9 +629,13 @@ export function glimpseOf(r: { author?: string; title?: string; body?: string; f
 /** The first `n` characters of a note's body, for the write prompt. */
 export function excerpt(body: string | undefined, n = 280): string {
   if (!body) return "";
-  const chars = [...body];
-  return chars.length <= n ? body : `${chars.slice(0, n).join("")}…`;
+  const chars = [...displayText(body)];
+  return chars.length <= n ? chars.join("") : `${chars.slice(0, n).join("")}…`;
 }
+
+/** How much of a body a write prompt shows: all of anything a person would
+ *  write, in a scrolling box; the cut beyond it is marked (`displayText`). */
+export const PROMPT_BODY_CHARS = 20_000;
 
 /** What the room's grant to a member confers, in one word. */
 export function roleOf(actions: readonly string[] | undefined): RoomShareRow["role"] {

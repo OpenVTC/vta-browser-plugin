@@ -325,7 +325,7 @@ function Write({
       ) : null}
       <div>
         <div style={label}>What will be written</div>
-        <div style={{ ...card, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+        <div style={{ ...card, whiteSpace: "pre-wrap", wordBreak: "break-word", maxHeight: 320, overflowY: "auto" }}>
           {"file" in view.what ? (
             <>
               <b>{view.what.name}</b> · {bytes(view.what.size)}
@@ -342,6 +342,18 @@ function Write({
           ) : (
             <>
               <b>{view.what.title}</b>
+              {view.what.description ? (
+                <div style={{ marginTop: 6 }}>
+                  <span style={{ color: "var(--w-muted)" }}>Description: </span>
+                  {view.what.description}
+                </div>
+              ) : null}
+              {view.what.tags && view.what.tags.length > 0 ? (
+                <div style={{ marginTop: 6 }}>
+                  <span style={{ color: "var(--w-muted)" }}>Tags: </span>
+                  {view.what.tags.join(", ")}
+                </div>
+              ) : null}
               {view.what.excerpt ? <div style={{ marginTop: 6 }}>{view.what.excerpt}</div> : null}
               <div style={{ fontSize: 11, color: "var(--w-muted)", marginTop: 6 }}>
                 {view.what.bodyChars} characters

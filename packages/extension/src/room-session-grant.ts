@@ -156,7 +156,12 @@ export class RoomSessionGrants {
 
   /**
    * Whether a write for `scope` from `session` runs without a window. Ends any
-   * grant that has run out. Does not record a use: `used` does, once it ran.
+   * grant that has run out.
+   *
+   * A `"covered"` answer **reserves** its place in the rate on the spot. The
+   * write it covers runs after an `await`, so recording it only once it ran let
+   * any number of writes started together all read "under the limit" and all
+   * go through unasked. `used` then records only writes that were not covered.
    */
   cover(scope: SessionGrantScope, session: PageSession | undefined, opts: { messageChars?: number } = {}): SessionCover {
     if (!session) return "none";
@@ -171,17 +176,22 @@ export class RoomSessionGrants {
     const now = this.now();
     e.recent = e.recent.filter((t) => now - t < SESSION_GRANT_RATE_WINDOW_MS);
     if (e.recent.length >= SESSION_GRANT_RATE_LIMIT) return "ask";
+    e.recent.push(now);
     return "covered";
   }
 
-  /** A write ran under `scope`'s grant (or was confirmed while it stood): it counts toward the rate and idle. */
-  used(scope: SessionGrantScope, session: PageSession | undefined): void {
+  /**
+   * A write ran under `scope`'s grant (or was confirmed while it stood): it
+   * counts toward idle, and toward the rate unless `cover` already reserved
+   * its place (`covered`).
+   */
+  used(scope: SessionGrantScope, session: PageSession | undefined, covered = false): void {
     if (!session) return;
     const e = this.find(scope, session);
     if (!e) return;
     const now = this.now();
     e.lastUsedAt = now;
-    e.recent.push(now);
+    if (!covered) e.recent.push(now);
   }
 
   /** The live grants, for the console. */

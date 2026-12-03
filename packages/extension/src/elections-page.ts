@@ -152,6 +152,10 @@ export type ElectionConsentView =
       communityName: string;
       member: string;
       elections: { election: PageElectionView; presents?: RollCredential }[];
+      /** Elections asked for that are put to a party whose credential the
+       *  member does not hold. Shown, not offered: the window opens for them
+       *  too, so the page cannot tell them apart by whether it did. */
+      notEligible?: { election: PageElectionView; presents: RollCredential }[];
     }
   | {
       /** Present the member's membership credential issued by `memberOf` just
@@ -163,6 +167,10 @@ export type ElectionConsentView =
       member: string;
       electionId: string;
       memberOf: string;
+      /** The member holds no credential issued by `memberOf`: the window says
+       *  so and offers only Close. It opens anyway, and the page is answered as
+       *  for a Cancel, so whether a window opened tells it nothing. */
+      notHeld?: true;
     }
   | {
       /** Fill in the ballot. The manifest and its digest are what the ballot binds to. */
@@ -567,13 +575,11 @@ export class ElectionsPageGates {
       memberOf ??= await this.notifiedAudience(vta, hostDid, who, electionId);
       if (memberOf === undefined) throw e;
     }
+    // The page chose `memberOf`. Answering "you hold none" at once, where a
+    // holder gets a window, would tell any portal whether this member belongs
+    // to any party it cares to name. So the window opens either way, and both
+    // end in the same refusal unless the member shows a membership they hold.
     const held = (await this.offscreen(vta, { op: "membership", hostDid, member: who.did, memberOf })) as { held: boolean };
-    if (!held.held) {
-      throw new ElectionsPageRefusal(
-        `${who.communityName} shows you no such election. If it is put to the members of ${memberOf}, you don't hold a membership credential issued by it, so you are not a member of that party here.`,
-        "membershipNotHeld",
-      );
-    }
     const decided = await this.deps.prompt({
       kind: "disclose",
       origin,
@@ -581,8 +587,9 @@ export class ElectionsPageGates {
       member: who.did,
       electionId,
       memberOf,
+      ...(held.held ? {} : { notHeld: true as const }),
     });
-    if (!decided.approved) {
+    if (!held.held || !decided.approved) {
       throw new ElectionsPageRefusal("You chose not to show your membership, so the election was not read.", "declined");
     }
     const shown = (await this.offscreen(vta, { op: "show", hostDid, member: who.did, electionId, readAs: readAs(memberOf) })) as ElectionShown;
@@ -610,10 +617,17 @@ export class ElectionsPageGates {
         held: boolean;
       };
       if (!held.held) {
-        throw new ElectionsPageRefusal(
-          `This election is for holders of a membership credential issued by ${presents.memberOfName ?? presents.memberOf}, and you don't hold one, so you are not a member of that party here.`,
-          "membershipNotHeld",
-        );
+        // A window either way, and the answer a Cancel gets (see `show`).
+        await this.deps.prompt({
+          kind: "disclose",
+          origin,
+          communityName: who.communityName,
+          member: who.did,
+          electionId,
+          memberOf: presents.memberOf,
+          notHeld: true,
+        });
+        throw new ElectionsPageRefusal("You did not take a ticket.", "declined");
       }
     }
     const decided = await this.deps.prompt({
@@ -659,6 +673,7 @@ export class ElectionsPageGates {
     const held = new Set((await this.listed(vta, hostDid, who)).filter((e) => e.ticketHeld).map((e) => e.electionId));
     const outcome = new Map<string, PageBatchTicket>();
     const pending: { electionId: string; shown: ElectionShown; readAs?: ElectionReadAs; presents?: RollCredential }[] = [];
+    const notEligible: { election: PageElectionView; presents: RollCredential }[] = [];
     for (const electionId of electionIds) {
       if (held.has(electionId)) {
         outcome.set(electionId, { electionId, outcome: "held" });
@@ -682,19 +697,22 @@ export class ElectionsPageGates {
           held: boolean;
         };
         if (!has.held) {
+          // Told to the page only once the member has seen the window: see `show`.
           outcome.set(electionId, { electionId, outcome: "notEligible" });
+          notEligible.push({ election: pageElectionViewOf(read.shown), presents });
           continue;
         }
       }
       pending.push({ electionId, shown: read.shown, ...(read.readAs ? { readAs: read.readAs } : {}), ...(presents ? { presents } : {}) });
     }
-    if (pending.length > 0) {
+    if (pending.length > 0 || notEligible.length > 0) {
       const decided = await this.deps.prompt({
         kind: "tickets",
         origin,
         communityName: who.communityName,
         member: who.did,
         elections: pending.map((p) => ({ election: pageElectionViewOf(p.shown), ...(p.presents ? { presents: p.presents } : {}) })),
+        ...(notEligible.length > 0 ? { notEligible } : {}),
       });
       if (!decided.approved) throw new ElectionsPageRefusal("You did not take your tickets.", "declined");
       const sleep = this.deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));

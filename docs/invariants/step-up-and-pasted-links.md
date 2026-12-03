@@ -183,3 +183,10 @@ set only by the popup path); letting a pasted flow auto-continue or read a
 page number; offering a join from a pasted code; or letting a page send
 `RUNTIME_PASTED_LINK`. `extension/tests/sign-in-flows.test.mts` and
 `sign-in-view.render.test.mts` pin these.
+
+**An issued approver statement is spent once, and claimed synchronously.**
+`handleSignApproverDecision` / `handleSignApproverResponse` take
+`claimStatement(key)` before their first `await`: reading the issued record and
+removing it are separate storage calls, and two requests carrying one statement
+could otherwise both pass. A step-up statement records the request's
+`sessionId`, and the approve-response must echo exactly it.

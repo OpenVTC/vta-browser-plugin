@@ -77,3 +77,18 @@ community documents, with backoff — never by a second loop above it.
 member was not first told of, or one issued by any DID but the roll's own;
 rendering a ballot in a page; sending a cast or a ballot to the community's
 endpoint; signing a cast with any key but the one the VTA made for it.
+
+## Whether a window opens tells the page nothing
+
+A page names the party (`memberOf`) it wants an election read as. Refusing at
+once when the member holds no credential from it — where a holder gets a
+disclosure window — told any portal whether this member belongs to any party
+it cares to name. So `show` and `takeTicket` open the `disclose` window either
+way (`notHeld: true` says there is nothing to show and offers only Close), and
+the page gets the same `declined` a Cancel gets. `takeTickets` opens its window
+whenever an election in the batch was checked for a credential, listing the
+ones `notEligible`; the page learns those only if the member approves.
+`presentCredential` in the directory does the same (`PreparedPresent.notHeld`).
+
+**What breaks it:** a refusal that depends on a held credential and returns
+before a window, or one whose code or message differs from a Cancel's.
