@@ -83,3 +83,20 @@ could only ever fail); or sending a context on an unrestricted `prepare`, which
 would render as `--contexts` and scope the very ephemeral that then has to
 confer an unrestricted admin. `tests/grant-command.test.mts` and
 `tests/onboard-scope.render.test.mts` pin each of these.
+
+## The bundle is for the agent that was asked, and the ephemeral expires
+
+`runProvisionIntegration` stores its result under the `vtaDid` the wallet
+asked, and refuses a sealed bundle whose `vta_trust.vta_did` names another
+agent (`assertBundleForAgent`) — taking the bundle's word would file the admin
+key under an agent the operator never onboarded, or over one they had.
+
+The prepared ephemeral (`onboard:pending`) is stored in the clear and, once the
+grant command has run, holds that grant at the agent. It lives
+`ONBOARD_TTL_MS` (an hour): `readPendingOnboard` deletes an expired one, and the
+offscreen boot reads it to sweep. It is not deleted on a failed connect — a
+retry (a `MediatorRequiredError` answer, a transient failure) needs the same
+ephemeral the grant was written for.
+
+**What breaks it:** trusting the bundle's agent over the asked one; reading
+`ONBOARD_KEY` directly instead of through `readPendingOnboard`.

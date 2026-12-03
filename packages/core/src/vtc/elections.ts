@@ -607,8 +607,16 @@ export function ballotOf(
  *  member's ticket — the same bound `pnm elections vote` uses. */
 export const MAX_CAST_DELAY_MS = 20_000;
 
+/** A uniform draw in [0, 1) from the platform CSPRNG. The cast delay is what
+ *  unlinks a ballot from its ticket by time; `Math.random` is a predictable
+ *  generator whose state a page in the same process can recover. */
+function secureRandom(): number {
+  const [n] = crypto.getRandomValues(new Uint32Array(1));
+  return (n as number) / 2 ** 32;
+}
+
 /** A random pause in [0, MAX_CAST_DELAY_MS). */
-export function castDelayMs(random: () => number = Math.random): number {
+export function castDelayMs(random: () => number = secureRandom): number {
   return Math.floor(random() * MAX_CAST_DELAY_MS);
 }
 

@@ -1,5 +1,5 @@
 import { ed25519, x25519 } from "@noble/curves/ed25519.js";
-import { base64url } from "@openvtc/vti-didcomm-js";
+import { base64url, multibase } from "@openvtc/vti-didcomm-js";
 import { createDidPeer2 } from "../did/index.js";
 import { Identity, type SecretJwk } from "../didcomm/index.js";
 import type { SigningIdentity } from "../siop/index.js";
@@ -216,6 +216,25 @@ export async function generateOrLoadHolderIdentity(
 /** Reconstruct the signing + DIDComm identities from the Ed25519 root secret
  *  and the (persisted/minted) did:peer + its VM ids. Exported so the approver
  *  identity (a second, co-located did:key) reconstructs the same way. */
+/**
+ * Refuse a seed that is not the key of the `did:key` its record names.
+ *
+ * Every agent's holder record on a device is encrypted under the same passkey
+ * key, and the ciphertext is not bound to its record. A wrapped secret copied
+ * from one agent's record into another's therefore decrypts cleanly — and
+ * would sign as one DID with another's key, or under the wrong agent. The seed
+ * must expand to the DID, or the record is not this wallet's to use.
+ */
+export function assertSeedIsDid(edSecret: Uint8Array, did: string): void {
+  const expected =
+    "did:key:" + multibase.encodeMultikey(multibase.MULTICODEC.ED25519_PUB, ed25519.getPublicKey(edSecret));
+  if (did !== expected) {
+    throw new Error(
+      `holder record for ${did} holds a key for a different DID; refusing to load it`,
+    );
+  }
+}
+
 export function buildHolder(
   edSecret: Uint8Array,
   did: string,
@@ -360,6 +379,7 @@ export async function loadHolderStrict(
   }
   if (v4) {
     const edSecret = await unwrapSecret(v4.wrappedSecret, opts.secretWrap);
+    assertSeedIsDid(edSecret, v4.did);
     return {
       ...buildHolder(edSecret, v4.did, v4.signingKid, v4.keyAgreementKid),
       freshlyMinted: false,
@@ -493,6 +513,9 @@ export async function rewrapHolderV4Secret(
   //    caller supplies (they're typically passing the new
   //    encryption-target wrap, not the existing passthrough).
   const edSecret = await unwrapSecret(persisted.wrappedSecret, opts.fromWrap);
+  // Never re-seal a key that is not this record's: that would launder a
+  // swapped ciphertext into one that looks freshly wrapped.
+  assertSeedIsDid(edSecret, persisted.did);
 
   // 2. Re-wrap with the to-wrap and write back. Same shape as
   //    `installVtaMintedHolder`'s write path; only `wrappedSecret`
