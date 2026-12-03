@@ -14,7 +14,7 @@ import { getSettings, setSettings } from "./config.js";
 import { base64url } from "@openvtc/vti-didcomm-js";
 import { readActiveHolderDid, readActiveVtaDid } from "./active-vta.js";
 import { WebAuthnPrfSecretWrap } from "./webauthn-prf-wrap.js";
-import { runPrfUnlockCeremony } from "./webauthn-prf-unlock.js";
+import { runDomainCeremony, runPrfUnlockCeremony } from "./webauthn-prf-unlock.js";
 import { encryptHolderSecretInPopup } from "./encrypt-holder.js";
 import {
   RUNTIME_APPROVER_STATE,
@@ -118,7 +118,9 @@ export function AdvancedPane() {
       // challenge is fine here: minting only needs the PRF bytes to derive the
       // approver KEK; the per-approval gesture (bound to the payload) happens at
       // decision time.
-      const { prfOutput } = await runPrfUnlockCeremony(chrome.runtime.id);
+      // The VTA approver's own key domain: its ceremony, not the wallet
+      // unlock's holder salt, is what opens it from now on.
+      const { prfOutput } = await runDomainCeremony(chrome.runtime.id, "vtaApprover");
       const store = new IndexedDBKVStore();
       const minted = await mintApproverIdentity(store, {
         vtaDid: activeVta,
@@ -169,7 +171,7 @@ export function AdvancedPane() {
         setStatus("No active VTA — connect first.");
         return;
       }
-      const { prfOutput } = await runPrfUnlockCeremony(chrome.runtime.id);
+      const { prfOutput } = await runDomainCeremony(chrome.runtime.id, "vtaApprover");
       // sendToBackground rather than a bare sendMessage: an unanswered
       // message resolves undefined, and reading `.ok` off it produced
       // "Cannot read properties of undefined" — a TypeError that named none

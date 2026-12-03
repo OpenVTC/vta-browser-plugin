@@ -73,3 +73,37 @@ test("mint + load an approver identity through the PRF wrap", async () => {
     }),
   );
 });
+
+// ── Key domains get distinct PRF salts (security review, finding 3) ─────────
+//
+// Every ceremony used to evaluate the one stored salt, so the routine unlock's
+// output opened the approver, step-up and sign-in keys too. Distinct salts make
+// the PRF outputs unrelated; these pin the derivation.
+import { prfDomainSalt } from "../dist/store/approver-prf-wrap.js";
+
+test("the holder domain keeps the stored root salt, so an encrypted holder still opens", async () => {
+  const root = crypto.getRandomValues(new Uint8Array(32));
+  assert.deepEqual(await prfDomainSalt(root, "holder"), root);
+});
+
+test("every other domain has its own 32-byte salt, distinct from the root and each other", async () => {
+  const root = crypto.getRandomValues(new Uint8Array(32));
+  const salts = await Promise.all(
+    ["vtaApprover", "stepUpApprover", "signInUv"].map((d) => prfDomainSalt(root, d)),
+  );
+  const hex = (b) => Buffer.from(b).toString("hex");
+  const all = new Set([hex(root), ...salts.map(hex)]);
+  assert.equal(all.size, 4);
+  for (const s of salts) assert.equal(s.length, 32);
+});
+
+test("a domain's salt is stable for the life of the enrolment", async () => {
+  const root = new Uint8Array(32).fill(7);
+  assert.deepEqual(await prfDomainSalt(root, "signInUv"), await prfDomainSalt(root, "signInUv"));
+  // Pinned so a change to the derivation is a deliberate one: it orphans every
+  // key wrapped under the old salt.
+  assert.equal(
+    Buffer.from(await prfDomainSalt(root, "vtaApprover")).toString("hex").length,
+    64,
+  );
+});

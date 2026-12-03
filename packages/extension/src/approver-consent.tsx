@@ -32,7 +32,7 @@ import {
   renderOperationPayload,
   type ApproverConsentRequest,
 } from "./approver-policy.js";
-import { runApproverUnlockCeremony } from "./webauthn-prf-unlock.js";
+import { runStepUpApproverCeremony } from "./webauthn-prf-unlock.js";
 import { Did } from "./ui.js";
 
 function taskLabel(typeUri: string): string {
@@ -91,7 +91,7 @@ export function ApproverConsent({
     setBusy(true);
     setError(null);
     try {
-      const { prfOutput } = await runApproverUnlockCeremony(
+      const { prfOutput } = await runStepUpApproverCeremony(
         chrome.runtime.id,
         approverGestureBinding(req),
       );

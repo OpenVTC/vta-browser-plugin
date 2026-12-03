@@ -22,7 +22,20 @@ sealing secret. HKDF from one root was rejected: the DID could not be named
 without the gesture, unwrapping the root would yield every community's key, and
 forgetting a community would not forget its key. The sealing key itself is
 created by the first gesture available — an enrolment, or the one-off setup
-prompt `approverIdentity` raises in a wallet that has none. The VTA DTTE
+prompt `approverIdentity` raises in a wallet that has none.
+
+**Every passkey ceremony is in one key domain, with its own PRF salt**
+(`prfDomainSalt`, `PrfDomain`): `holder` (the stored root salt), `vtaApprover`,
+`stepUpApprover`, `signInUv`. The wallet unlock evaluates `holder` and
+`vtaApprover` in one gesture; the step-up approver prompt evaluates
+`stepUpApprover` only; sign-in approval `signInUv` only. Before this every
+ceremony evaluated the one salt, so the routine unlock's output opened every
+community's approver key. The challenge carries the decision, but the PRF
+output does not depend on it and the assertion is not verified: the gesture is
+a presence check in its domain, not a cryptographic binding to the change.
+**What breaks it:** running a ceremony in a domain other than the key it wraps
+or opens (`tests/prf-domains.test.mts`), or describing the gesture as bound to
+the payload. The VTA DTTE
 approver (`approver-identity.ts`, one per VTA) is a separate key and store and
 is untouched.
 

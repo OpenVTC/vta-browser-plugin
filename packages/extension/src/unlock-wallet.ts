@@ -25,8 +25,8 @@ import { sendToBackground } from "./send-message.js";
  * Run the passkey ceremony and seed both the wallet and, if one exists, the
  * approver.
  *
- * One ceremony for both: they are separate *identities* but the same
- * authenticator and the same PRF output, so demanding two consecutive
+ * One ceremony for both: they are separate *identities* and separate PRF
+ * salts, evaluated in the same gesture, so demanding two consecutive
  * biometric prompts bought nothing except teaching people to click through
  * them — which is corrosive to the per-approval gesture that does matter.
  *
@@ -35,23 +35,23 @@ import { sendToBackground } from "./send-message.js";
  * separately by the Advanced page rather than by failing this.
  */
 export async function unlockWalletAndApprover(): Promise<void> {
-  const { prfOutput } = await runPrfUnlockCeremony(chrome.runtime.id);
+  const { prfOutput, approverPrfOutput } = await runPrfUnlockCeremony(chrome.runtime.id);
   // base64url: chrome.runtime.sendMessage's JSON serialisation turns a
   // Uint8Array into a plain object on the far side.
-  const encoded = base64url.encode(prfOutput);
-
   const res = await sendToBackground<RuntimeUnlockPrfResponse>({
     type: RUNTIME_UNLOCK_PRF,
-    prfOutputB64u: encoded,
+    prfOutputB64u: base64url.encode(prfOutput),
   });
   if (!res.ok) throw new Error(res.error);
 
+  // The approver's output is a second PRF evaluation in the same gesture,
+  // under its own salt: the holder's bytes do not open the approver key.
   const vtaDid = await readActiveVtaDid();
-  if (!vtaDid) return;
+  if (!vtaDid || !approverPrfOutput) return;
   try {
     await sendToBackground({
       type: RUNTIME_UNLOCK_APPROVER,
-      prfOutputB64u: encoded,
+      prfOutputB64u: base64url.encode(approverPrfOutput),
       vtaDid,
     });
   } catch {
