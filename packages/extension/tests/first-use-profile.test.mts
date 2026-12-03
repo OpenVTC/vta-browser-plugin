@@ -61,10 +61,10 @@ test("scheme and port are part of the origin", () => {
 });
 
 test("entries of another secret kind are never used as a persona", () => {
-  // A password entry for the same site is a different thing entirely; proxy
+  // A bearer-token entry for the same site is a different thing entirely; proxy
   // login as one would ask the VTA to mint an id_token it holds no key for.
-  const pw = entry("01A", [{ kind: "webOrigin", origin }], { secretKind: "password" });
-  assert.equal(matchProfileEntry([pw], origin), undefined);
+  const other = entry("01A", [{ kind: "webOrigin", origin }], { secretKind: "bearerToken" });
+  assert.equal(matchProfileEntry([other], origin), undefined);
 });
 
 test("a DID-targeted entry alone does not answer for an origin", () => {

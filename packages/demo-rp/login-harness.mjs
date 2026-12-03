@@ -13,10 +13,6 @@
 // localhost — and shows what came back. It asserts nothing itself: the point is
 // to make the round-trip observable, with the wallet's own console alongside.
 //
-// It is deliberately NOT part of `server.mjs`. That one is a password-login
-// target for the VTA's `vault/proxy-login` driver and shares nothing with this
-// but a workspace.
-//
 //   node packages/demo-rp/login-harness.mjs
 //
 // Env:

@@ -34,33 +34,12 @@ import {
 
 const INNER_MSG_TYPE = "https://openvtc.org/vault/upsert/secret-envelope/1.0";
 
-/** Optional driver config on Password-kind entries — instructs the
- *  VTA to POST these credentials at a specific URL during
- *  `vault/proxy-login/0.1`. Mirrors
- *  `vault/_shared/0.1/vault-secret#/$defs/PasswordLoginConfig`. */
-export interface PasswordLoginConfig {
-  loginUrl: string;
-  format?: "json" | "formUrlencoded";
-  usernameField?: string;
-  passwordField?: string;
-  totpField?: string;
-  extraFields?: Record<string, string>;
-  successStatus?: number[];
-}
-
-/** Cleartext shape of the inner DIDComm message body — matches the
+/** Cleartext shape of the inner DIDComm message body — a subset of the
  *  canonical `vault/_shared/0.1/vault-secret#/$defs/VaultSecret` tagged
- *  union. M2A ships Password / Passkey / OauthTokens / BearerToken /
- *  Custom; M2B.4 adds `did-self-issued`. `didcomm-peer` and `ssh-key`
- *  follow when the UI grows fields for them. */
+ *  union. The wallet signs in with DIDs only, so it does not write the
+ *  schema's `password` kind (or its `loginConfig`, which drove the VTA's
+ *  password-POST login). */
 export type VaultSecret =
-  | {
-      kind: "password";
-      username?: string;
-      password: string;
-      loginConfig?: PasswordLoginConfig;
-      secureNotes?: string;
-    }
   | {
       kind: "passkey";
       credentialId: string;

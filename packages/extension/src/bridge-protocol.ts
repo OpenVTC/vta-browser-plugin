@@ -1266,7 +1266,6 @@ export interface VaultEntryView {
   favicon?: string;
   expiresAt?: string;
   breachedAt?: string;
-  passwordChangedAt?: string;
   createdAt: string;
   updatedAt: string;
   lastUsedAt?: string;
@@ -1438,14 +1437,12 @@ export const RUNTIME_VAULT_PROXY_LOGIN_PAGE =
 export const RUNTIME_VAULT_LIST_PAGE = "vta-wallet/vault-list-page" as const;
 /** Loose secret shape over the bridge — keeps the protocol decoupled
  *  from @openvtc/pnm-core's narrowed enum. Matches the canonical
- *  vault/_shared/0.1/vault-secret discriminator (`kind: password |
- *  passkey | oauth-tokens | bearer-token | custom | ...`); the
+ *  vault/_shared/0.1/vault-secret discriminator (`kind: didSelfIssued |
+ *  passkey | oauthTokens | bearerToken | custom | ...`); the
  *  offscreen handler casts to @openvtc/pnm-core's VaultSecret at the @openvtc/pnm-core
  *  boundary. */
 export interface VaultSecretView {
   kind: string;
-  username?: string;
-  password?: string;
   credentialId?: string;
   privateKey?: string;
   algorithm?: string;

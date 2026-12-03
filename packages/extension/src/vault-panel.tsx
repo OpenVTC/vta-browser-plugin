@@ -362,11 +362,9 @@ export function VaultPanel() {
                 />
               ) : (
                 <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
-                  {/* SIOP entries only. Password entries used to offer this
-                      too, driving the VTA's password-POST login and writing
-                      the resulting cookies into the jar; that legacy path is
-                      gone, so a password entry is browser-fill only and its
-                      action is Reveal. */}
+                  {/* SIOP entries only. The wallet creates no other kind; an
+                      entry of another kind made elsewhere is listed, revealed
+                      and deletable, but has nothing to Use. */}
                   {e.secretKind === "didSelfIssued" && (
                     <button
                       onClick={() => void useEntry(e)}
@@ -410,32 +408,18 @@ export function VaultPanel() {
   );
 }
 
-// ─── Add-entry form (M2A.6) ───
-// M2A.6 ships Password kind only — the most common case. Other kinds
-// (Passkey, OAuth, BearerToken, Custom) follow when there's a UX
-// pattern for them; for now the canonical schema + the @openvtc/pnm-core
-// vaultUpsertRest helper accept all eight kinds.
-// ─── Add-entry form (M2A.6 password / M2B.4 did-self-issued) ───
-// The form owns the kind-specific shape: it decides which targets[]
-// entry to construct, builds the cleartext secret, and emits a single
-// ready-to-send object to the parent. The parent just hands that off
-// to RUNTIME_VAULT_UPSERT — no per-kind branching in the dispatcher.
-//
-// Currently supports `password` and `did-self-issued`. Passkey / OAuth /
-// DIDComm-peer / SSH / custom follow when there's an end-to-end flow that
-// exercises them.
-//
-// A password entry is browser-fill only. It deliberately offers no
-// `loginConfig`, which is what told the VTA to POST the credentials at a
-// third-party login form and hand back the resulting cookie jar — the
-// wallet no longer writes cookies, so an entry configured that way would
-// mint a session it could not use.
+// ─── Add-entry form (M2B.4 did-self-issued) ───
+// The wallet signs in with DIDs only, so this form creates one kind of
+// entry: `didSelfIssued` — a persona DID the VTA holds, bound to a relying
+// party's DID. The form builds the targets[] entry and the cleartext secret
+// and emits a single ready-to-send object; the parent hands it to
+// RUNTIME_VAULT_UPSERT unchanged.
 
 type AddEntryOutput = {
   label: string;
   contextId: string;
   targets: VaultEntryView["targets"];
-  secretKind: "password" | "didSelfIssued";
+  secretKind: "didSelfIssued";
   secret: VaultSecretView;
 };
 
@@ -453,7 +437,6 @@ function AddEntryForm({
   onSubmit: (form: AddEntryOutput) => Promise<void>;
 }): React.JSX.Element {
   // Shared fields
-  const [kind, setKind] = useState<"password" | "didSelfIssued">("password");
   const [label, setLabel] = useState("");
   const [contextId, setContextId] = useState(_seedContexts[0] ?? "");
   const [notes, setNotes] = useState("");
@@ -493,14 +476,6 @@ function AddEntryForm({
     // dropdown isn't auto-refreshed on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  // Password-kind fields
-  const [origin, setOrigin] = useState("");
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-
-  // Optional auto-login config (M2B.5) for password entries
 
   // did-self-issued fields
   const [rpDid, setRpDid] = useState("");
@@ -560,13 +535,12 @@ function AddEntryForm({
   }
 
   // Load the VTA's hosted DIDs for the selected context whenever the
-  // did-self-issued form is active and the context changes. These
+  // context changes. These
   // populate the Persona-DID dropdown — the personas the entry can act
   // AS (the VTA holds their signing keys, so it can mint a SIOP id_token
   // as any of them). Reset the persona + derived key on every context
   // switch so a stale pick can't leak across contexts.
   useEffect(() => {
-    if (kind !== "didSelfIssued") return;
     setPersonaDids(null);
     setPrincipalDid("");
     setSigningKeyId("");
@@ -607,17 +581,14 @@ function AddEntryForm({
     // deriveSigningKidFor is a stable hoisted declaration; pin to the
     // inputs that actually change to avoid a re-fetch loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, contextId]);
+  }, [contextId]);
 
-  const passwordValid =
-    label.trim() && contextId.trim() && origin.trim() && password.length > 0;
-  const didSelfIssuedValid =
+  const valid =
     label.trim() &&
     contextId.trim() &&
     rpDid.trim() &&
     principalDid.trim() &&
     signingKeyId.trim();
-  const valid = kind === "password" ? passwordValid : didSelfIssuedValid;
 
   async function createNewContext() {
     setCreatingContext(true);
@@ -655,21 +626,6 @@ function AddEntryForm({
   }
 
   function buildOutput(): AddEntryOutput {
-    if (kind === "password") {
-      const secret: VaultSecretView = {
-        kind: "password",
-        password,
-        ...(username ? { username } : {}),
-        ...(notes ? { secureNotes: notes } : {}),
-      };
-      return {
-        label,
-        contextId,
-        targets: [{ kind: "webOrigin" as const, origin }],
-        secretKind: "password",
-        secret,
-      };
-    }
     const secret: VaultSecretView = {
       kind: "didSelfIssued",
       did: principalDid.trim(),
@@ -698,26 +654,13 @@ function AddEntryForm({
         fontSize: 11,
       }}
     >
-      <strong style={{ fontSize: 12 }}>
-        {kind === "password" ? "New password entry" : "New did-self-issued entry"}
-      </strong>
-      <label style={{ display: "grid", gap: 2 }}>
-        <span style={{ color: "var(--w-muted)" }}>Secret kind</span>
-        <select
-          value={kind}
-          onChange={(e) => setKind(e.target.value as "password" | "didSelfIssued")}
-          style={{ fontSize: 11 }}
-        >
-          <option value="password">password</option>
-          <option value="didSelfIssued">did-self-issued</option>
-        </select>
-      </label>
+      <strong style={{ fontSize: 12 }}>New DID sign-in entry</strong>
       <label style={{ display: "grid", gap: 2 }}>
         <span style={{ color: "var(--w-muted)" }}>Label</span>
         <input
           value={label}
           onChange={(e) => setLabel(e.target.value)}
-          placeholder={kind === "password" ? "Work GitHub" : "Work persona"}
+          placeholder="Work persona"
         />
       </label>
       <label style={{ display: "grid", gap: 2 }}>
@@ -793,44 +736,7 @@ function AddEntryForm({
         </div>
       )}
 
-      {kind === "password" && (
-        <>
-          <label style={{ display: "grid", gap: 2 }}>
-            <span style={{ color: "var(--w-muted)" }}>Site origin</span>
-            <input
-              value={origin}
-              onChange={(e) => setOrigin(e.target.value)}
-              placeholder="https://github.com"
-              style={mono}
-            />
-          </label>
-          <label style={{ display: "grid", gap: 2 }}>
-            <span style={{ color: "var(--w-muted)" }}>Username</span>
-            <input value={username} onChange={(e) => setUsername(e.target.value)} />
-          </label>
-          <label style={{ display: "grid", gap: 2 }}>
-            <span style={{ color: "var(--w-muted)" }}>Password</span>
-            <div style={{ display: "flex", gap: 4 }}>
-              <input
-                type={showPassword ? "text" : "password"}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                style={{ flex: 1 }}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((s) => !s)}
-                style={{ fontSize: 10 }}
-              >
-                {showPassword ? "Hide" : "Show"}
-              </button>
-            </div>
-          </label>
-        </>
-      )}
-
-      {kind === "didSelfIssued" && (
-        <>
+      <>
           <label style={{ display: "grid", gap: 2 }}>
             <span style={{ color: "var(--w-muted)" }}>Relying party DID (target)</span>
             <input
@@ -929,8 +835,7 @@ function AddEntryForm({
               Must reference a key the VTA&apos;s keystore can resolve.
             </small>
           </label>
-        </>
-      )}
+      </>
 
       <label style={{ display: "grid", gap: 2 }}>
         <span style={{ color: "var(--w-muted)" }}>Notes (optional)</span>
@@ -1016,20 +921,19 @@ function RevealedSecretView({
         fontSize: 11,
       }}
     >
-      {secret.kind === "password" && (
+      {secret.kind === "didSelfIssued" ? (
         <>
-          {secret.username && (
+          {secret.did && (
             <div>
-              <span style={{ color: "var(--w-muted)" }}>Username:</span>{" "}
-              <code style={mono}>{secret.username}</code>
-              <CopyButton text={secret.username} />
+              <span style={{ color: "var(--w-muted)" }}>Persona DID:</span>{" "}
+              <code style={mono}>{secret.did}</code>
+              <CopyButton text={secret.did} />
             </div>
           )}
-          {secret.password && (
+          {secret.signingKeyId && (
             <div>
-              <span style={{ color: "var(--w-muted)" }}>Password:</span>{" "}
-              <code style={mono}>{secret.password}</code>
-              <CopyButton text={secret.password} />
+              <span style={{ color: "var(--w-muted)" }}>Signing key id:</span>{" "}
+              <code style={mono}>{secret.signingKeyId}</code>
             </div>
           )}
           {secret.secureNotes && (
@@ -1039,11 +943,12 @@ function RevealedSecretView({
             </div>
           )}
         </>
-      )}
-      {secret.kind !== "password" && (
+      ) : (
+        // An entry of a kind this wallet does not create (made by another
+        // client of the same VTA). Shown raw so it can still be inspected.
         <div style={{ color: "var(--w-muted)" }}>
-          Cleartext displayed for kind <code>{secret.kind}</code>. M2A.6 renders only
-          password entries; other kinds show below as raw JSON until per-kind UI lands.
+          This wallet signs in with DIDs only; entry kind <code>{secret.kind}</code> is
+          shown as stored.
           <pre style={{ ...mono, background: "var(--w-raised)", padding: 4, overflow: "auto" }}>
             {JSON.stringify(secret, null, 2)}
           </pre>
@@ -1214,7 +1119,7 @@ export function ContextChip({ ctx }: { ctx: string }): React.JSX.Element {
 
 function SecretKindBadge({ kind }: { kind: string }): React.JSX.Element {
   const colour =
-    kind === "password"
+    kind === "didSelfIssued"
       ? "var(--w-ok)"
       : kind === "passkey"
         ? "var(--w-accent)"

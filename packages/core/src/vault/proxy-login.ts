@@ -8,21 +8,18 @@
 // `vault/release`, just with a `SessionBlob` cleartext payload instead
 // of a `VaultSecret`.
 //
-// The long-term credential (the entry's password, DID signing key, or
-// OAuth refresh token) never leaves the VTA in this flow. The holder
-// only ever sees the short-lived session material — a SIOPv2 id_token
-// for DID-self-issued entries (M2B.2b), a cookie jar for Password POST
-// (M2B.5), etc.
+// The long-term credential (the entry's DID signing key) never leaves the
+// VTA in this flow. The holder only ever sees the short-lived session
+// material — a SIOPv2 id_token for DID-self-issued entries (M2B.2b).
 //
 // Callers MUST treat the returned `sessionBlob` like a release secret:
 // in-memory only, wiped no later than `expiresAt`. The maintainer caps
 // `expiresAt` server-side; the wallet honours it via a setTimeout that
 // clears the in-memory copy.
 //
-// M2B.3 implements the response side; the actual injection of cookies /
-// headers into the page lives in the extension (declarativeNetRequest
-// for headers, chrome.cookies.set for cookies) — those bindings live in
-// the extension layer because @openvtc/pnm-core is browser-agnostic.
+// The wallet installs nothing from the blob into the browser: it shows the
+// id_token for the person to carry across, and drops any cookie jar a VTA
+// returns (see `doVaultProxyLogin` in the extension's offscreen document).
 
 import { unpackMessage, type Identity } from "../didcomm/index.js";
 import type { TrustTaskSender } from "../vta/channel.js";
@@ -107,8 +104,7 @@ export interface VaultProxyLoginParams {
   /** Caller-supplied nonce, embedded verbatim by the maintainer as the
    *  SIOP id_token's `nonce` claim. The canonical use is threading the
    *  RP's `/auth/challenge` value through so the resulting id_token
-   *  passes the RP's exact-match nonce check. Drivers without a nonce
-   *  concept (Password POST, OAuth refresh) ignore. Bounded
+   *  passes the RP's exact-match nonce check. Bounded
    *  `[1, 512]` chars by the canonical schema; longer values would fail
    *  server-side validation. */
   nonce?: string;

@@ -96,7 +96,7 @@ const PERSONAS = [
 
 const entries: SignInVaultEntry[] = [
   { id: "e-other", label: "Elsewhere", secretKind: "didSelfIssued", principalDid: "did:web:x.example", targets: [{ kind: "did", did: "did:web:other.example" }] },
-  { id: "e-pw", label: "Example Community", secretKind: "password", principalDid: ALICE, targets: [{ kind: "did", did: VTC }] },
+  { id: "e-bearer", label: "Example Community", secretKind: "bearerToken", principalDid: ALICE, targets: [{ kind: "did", did: VTC }] },
   { id: "e-alice", label: "Example Community", secretKind: "didSelfIssued", principalDid: ALICE, targets: [{ kind: "did", did: VTC }] },
 ];
 
