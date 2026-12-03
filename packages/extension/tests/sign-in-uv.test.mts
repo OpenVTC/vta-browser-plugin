@@ -1,8 +1,9 @@
 // How this browser approves sign-ins at an agent when it is not a passkey
 // (`sign-in-uv.ts`), against a fake agent session and an in-memory store.
 //
-// Pinned: a PIN is enrolled as the VTA's `vtaPin` shape with K as the
-// verifier, and only the salt and iterations are kept; the approval is a
+// Pinned: a PIN is enrolled as the VTA's `vtaPin` shape with the public key
+// derived from K as the verifier (never K), and only the salt and iterations
+// are kept; the approval is a
 // decision by this device with the PIN's proof over D; replacing a PIN (with
 // another PIN or the phone) carries the current PIN's change proof over the
 // new enrolment, and a refused change keeps the old PIN; switching from a
@@ -10,7 +11,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHash, createHmac, pbkdf2Sync } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, hkdfSync, pbkdf2Sync, verify } from "node:crypto";
 
 import {
   InMemoryKVStore,
@@ -60,9 +61,30 @@ function fake(answer: (env: { type: string; payload: Record<string, unknown> }) 
 }
 
 const b64 = (s: string) => Buffer.from(s, "base64url");
+
+/** The v2 PIN verifier for K, by Node's own HKDF and Ed25519. */
+function verifierOf(K: Uint8Array): Buffer {
+  const seed = Buffer.from(hkdfSync("sha256", Buffer.from(K), Buffer.alloc(0), "org.openvtc.uv-pin/v2/ed25519", 32));
+  const priv = createPrivateKey({
+    key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]),
+    format: "der",
+    type: "pkcs8",
+  });
+  return Buffer.from(createPublicKey(priv).export({ format: "der", type: "spki" }).subarray(-32));
+}
+
+/** Whether `proof` is a signature over `message` by the PIN `verifier` names. */
+function provenBy(verifierB64: string, message: string, proof: string): boolean {
+  const pub = createPublicKey({
+    key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), b64(verifierB64)]),
+    format: "der",
+    type: "spki",
+  });
+  return verify(null, Buffer.from(message), pub, b64(proof));
+}
 const ext = (e: { payload: Record<string, unknown> }) => e.payload.ext as Record<string, Record<string, unknown>>;
 
-test("a new PIN: the vtaPin enrolment with K as verifier; only salt and iterations are kept", async () => {
+test("a new PIN: the vtaPin enrolment with K's public verifier, never K; only salt and iterations are kept", async () => {
   const { deps, store, sent } = fake();
   const { record: rec, key } = await enrolPin(deps, VTA, undefined, "246810");
   assert.deepEqual(rec, { holderDid: device.did, kind: "vtaPin", at: 1000 });
@@ -71,8 +93,10 @@ test("a new PIN: the vtaPin enrolment with K as verifier; only salt and iteratio
   assert.equal(e.kind, "vtaPin");
   assert.equal(e.iterations, 600_000);
   assert.equal(b64(e.salt as string).length, 16);
-  assert.deepEqual(b64(e.verifier as string), pbkdf2Sync("246810", b64(e.salt as string), 600_000, 32, "sha256"));
-  assert.deepEqual(Buffer.from(key), b64(e.verifier as string), "K is handed back for the first proof, derived once");
+  const K = pbkdf2Sync("246810", b64(e.salt as string), 600_000, 32, "sha256");
+  assert.deepEqual(b64(e.verifier as string), verifierOf(K));
+  assert.notDeepEqual(b64(e.verifier as string), K, "K never leaves the browser");
+  assert.deepEqual(Buffer.from(key), K, "K is handed back for the first proof, derived once");
   assert.equal(e.hardwareBacked, false);
   assert.equal(e.biometricGated, false);
   assert.equal("org.openvtc.uv-key-change" in ext(sent[0]!), false, "nothing to replace");
@@ -87,12 +111,12 @@ test("a PIN shorter than 6 is refused before anything is sent", async () => {
   assert.equal(sent.length, 0);
 });
 
-test("a PIN approval: a decision by this device over D, and HMAC(K, 'org.openvtc.uv-pin/v1|' + D)", async () => {
+test("a PIN approval: a decision by this device over D, and a signature over 'org.openvtc.uv-pin/v2|' + D", async () => {
   const { deps, sent } = fake();
-  await enrolPin(deps, VTA, undefined, "246810");
-  const K = b64(ext(sent[0]!)["org.openvtc.uv-key"]!.verifier as string);
+  const { key: K } = await enrolPin(deps, VTA, undefined, "246810");
+  const verifier = ext(sent[0]!)["org.openvtc.uv-key"]!.verifier as string;
   const consent = (await pinConsent(deps, VTA, undefined, VTA, "246810", "zQmD")) as { decision: never; pinProof: string };
-  assert.equal(consent.pinProof, createHmac("sha256", K).update("org.openvtc.uv-pin/v1|zQmD").digest("base64url"));
+  assert.ok(provenBy(verifier, "org.openvtc.uv-pin/v2|zQmD", consent.pinProof));
   const decision = consent.decision as { issuer: string; recipient: string; payload: unknown };
   assert.equal(decision.issuer, device.did, "the device's transport key, not a UV key");
   assert.equal(decision.recipient, VTA);
@@ -106,13 +130,13 @@ test("a PIN approval: a decision by this device over D, and HMAC(K, 'org.openvtc
 test("changing the PIN carries the current PIN's change proof over the new enrolment", async () => {
   const { deps, sent } = fake();
   await enrolPin(deps, VTA, undefined, "246810");
-  const oldK = b64(ext(sent[0]!)["org.openvtc.uv-key"]!.verifier as string);
+  const oldVerifier = ext(sent[0]!)["org.openvtc.uv-key"]!.verifier as string;
   await enrolPin(deps, VTA, undefined, "new passphrase", "246810");
   const next = ext(sent[1]!)["org.openvtc.uv-key"]!;
   const hex = createHash("sha256").update(jcsCanonicalize(next)).digest("hex");
-  assert.deepEqual(ext(sent[1]!)["org.openvtc.uv-key-change"], {
-    pinProof: createHmac("sha256", oldK).update("org.openvtc.uv-pin/v1|change|" + hex).digest("base64url"),
-  });
+  const change = ext(sent[1]!)["org.openvtc.uv-key-change"] as { pinProof: string };
+  assert.deepEqual(Object.keys(change), ["pinProof"]);
+  assert.ok(provenBy(oldVerifier, "org.openvtc.uv-pin/v2|change|" + hex, change.pinProof));
 });
 
 test("a refused change keeps the old PIN's salt", async () => {
@@ -203,7 +227,7 @@ test("a lost PIN salt is fetched from the agent's summary, restored, and the PIN
   assert.equal(await store.get(uvPinParamsKey(VTA)), undefined);
   const consent = (await pinConsent(deps, VTA, undefined, VTA, "246810", "zQmD")) as { pinProof: string };
   const K = pbkdf2Sync("246810", Buffer.alloc(16, 5), 600_000, 32, "sha256");
-  assert.equal(consent.pinProof, createHmac("sha256", K).update("org.openvtc.uv-pin/v1|zQmD").digest("base64url"));
+  assert.ok(provenBy(verifierOf(K).toString("base64url"), "org.openvtc.uv-pin/v2|zQmD", consent.pinProof));
   assert.deepEqual(await store.get(uvPinParamsKey(VTA)), { salt, iterations: 600_000 });
   assert.equal((await uvEnrolment(deps, VTA))!.kind, "vtaPin", "the record is restored too");
   assert.deepEqual(sent[0]!.payload, {}, "asked with a plain heartbeat");

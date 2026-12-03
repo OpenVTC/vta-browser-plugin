@@ -2,19 +2,35 @@
 //
 // For a browser with no PRF passkey (Linux Chromium without a security key,
 // 1Password, which cannot answer an extension's WebAuthn calls) the VTA checks
-// a PIN instead, and enforces a guess limit. The wire contract:
+// a PIN instead, and enforces a guess limit. The wire contract (v2):
 //
 //   K        = PBKDF2-HMAC-SHA256(utf8(NFC(pin)), salt, iterations, 32 bytes)
+//   seed     = HKDF-SHA256(ikm = K, salt = empty,
+//                          info = "org.openvtc.uv-pin/v2/ed25519", 32 bytes)
 //   enrol    ext["org.openvtc.uv-key"] = {kind: "vtaPin", salt, iterations,
-//            verifier: K, hardwareBacked: false, biometricGated: false}
+//            verifier: Ed25519 public key of seed, hardwareBacked: false,
+//            biometricGated: false}
 //   approve  ext["org.openvtc.uv-consent"] = {decision, pinProof}
-//            pinProof = HMAC-SHA256(K, utf8("org.openvtc.uv-pin/v1|" + D))
+//            pinProof = Ed25519 signature by seed over
+//                       utf8("org.openvtc.uv-pin/v2|" + D)
 //   change   ext["org.openvtc.uv-key-change"] = {pinProof}
-//            pinProof = HMAC-SHA256(K_old, utf8("org.openvtc.uv-pin/v1|change|"
-//                       + sha256hex(JCS(new uv-key enrolment))))
+//            pinProof = Ed25519 signature by seed_old over
+//                       utf8("org.openvtc.uv-pin/v2|change|"
+//                            + sha256hex(JCS(new uv-key enrolment)))
+//
+// **Why a signature, not v1's HMAC.** v1 enrolled K itself as the verifier and
+// proved with HMAC(K, …). Checking an HMAC needs its key, so the agent stored K
+// — and anyone who read that row (a backup, a log, a replica) could make a
+// valid proof for any grant without knowing the PIN, skipping the guess limit
+// entirely. A public key verifies a signature without being able to make one:
+// a leaked verifier still allows offline guessing against the PBKDF2 cost,
+// which no verifier can prevent, but never a proof.
 //
 // The wallet keeps only `{salt, iterations}` (`store/uv-pin-params.ts`). The
-// PIN and K are never stored: K is derived for one proof and wiped.
+// PIN, K and the seed are never stored: they are derived for one proof and
+// wiped.
+
+import { ed25519 } from "@noble/curves/ed25519.js";
 
 import { jcsCanonicalize, sha256 } from "../trust-tasks/canonical.js";
 import { bytesToBase64url } from "../util/base64url.js";
@@ -26,8 +42,9 @@ export const UV_PIN_SALT_BYTES = 16;
 /** The shortest PIN or passphrase the wallet accepts. */
 export const UV_PIN_MIN_LENGTH = 6;
 
-const PROOF_PREFIX = "org.openvtc.uv-pin/v1|";
-const CHANGE_PREFIX = "org.openvtc.uv-pin/v1|change|";
+const PROOF_PREFIX = "org.openvtc.uv-pin/v2|";
+const CHANGE_PREFIX = "org.openvtc.uv-pin/v2|change|";
+const SEED_INFO = "org.openvtc.uv-pin/v2/ed25519";
 
 /** The bytes a PIN proof for grant digest `D` is the HMAC of. */
 export function pinProofMessage(payloadDigest: string): string {
@@ -59,21 +76,46 @@ export async function derivePinKey(pin: string, salt: Uint8Array, iterations: nu
   }
 }
 
-async function hmac(key: Uint8Array, message: string): Promise<string> {
-  const k = await crypto.subtle.importKey("raw", key as BufferSource, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const mac = await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(message));
-  return bytesToBase64url(new Uint8Array(mac));
+/** The Ed25519 seed a PIN key signs with: HKDF-SHA256(K, info). Wiped by the
+ *  callers here once used. */
+async function signingSeed(key: Uint8Array): Promise<Uint8Array> {
+  const ikm = await crypto.subtle.importKey("raw", key as BufferSource, "HKDF", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: new TextEncoder().encode(SEED_INFO) },
+    ikm,
+    256,
+  );
+  return new Uint8Array(bits);
 }
 
-/** base64url HMAC-SHA256(K, "org.openvtc.uv-pin/v1|" + D). */
+async function sign(key: Uint8Array, message: string): Promise<string> {
+  const seed = await signingSeed(key);
+  try {
+    return bytesToBase64url(ed25519.sign(new TextEncoder().encode(message), seed));
+  } finally {
+    seed.fill(0);
+  }
+}
+
+/** The verifier a PIN enrols: the Ed25519 public key of its signing seed. */
+export async function pinVerifier(key: Uint8Array): Promise<Uint8Array> {
+  const seed = await signingSeed(key);
+  try {
+    return ed25519.getPublicKey(seed);
+  } finally {
+    seed.fill(0);
+  }
+}
+
+/** base64url Ed25519 signature over "org.openvtc.uv-pin/v2|" + D. */
 export function pinProof(key: Uint8Array, payloadDigest: string): Promise<string> {
-  return hmac(key, pinProofMessage(payloadDigest));
+  return sign(key, pinProofMessage(payloadDigest));
 }
 
-/** base64url HMAC-SHA256(K_old, "org.openvtc.uv-pin/v1|change|" +
- *  sha256hex(JCS(newEnrolment))): replacing a `vtaPin` UV key needs it. */
+/** base64url Ed25519 signature by the old PIN over "org.openvtc.uv-pin/v2|change|"
+ *  + sha256hex(JCS(newEnrolment)): replacing a `vtaPin` UV key needs it. */
 export async function pinChangeProof(oldKey: Uint8Array, newEnrolment: unknown): Promise<string> {
-  return hmac(oldKey, await pinChangeMessage(newEnrolment));
+  return sign(oldKey, await pinChangeMessage(newEnrolment));
 }
 
 /** A fresh salt for a new PIN. */
