@@ -39,7 +39,7 @@ export function parseActiveVtaDid(raw: unknown): string | null {
  * is zustand's persisted blob. Read-modify-write rather than a blind set: the
  * envelope carries the whole connection map, and replacing it wholesale from a
  * partial view would forget every other VTA — the same class of bug the
- * per-agent inbox map exists to prevent (see CLAUDE.md).
+ * per-agent inbox map exists to prevent (see docs/invariants/transports-and-inboxes.md).
  *
  * Refuses a DID the wallet does not hold, matching `activateVta` in the store:
  * activating an agent that was never onboarded would leave the console pointed

@@ -1,0 +1,79 @@
+<!-- Split out of CLAUDE.md; indexed there. Binding for any change in this area. -->
+
+# A portal page votes through the wallet, and never sees a choice
+
+`window.vtaWallet.elections.{list, show, takeTicket, takeTickets, vote}` is how a community's
+member portal lets a member take part in its elections (VTI-VOT-001 – 100). The
+portal is the community's own code and knows who is signed in, and the
+community is never trusted to learn how anyone voted or to link a ticket to a
+cast. So the page **never sees a choice**: the ballot is filled in the wallet's
+own window (`election-consent.tsx`, `kind=election`), the member's VTA builds and
+signs the cast under a key made for that cast alone (`vta/pcs/vote`,
+`vote-encrypted`), and the wallet posts it to the ballot box's HTTPS door after a
+random pause of up to 20 s — never through the community. `vote` answers the
+page the same whether the member cast, cancelled or failed (`{ ticketTaken }`
+only); the outcome is shown in the wallet's window. Gates are
+`elections-page.ts` (`ElectionsPageGates`, the git channel's four), work is
+`elections-page-offscreen.ts`, the VTA tasks and ballot rules
+`@openvtc/pnm-core/vtc` `elections.ts`; reference client `pnm elections`.
+
+**Ticket and vote apart in time.** `vote` with no ticket held takes one and
+stops; a ballot opened within an hour of this wallet taking the ticket warns
+(`TICKET_TO_VOTE_GAP_MS`, a time in `chrome.storage.local`, never a choice).
+`requestTask` refuses `vta/pcs/` and `vtc/elections/` (`page-task-policy.ts`).
+
+**Several tickets, one decision.** `takeTickets({ hostDid, electionIds })`
+(1–50 ids; a community board's ideas, VTI-BRD-034) reads each election as
+`takeTicket` does — never presenting a membership just to read one, so an
+election shown only to a party's members is `unavailable` and taken alone — and
+asks once, in one `kind: "tickets"` window listing every election with what each
+claim presents. Then each ticket is still its own `takeTicket` to the community,
+a random `TICKET_SPACING_MS` pause apart (CSPRNG, `defaultTicketSpacingMs`), and
+one refusal does not stop the rest. The page gets one outcome per election
+(`taken`, `held`, `unavailable`, `notEligible`, `failed`) — nothing `list` would
+not tell it. Don't collapse the requests into one, or drop the pause: either
+hands the community one request that ties the elections together in time.
+
+**One ballot window, from permission to receipt.** A ballot box the wallet may
+not reach yet is not a refusal: the ballot window opens with `needsReach` and
+asks first, its Allow button calling `requestOriginPermission` as the click's
+first statement; the gates check `canReach` again before anything is sent.
+After *Cast my vote* the window sends its decision with `keepOpen`
+(`consent-result.ts` — it stays only once the background took the decision)
+and shows the cast as the gates drive it: offscreen `castPrepare` (fresh
+`show`, `ballotRefusal`, the VTA's `pcsCast`) → `castPost` (the pause the gates
+chose with `castDelayMs`, capped, then `postCast`) → `castKeep`
+(`pcsVoterReceipt`), each step reported as a `CastProgress` in
+`chrome.storage.session` under `ELECTION_PROGRESS_PREFIX + consentId`, which
+the window follows with `storage.onChanged`. Closing the window early never
+stops the cast; a failure it can no longer show opens a `kind: "cast"` window.
+A vote the ballot box counted is remembered in `chrome.storage.local`
+(`election-vote:` + `ticketKey`: when, outcome, board entry — never a choice),
+and the next ballot window opens on "You voted…", offering a change only where
+`revote` is `replace` and voting is open. The page is told none of this.
+
+**A membership credential is presented only after the member chose to**
+(credential rolls, VTI-VOT-015 – 018, 025, 090). Under `roll.rule: credential`
+the ticket claim carries a presentation of the member's membership credential
+issued by exactly `roll.memberOf`: the gates check the member holds one
+(offscreen `membership`), the ticket window says what claiming shows the
+community (`presents`, `rollCredentialWarning`), and the offscreen work refuses a
+credential roll whose `memberOf` is not the `presentFor` the member approved. An
+election put to a **member party**'s members is in nobody's list but its
+managers' and the party's, so a page opens it by id with `memberOf` (from a
+link, or from a held notification — below): the wallet reads it
+without presenting first, and only on `electionUnknown` asks in a `disclose`
+window, then reads again presenting (`readAs`). That choice is remembered per
+election (`election-disclosed:` + `ticketKey`, the party's DID only) so later
+reads and the cast's fresh read present without asking. The credential is
+picked in the offscreen document from `vault/credentials/query`
+(`membershipCredentialFor`); its handle never leaves it. An `indeterminate`
+answer (an issuer's DID document or status list the community could not read)
+is resent as the same document by `postCommunityTask`, the one resender of
+community documents, with backoff — never by a second loop above it.
+
+**What breaks it:** returning a ballot, a cast, a receipt or "voted" to the page
+(the remembered vote included); storing a choice; presenting a membership the
+member was not first told of, or one issued by any DID but the roll's own;
+rendering a ballot in a page; sending a cast or a ballot to the community's
+endpoint; signing a cast with any key but the one the VTA made for it.

@@ -33,7 +33,7 @@
 // dashed, struck through — before they differ in hue. A context's standing is
 // the one thing on the identity map a reader must not get wrong, and
 // `identified` in particular is a real state that used to have no words on
-// screen at all (see CLAUDE.md). A reader who cannot separate green from amber
+// screen at all (see docs/invariants/persona.md). A reader who cannot separate green from amber
 // still reads three different shapes.
 
 import type { CSSProperties } from "react";
