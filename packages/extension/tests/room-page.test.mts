@@ -957,7 +957,7 @@ test("the identities used at a community are its vault entries' principals, neve
     { secretKind: "didSelfIssued", principalDid: MEMBER, targets: [{ kind: "did", did: HOST }] },
     { secretKind: "didSelfIssued", principalDid: HOST, targets: [{ kind: "did", did: HOST }] },
     { secretKind: "didSelfIssued", principalDid: MEMBER_2, targets: [{ kind: "did", did: "did:web:elsewhere.example" }] },
-    { secretKind: "password", principalDid: MEMBER_2, targets: [{ kind: "did", did: HOST }] },
+    { secretKind: "bearerToken", principalDid: MEMBER_2, targets: [{ kind: "did", did: HOST }] },
   ];
   assert.deepEqual(membersAt(entries, HOST), [MEMBER]);
 });

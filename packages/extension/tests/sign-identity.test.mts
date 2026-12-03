@@ -15,7 +15,7 @@ import {
 const HOLDER = "did:key:z6MkHolder";
 const PERSONA = "did:key:z6MkPersona";
 const entries: SignableEntry[] = [
-  { id: "e-password", principalDid: PERSONA, secretKind: "password" },
+  { id: "e-bearer", principalDid: PERSONA, secretKind: "bearerToken" },
   { id: "e-persona", principalDid: PERSONA, secretKind: "didSelfIssued" },
 ];
 

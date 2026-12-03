@@ -144,7 +144,7 @@ jobs:
           for task in 'vta/seeds/list/1.0' 'vta/seeds/rotate/1.0' 'vta/seeds/export-mnemonic/1.0'; do
             found=$(grep -rlF "$task" packages/extension/dist/ || true)
             if [ -n "$found" ]; then
-              echo "::error::$found contains $task — this family returns key material and must not ship in any extension bundle, the console included. See CLAUDE.md."
+              echo "::error::$found contains $task — this family returns key material and must not ship in any extension bundle, the console included. See docs/invariants/key-material.md."
               exit 1
             fi
           done
@@ -285,7 +285,7 @@ jobs:
       # manager.js included. The way it would leak is someone importing
       # `@openvtc/pnm-core/rooms/files` from a console pane (it is the
       # offscreen document's subpath), or Rollup hoisting it into a shared
-      # chunk. See CLAUDE.md, "Key material never reaches a browser".
+      # chunk. See docs/invariants/key-material.md.
       - name: Assert the room-file key is asked for only by the offscreen document
         run: |
           offscreen=$(grep -o 'src="/assets/offscreen-[^"]*\.js"' packages/extension/dist/offscreen.html | sed 's|src="/||; s|"$||')
@@ -313,7 +313,7 @@ jobs:
           # A task URI, not the bare family prefix `page-task-policy.ts` refuses by.
           leaked=$(grep -lE 'trusttasks\.org/spec/rooms/[a-z]' packages/extension/dist/provider.js packages/extension/dist/content.js packages/extension/dist/background.js || true)
           if [ -n "$leaked" ]; then
-            echo "::error::$leaked names a rooms/* task. Pages reach rooms only through the wallet's own room methods; see CLAUDE.md, \"A portal page uses rooms through the wallet's own methods\"."
+            echo "::error::$leaked names a rooms/* task. Pages reach rooms only through the wallet's own room methods; see docs/invariants/rooms-portal.md."
             exit 1
           fi
           echo "OK: provider.js, content.js and background.js name no rooms/* task"

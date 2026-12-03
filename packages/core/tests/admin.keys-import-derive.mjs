@@ -128,7 +128,7 @@ test("vault get returns metadata and reports what was withheld", async () => {
     contextId: "personal",
     targets: [{ kind: "webOrigin", origin: "https://example.com" }],
     label: "Example",
-    secretKind: "password",
+    secretKind: "bearerToken",
     createdAt: "2026-08-01T00:00:00Z",
     updatedAt: "2026-08-02T00:00:00Z",
     version: 2,
@@ -146,7 +146,7 @@ test("vault get never carries the secret itself", async () => {
   // Reading an entry and obtaining what is inside it are separate authorities;
   // the secret comes from vault/release, which is gated on its own.
   const channel = recorder({
-    entry: { id: "e1", contextId: "c", targets: [], label: "l", secretKind: "password", createdAt: "", updatedAt: "", version: 1 },
+    entry: { id: "e1", contextId: "c", targets: [], label: "l", secretKind: "bearerToken", createdAt: "", updatedAt: "", version: 1 },
   });
   const result = await vaultGet(channel, { holder: HOLDER, service: SERVICE, id: "e1" });
   assert.ok(!("secret" in result.entry));

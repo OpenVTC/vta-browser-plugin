@@ -37,7 +37,7 @@ const ENTRIES = [
   // An administrator's agent also signs in as the community itself: never a member.
   { secretKind: "didSelfIssued", principalDid: COMMUNITY, targets: [{ kind: "did", did: COMMUNITY }] },
   { secretKind: "didSelfIssued", principalDid: MEMBER, targets: [{ kind: "did", did: OTHER_COMMUNITY }, { kind: "url" }] },
-  { secretKind: "password", principalDid: MEMBER, targets: [{ kind: "did", did: "did:key:zSite" }] },
+  { secretKind: "bearerToken", principalDid: MEMBER, targets: [{ kind: "did", did: "did:key:zSite" }] },
 ];
 
 function view(over: Partial<OfferView> = {}): OfferView {

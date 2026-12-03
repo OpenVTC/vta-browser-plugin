@@ -2525,9 +2525,8 @@ async function doVaultProxyLogin(req: OffscreenVaultProxyLoginRequest) {
   // Drop any cookie jar before the blob crosses the bridge. The wallet holds
   // no `cookies` permission and never writes to the jar, so a `cookies` array
   // is session material with no possible consumer here — forwarding it would
-  // only spread it into the popup's memory. A VTA that still returns one is
-  // driving a legacy password-POST login this wallet no longer performs; the
-  // rest of the blob (the SIOP id_token header) is still usable.
+  // only spread it into the popup's memory. The rest of the blob (the SIOP
+  // id_token header) is what the wallet uses.
   const { cookies: _discardedCookieJar, ...sessionBlob } = res.sessionBlob;
   return { ...res, sessionBlob };
 }
