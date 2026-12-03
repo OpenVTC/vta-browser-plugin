@@ -224,10 +224,16 @@ Cross-cutting rules that hold across these areas:
 - **Rooms, persona pool, mediator ops and admin are subpath-only** in
   `@openvtc/pnm-core` — never re-export them from the root barrel; CI guards
   `dist/` for their task URIs with named file exceptions.
-- **A page is not a member, a holder, or an operator.** `page-task-policy.ts`
-  refuses whole prefixes (`persona/`, `rooms/`, `messaging/`, `vta/pcs/`,
-  `vtc/elections/`, `vta/notifications/`, …); pages reach those features only
-  through dedicated `window.vtaWallet.*` methods that return wallet-built views.
+- **A page is not a member, a holder, or an operator.** `requestTask` takes an
+  **allow-list** (`PAGE_REQUESTABLE` in `page-task-policy.ts`: exactly the tasks
+  relying parties send today); everything else is refused, and the named
+  family refusals (`persona/`, `rooms/`, `messaging/`, …) say which wallet
+  method to use instead. Adding a task there is a decision with a test, never
+  the absence of a refusal. `signTrustTask` shows the whole envelope it signs.
+- **Key material is refused at run time too.** `materialTaskRefusal`
+  (`vta/seeds/`, `keys/export-secret`, `vta/backup/`, `rooms/keys/file-key`, …)
+  runs in `doRequestTask` before a session is built, for every caller. The CI
+  greps only see URIs in the bundle, never a type string supplied at run time.
 - **Extension-page-only messages are gated on `sender.url`**
   (`isExtensionPageSender`), never `sender.id` — content scripts share the id.
 

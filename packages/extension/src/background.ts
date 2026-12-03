@@ -25,6 +25,8 @@ import {
   isApproverSignedDecision,
   isApproverSignedResponse,
   pageApproverAudienceRefusal,
+  renderOperationPayload,
+  SIGN_DOCUMENT_PREFIX,
   type ApproverConsentRequest,
   type IssuedApproverStatement,
   APPROVER_CONSENT_PREFIX,
@@ -1513,8 +1515,16 @@ async function requestConsent(args: {
    *  {@link HOLDER_IDENTITY}. Only `login()` sets it — the proxy paths mint
    *  through a vault entry, and the holder is not one. */
   allowHolder?: boolean;
+  /** The document a signature will cover, rendered for the human
+   *  (`renderOperationPayload`). Held in `chrome.storage.session` for the
+   *  window, which keeps Approve disabled until it has shown it. */
+  document?: string;
 }): Promise<{ approved: boolean; remember: boolean; selectedDid?: string }> {
   const consentId = crypto.randomUUID();
+  const documentKey = `${SIGN_DOCUMENT_PREFIX}${consentId}`;
+  if (args.document !== undefined) {
+    await chrome.storage.session.set({ [documentKey]: args.document });
+  }
   const url =
     chrome.runtime.getURL("confirm.html") +
     `?cid=${consentId}` +
@@ -1527,6 +1537,7 @@ async function requestConsent(args: {
     (args.sessionKey ? `&sessionKey=${encodeURIComponent(args.sessionKey)}` : "") +
     (args.chooseProfile ? `&chooseProfile=1` : "") +
     (args.allowHolder ? `&allowHolder=1` : "") +
+    (args.document !== undefined ? `&doc=1` : "") +
     (args.reason ? `&reason=${encodeURIComponent(args.reason)}` : "") +
     (args.changedFromRpDid
       ? `&changedFrom=${encodeURIComponent(args.changedFromRpDid)}`
@@ -1540,7 +1551,9 @@ async function requestConsent(args: {
   // The reason card and the persona picker each need room, or the decision
   // buttons slide off-screen — and an Approve the operator has to scroll to
   // find is one they approve without reading what is above it.
-  const bounds = await consentWindowBounds(args.reason ? 660 : args.chooseProfile ? 680 : 560);
+  const bounds = await consentWindowBounds(
+    args.document !== undefined ? 760 : args.reason ? 660 : args.chooseProfile ? 680 : 560,
+  );
 
   return new Promise<{ approved: boolean; remember: boolean; selectedDid?: string }>((resolve) => {
     let settled = false;
@@ -1548,6 +1561,7 @@ async function requestConsent(args: {
       if (settled) return;
       settled = true;
       pendingConsents.delete(consentId);
+      if (args.document !== undefined) void chrome.storage.session.remove(documentKey);
       resolve({ approved, remember, ...(selectedDid ? { selectedDid } : {}) });
     };
     pendingConsents.set(consentId, (approved, remember, _prf, selectedDid) =>
@@ -2937,6 +2951,9 @@ async function handleSignTrustTask(
     ...(req.params.asDid ? { holderDid: req.params.asDid } : {}),
     action: `Sign ${label}`,
     noRemember: true,
+    // The whole envelope, every member: the type alone let a page have any
+    // payload signed under a prompt that never showed it.
+    document: renderOperationPayload(req.params.envelope),
   });
   if (!approved.approved) return { ok: false, error: "user denied signing" };
 

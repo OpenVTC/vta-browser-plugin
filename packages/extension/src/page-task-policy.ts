@@ -191,8 +191,89 @@ const REFUSED: { prefix: string; why: string }[] = [
  * workaround is usually worse than the thing that was refused.
  */
 export function pageTaskRefusal(typeUri: string): string | null {
+  const family = refusedFamily(typeUri);
+  if (family) return family;
+  if (isPageRequestable(typeUri)) return null;
+  return (
+    `${typeUri} cannot be requested by a page. A page may propose only the tasks the ` +
+    `wallet lists as page-requestable (${PAGE_REQUESTABLE.map((p) => p.slice(SPEC.length)).join(", ")}); ` +
+    `every other task runs through a wallet method that shows the holder what it does, ` +
+    `or from the management console.`
+  );
+}
+
+/** The refusal of a family no page surface may drive, or `null`. Shared by
+ *  `requestTask` (above) and `signTrustTask` (`pageSignRefusal`). */
+function refusedFamily(typeUri: string): string | null {
   const hit = REFUSED.find((r) => typeUri.startsWith(r.prefix));
   return hit ? `${typeUri} cannot be requested by a page. ${hit.why}` : null;
+}
+
+// ── What a page may *request* is a list of what is allowed ──────────────────
+//
+// `requestTask` used to refuse the families above and run everything else,
+// behind one prompt that names the task and nothing it does. That made the
+// list of refusals the whole of the boundary, and it was never complete: the
+// agent serves `keys/export-secret`, `vta/seeds/*`, `vault/release`,
+// `vault/sign-trust-task` (a persona's signature on any document — a sign-in
+// at another relying party included), `acl/grant` and the rest of the operator
+// surface, and a page could have any of them for one click. The CI guards that
+// keep those URIs out of the bundles prove nothing here, because the page
+// supplies the type string at run time.
+//
+// So the boundary is now the other way round: a page may propose only the
+// tasks below, which are exactly what relying parties send today (the DID
+// hosting service's UI and the reviewer demo). Adding one is a decision taken
+// here, with a test, rather than the absence of one.
+
+const SPEC = "https://trusttasks.org/spec/";
+
+/** Task slugs (with trailing slash, version excluded) a page may propose. */
+const PAGE_REQUESTABLE: readonly string[] = [
+  `${SPEC}vta/webvh/dids/update/`,
+  `${SPEC}vta/webs/dids/update/`,
+  `${SPEC}vta/webvh/agent-name/enable/`,
+  `${SPEC}vta/webvh/agent-name/disable/`,
+  `${SPEC}auth/whoami/`,
+];
+
+const VERSION = /^\d+\.\d+$/;
+
+/** Whether `typeUri` is exactly `<an allowed slug>/<MAJOR>.<MINOR>`. Nothing
+ *  may follow the version: a suffix would be a different task URI. */
+export function isPageRequestable(typeUri: string): boolean {
+  return PAGE_REQUESTABLE.some(
+    (slug) => typeUri.startsWith(slug) && VERSION.test(typeUri.slice(slug.length)),
+  );
+}
+
+// ── Material: refused on every path, the console's included ─────────────────
+//
+// These return key material, or the means to export it: the holder cannot
+// revoke what they hand over, and no surface of this extension should be able
+// to ask for it (docs/invariants/key-material.md). The CI greps keep the URIs
+// out of the bundles; this keeps a type string that arrives at run time — from
+// a page or from an extension page — from reaching the agent. The offscreen
+// document checks it before it mints any request (`doRequestTask`).
+//
+// `rooms/keys/file-key` is here too: it is reached only through
+// `@openvtc/pnm-core/rooms/files`, never through a requested task.
+
+export const MATERIAL_TASK_PREFIXES: readonly string[] = [
+  `${SPEC}vta/seeds/`,
+  `${SPEC}vta/attestation/mnemonic-export/`,
+  `${SPEC}vta/backup/`,
+  `${SPEC}vta/contexts/secrets/`,
+  `${SPEC}keys/export-secret/`,
+  `${SPEC}keys/set-exportability/`,
+  `${SPEC}rooms/keys/file-key/`,
+];
+
+/** Why no extension surface may run `typeUri`, or `null`. */
+export function materialTaskRefusal(typeUri: string): string | null {
+  return MATERIAL_TASK_PREFIXES.some((p) => typeUri.startsWith(p))
+    ? `${typeUri} returns key material, and no part of this wallet asks for it. Use the CLI.`
+    : null;
 }
 
 // ── What a page may ask the wallet to *sign* ────────────────────────────────
@@ -221,6 +302,7 @@ export function pageTaskRefusal(typeUri: string): string | null {
 
 const APPROVAL_PREFIX = "https://trusttasks.org/spec/auth/step-up/approve-";
 const AUTHENTICATE_PREFIX = "https://trusttasks.org/spec/auth/authenticate/";
+const TASK_CONSENT_PREFIX = "https://trusttasks.org/spec/task-consent/";
 
 /**
  * Why a page may not have the wallet sign `envelope`, or `null` when it may.
@@ -246,7 +328,10 @@ export function pageSignRefusal(envelope: unknown, ownAgentDid: string): string 
   if (type.startsWith(AUTHENTICATE_PREFIX)) {
     return `${type} cannot be signed for a page. A sign-in, and any session key it binds, goes through login(), whose prompt tells the holder what the site will be able to do.`;
   }
-  return pageTaskRefusal(type);
+  if (type.startsWith(TASK_CONSENT_PREFIX)) {
+    return `${type} cannot be signed for a page. A decision on a gated action is signed only with approverSigned evidence from approveDecision, whose prompt shows the action and the decision.`;
+  }
+  return materialTaskRefusal(type) ?? refusedFamily(type);
 }
 
 // ── Which relying party a page may have the holder key used for ─────────────

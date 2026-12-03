@@ -7,7 +7,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { pageSignRefusal, pageTaskRefusal } from "../src/page-task-policy.ts";
+import { materialTaskRefusal, pageSignRefusal, pageTaskRefusal } from "../src/page-task-policy.ts";
+
 
 const P = "https://trusttasks.org/spec/persona/";
 
@@ -95,15 +96,79 @@ test("the rooms refusal covers the family, not a list of known members", () => {
   assert.notEqual(pageTaskRefusal(`${R}some/future/task/9.9`), null);
 });
 
-// And it must not become a blanket ban: the wallet's other page-facing tasks
-// are the reason `requestTask` exists.
-test("tasks outside the family are still a page's to request", () => {
+// What a page may request is an allow-list: exactly the tasks relying parties
+// send today. Everything else is refused, including tasks no rule named.
+test("the tasks relying parties send today are a page's to request", () => {
   for (const uri of [
-    "https://trusttasks.org/spec/vault/list/0.4",
-    "https://trusttasks.org/spec/auth/authenticate/0.3",
-    "https://trusttasks.org/spec/vta/app-state/get/1.0",
+    "https://trusttasks.org/spec/vta/webvh/dids/update/1.0",
+    "https://trusttasks.org/spec/vta/webvh/dids/update/1.1",
+    "https://trusttasks.org/spec/vta/webs/dids/update/0.1",
+    "https://trusttasks.org/spec/vta/webvh/agent-name/enable/1.0",
+    "https://trusttasks.org/spec/vta/webvh/agent-name/disable/1.0",
+    "https://trusttasks.org/spec/auth/whoami/0.1",
   ]) {
     assert.equal(pageTaskRefusal(uri), null, `${uri} should be permitted`);
+  }
+});
+
+test("anything not on the list is refused, and the refusal says what is", () => {
+  for (const uri of [
+    "https://trusttasks.org/spec/vault/list/0.4",
+    "https://trusttasks.org/spec/vault/release/0.2",
+    "https://trusttasks.org/spec/vault/sign-trust-task/0.2",
+    "https://trusttasks.org/spec/keys/sign/0.1",
+    "https://trusttasks.org/spec/keys/derive-and-sign/0.1",
+    "https://trusttasks.org/spec/keys/export-secret/0.1",
+    "https://trusttasks.org/spec/vta/seeds/export-mnemonic/1.0",
+    "https://trusttasks.org/spec/acl/grant/0.1",
+    "https://trusttasks.org/spec/vta/calendar/feeds/create/0.1",
+    "https://trusttasks.org/spec/auth/authenticate/0.3",
+    "https://trusttasks.org/spec/vta/webvh/dids/delete/1.0",
+  ]) {
+    const why = pageTaskRefusal(uri);
+    assert.notEqual(why, null, `${uri} should be refused`);
+    assert.match(why!, /vta\/webvh\/dids\/update/);
+  }
+});
+
+test("an allowed slug with anything but a bare version after it is refused", () => {
+  for (const uri of [
+    "https://trusttasks.org/spec/auth/whoami/0.1/x",
+    "https://trusttasks.org/spec/auth/whoami/0.1?x=1",
+    "https://trusttasks.org/spec/auth/whoami/latest",
+    "https://trusttasks.org/spec/auth/whoami/",
+    "http://trusttasks.org/spec/auth/whoami/0.1",
+    "HTTPS://trusttasks.org/spec/auth/whoami/0.1",
+  ]) {
+    assert.notEqual(pageTaskRefusal(uri), null, uri);
+  }
+});
+
+test("key material is refused on every path, and no page may request it either", () => {
+  for (const uri of [
+    "https://trusttasks.org/spec/vta/seeds/export-mnemonic/1.0",
+    "https://trusttasks.org/spec/vta/seeds/list/1.0",
+    "https://trusttasks.org/spec/vta/attestation/mnemonic-export/0.1",
+    "https://trusttasks.org/spec/vta/backup/initiate-export/0.1",
+    "https://trusttasks.org/spec/vta/contexts/secrets/0.1",
+    "https://trusttasks.org/spec/keys/export-secret/0.1",
+    "https://trusttasks.org/spec/keys/set-exportability/0.1",
+    "https://trusttasks.org/spec/rooms/keys/file-key/0.1",
+  ]) {
+    assert.notEqual(materialTaskRefusal(uri), null, uri);
+    assert.notEqual(pageTaskRefusal(uri), null, uri);
+    assert.notEqual(pageSignRefusal({ type: uri, recipient: RP }, AGENT), null, uri);
+  }
+  assert.equal(materialTaskRefusal("https://trusttasks.org/spec/vta/webvh/dids/update/1.0"), null);
+});
+
+test("a page cannot have a task-consent decision signed outside approveDecision", () => {
+  for (const type of [
+    "https://trusttasks.org/spec/task-consent/decision/0.1",
+    "https://trusttasks.org/spec/task-consent/decision/0.2",
+  ]) {
+    const why = pageSignRefusal({ type, recipient: RP, payload: { decision: "approve" } }, AGENT);
+    assert.match(why ?? "", /approveDecision/, type);
   }
 });
 
@@ -214,4 +279,25 @@ test("a page cannot drive the directory or have a document signed as the holder"
   ]) {
     assert.match(pageTaskRefusal(t) ?? "", /cannot be requested by a page/, t);
   }
+});
+
+// Where the checks are called matters as much as what they say: the material
+// refusal must run before the offscreen document opens a session to sign, and
+// the signTrustTask prompt must carry the document it signs.
+import { readFileSync } from "node:fs";
+
+const offscreenSrc = readFileSync(new URL("../src/offscreen.ts", import.meta.url), "utf8");
+const backgroundSrc = readFileSync(new URL("../src/background.ts", import.meta.url), "utf8");
+
+test("doRequestTask refuses key material before it builds a session", () => {
+  const body = offscreenSrc.slice(offscreenSrc.indexOf("async function doRequestTask("));
+  const refusal = body.indexOf("materialTaskRefusal(req.params.type)");
+  const session = body.indexOf("getVtaSession(");
+  assert.ok(refusal > 0 && refusal < session);
+});
+
+test("the signTrustTask prompt is given the whole envelope to show", () => {
+  const body = backgroundSrc.slice(backgroundSrc.indexOf("async function handleSignTrustTask("));
+  const end = body.indexOf("\n}\n");
+  assert.match(body.slice(0, end), /document: renderOperationPayload\(req\.params\.envelope\)/);
 });

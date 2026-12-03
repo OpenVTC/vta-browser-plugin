@@ -366,6 +366,10 @@ export function renderOperationPayload(payload: unknown): string {
   );
 }
 
+/** `chrome.storage.session` key prefix of the document a `signTrustTask`
+ *  prompt shows (`renderOperationPayload` of the envelope), by consent id. */
+export const SIGN_DOCUMENT_PREFIX = "sign-document:";
+
 /** `chrome.storage.session` key prefix of an approver prompt's request. */
 export const APPROVER_CONSENT_PREFIX = "approver-consent:";
 

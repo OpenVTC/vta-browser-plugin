@@ -37,6 +37,12 @@ a site the human has just approved, which is the wallet's entire job. The line
 is not "touches a secret"; it is "hands over material the holder cannot revoke,
 to a surface that cannot contain it".
 
+**The guard only sees what ships.** A type string supplied at run time — by a
+page through `requestTask`, or by any extension page through the console relay
+— never appears in `dist/`. So `materialTaskRefusal` (`page-task-policy.ts`)
+refuses the material families in `doRequestTask`, beside the key, before any
+session is built, whoever asked.
+
 **What breaks it:** adding a seeds client to `packages/core`; relaxing the guard
 to allow `manager.js` "for symmetry" with the admin one; or reading this as
 advice rather than a refusal.
