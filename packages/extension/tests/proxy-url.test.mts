@@ -11,15 +11,51 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { vetEgressUrl } from "../src/proxy-url.ts";
+import { proxyTargetRefusal, vetEgressUrl } from "../src/proxy-url.ts";
 
 test("https on a public host is what the proxy is for", () => {
   assert.equal(vetEgressUrl("https://vta.example.com/api/v1").hostname, "vta.example.com");
 });
 
-test("loopback http stays dialable — a local VTA and the demo RP are real targets", () => {
-  assert.equal(vetEgressUrl("http://127.0.0.1:4040/api/login").port, "4040");
-  assert.equal(vetEgressUrl("http://localhost:8080/x").hostname, "localhost");
+test("loopback http is dialable in a development build only", () => {
+  assert.equal(vetEgressUrl("http://127.0.0.1:4040/api/login", { dev: true }).port, "4040");
+  assert.equal(vetEgressUrl("http://localhost:8080/x", { dev: true }).hostname, "localhost");
+  // A packaged build — and anything outside vite, which reads as one — refuses it.
+  assert.throws(() => vetEgressUrl("http://127.0.0.1:4040/api/login"));
+  assert.throws(() => vetEgressUrl("http://localhost:8080/x", { dev: false }));
+});
+
+test("a page may proxy only to its own origin or its pinned relying party", () => {
+  const page = "https://app.example";
+  assert.equal(proxyTargetRefusal(page, "https://app.example/api/x", undefined), null);
+  assert.equal(
+    proxyTargetRefusal(page, "https://rp.example/api/x", "https://rp.example/base"),
+    null,
+  );
+  for (const url of [
+    "https://vta.example/trust-tasks",
+    "https://rp.example.evil/api",
+    "http://app.example/api",
+    "https://app.example:8443/api",
+  ]) {
+    assert.match(
+      proxyTargetRefusal(page, url, "https://rp.example/base") ?? "",
+      /may only have the wallet fetch/,
+      url,
+    );
+  }
+  assert.notEqual(proxyTargetRefusal(page, "https://rp.example/x", undefined), null);
+});
+
+test("both proxy handlers check the target before fetching", () => {
+  const bg = readFileSync(new URL("../src/background.ts", import.meta.url), "utf8");
+  for (const fn of ["handleApiGet", "handleApiPost"]) {
+    const body = bg.slice(bg.indexOf(`async function ${fn}(`));
+    assert.ok(
+      body.indexOf("assertProxyTarget(req.origin") < body.indexOf("proxyFetch("),
+      fn,
+    );
+  }
 });
 
 test("http on a public host is refused", () => {

@@ -127,11 +127,6 @@
       // session warm and reuses it for every DIDComm op — once it's "live",
       // a DIDComm login is just a round-trip (no reconnect), so it should be
       // on par with REST. Poll so the header reflects the current state.
-      function shortDid(did) {
-        // did:webvh:<hash>:host[:path] → host[:path] for readability.
-        const parts = String(did).split(":");
-        return parts.length > 3 ? parts.slice(3).join(":") : did;
-      }
       async function pollMediatorStatus() {
         const el = $("mediator-status");
         if (!window.vtaWallet || !window.vtaWallet.mediatorStatus) {
@@ -148,7 +143,7 @@
           }
           const live = mediators.filter((m) => m.state === "live").length;
           el.textContent = mediators
-            .map((m) => `${shortDid(m.mediatorDid)} ${m.state}`)
+            .map((m, i) => `session ${i + 1} ${m.state}`)
             .join(" · ");
           el.className = live > 0 ? "ok" : "no";
         } catch {

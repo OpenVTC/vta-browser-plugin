@@ -65,7 +65,7 @@ function post(origin: string, source: unknown): void {
   const data = {
     source: INPAGE_SOURCE,
     id: `req-${++nextId}`,
-    method: "walletDefaults",
+    method: "mediatorStatus",
     params: {},
   };
   const event = new window.MessageEvent("message", { data, origin });
@@ -83,7 +83,7 @@ test("a request from this window at this origin is relayed", async () => {
   post(PAGE_ORIGIN, window);
   await settle();
   assert.equal(relayed.length, 1, "the ordinary case must still work");
-  assert.equal(relayed[0]?.type, "vta-wallet/wallet-defaults");
+  assert.equal(relayed[0]?.type, "vta-wallet/mediator-status");
 });
 
 test("a same-window message claiming another origin is dropped", async () => {

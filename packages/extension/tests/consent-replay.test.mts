@@ -124,3 +124,19 @@ test("replayKey separates origin from params", () => {
   assert.notEqual(replayKey(ORIGIN, PARAMS), replayKey(OTHER_ORIGIN, PARAMS));
   assert.notEqual(replayKey(ORIGIN, PARAMS), replayKey(ORIGIN, OTHER_PARAMS));
 });
+
+test("a grant names only the origins that proposed its payload", () => {
+  const led = new ConsentReplayLedger();
+  led.recordConsentRequired(replayKey(ORIGIN, PARAMS), DIGEST);
+  led.recordConsentRequired(replayKey(OTHER_ORIGIN, OTHER_PARAMS), "zQmOther");
+  assert.deepEqual(led.recordGranted(DIGEST), [ORIGIN]);
+  assert.deepEqual(led.recordGranted("zQmNobodyAsked"), []);
+});
+
+test("consentgranted is broadcast only to the origins the grant names", async () => {
+  const { readFileSync } = await import("node:fs");
+  const bg = readFileSync(new URL("../src/background.ts", import.meta.url), "utf8");
+  const branch = bg.slice(bg.indexOf('if (m.event === "consentgranted")'), bg.indexOf('if (m.event === "consentgranted")') + 600);
+  assert.match(branch, /broadcastWalletEvent\(m\.event, m\.detail, origins\)/);
+  assert.match(branch, /return false;/);
+});

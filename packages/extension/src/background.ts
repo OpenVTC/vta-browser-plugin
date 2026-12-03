@@ -253,7 +253,7 @@ import {
   RUNTIME_APPROVER_STATE,
   RUNTIME_RESOLVE_AGENT_NAME,
   RUNTIME_VERIFY_RP_DID,
-  RUNTIME_WALLET_DEFAULTS,
+  type MediatorConnectionState,
   type MediatorStatusResult,
   type RuntimeTransportHealthResponse,
   type RuntimeRunDiagnosticsRequest,
@@ -322,7 +322,6 @@ import {
   type RuntimeResolveAgentNameResponse,
   type RuntimeVerifyRpDidRequest,
   type RuntimeVerifyRpDidResponse,
-  type RuntimeWalletDefaultsResponse,
   type VerifyRpDidResult,
 } from "./bridge-protocol.js";
 import { relayFailure } from "./relay-failure.js";
@@ -338,7 +337,7 @@ import {
   displayHostFor,
   hasOriginPermission,
 } from "./host-permissions.js";
-import { vetEgressUrl } from "./proxy-url.js";
+import { proxyTargetRefusal, vetEgressUrl } from "./proxy-url.js";
 import { ConsentReplayLedger, replayKey } from "./consent-replay.js";
 import { deliverConsentResult, openConsentWindow, type ConsentDecision } from "./consent-window.js";
 import { parseTriggerLink, outcomeOf, triggerLinkMessage } from "@openvtc/pnm-core/links";
@@ -368,7 +367,7 @@ import {
   type RuntimeSignInStepResponse,
   type OffscreenSignInStepRequest,
 } from "./bridge-protocol.js";
-import { pageFailure } from "./page-error.js";
+import { PageRefusal, pageFailure } from "./page-error.js";
 import { failureLogFields } from "./sign-in-failure.js";
 
 /** Consent-gated requests awaiting their one exempt replay. In-memory by
@@ -474,10 +473,21 @@ async function reloadContentScriptTabs(): Promise<void> {
 async function broadcastWalletEvent(
   event: WalletEventKind,
   detail?: Record<string, unknown>,
+  /** When set, only tabs on these origins. */
+  onlyOrigins?: readonly string[],
 ): Promise<void> {
   const matches = await providerMatchPatterns();
   if (matches.length === 0) return;
-  const tabs = await chrome.tabs.query({ url: matches });
+  const all = await chrome.tabs.query({ url: matches });
+  const tabs = onlyOrigins
+    ? all.filter((t) => {
+        try {
+          return t.url !== undefined && onlyOrigins.includes(new URL(t.url).origin);
+        } catch {
+          return false;
+        }
+      })
+    : all;
   const msg = {
     type: RUNTIME_BROADCAST_EVENT,
     event,
@@ -2308,6 +2318,13 @@ export class HostPermissionError extends Error {
   }
 }
 
+/** Refuse a page's proxied fetch to anywhere but its own origin or its pinned
+ *  relying party (`proxyTargetRefusal`). `origin` is the browser-attested one. */
+async function assertProxyTarget(origin: string, url: string): Promise<void> {
+  const refusal = proxyTargetRefusal(origin, url, (await readOriginPin(origin))?.baseUrl);
+  if (refusal) throw new PageRefusal(refusal, "originNotPermitted");
+}
+
 async function proxyFetch(url: string, init: RequestInit): Promise<Response> {
   // Judged before the grant is checked — see `proxy-url.ts` for what that
   // covers and why it runs first.
@@ -2348,6 +2365,7 @@ async function proxyFetch(url: string, init: RequestInit): Promise<Response> {
 // cross-origin CORS restriction. Read-only, so no consent prompt.
 async function handleApiGet(req: RuntimeApiGetRequest): Promise<RuntimeApiGetResponse> {
   const base = req.params.baseUrl.replace(/\/+$/, "");
+  await assertProxyTarget(req.origin, base + req.params.path);
   const res = await proxyFetch(base + req.params.path, {
     headers: { authorization: `Bearer ${req.params.accessToken}` },
   });
@@ -2369,8 +2387,13 @@ async function handleMediatorStatus(): Promise<RuntimeMediatorStatusResponse> {
   const result = (await chrome.runtime.sendMessage({
     target: OFFSCREEN_TARGET,
     type: OFFSCREEN_GET_STATUS,
-  })) as MediatorStatusResult;
-  return { ok: true, result };
+  })) as { mediators: { mediatorDid: string; state: MediatorConnectionState }[] };
+  // Rebuilt rather than passed through: the offscreen snapshot names each
+  // mediator, and a page is told only how many sessions are in which state.
+  const out: MediatorStatusResult = {
+    mediators: result.mediators.map(({ state }) => ({ state })),
+  };
+  return { ok: true, result: out };
 }
 
 // What the last session build observed per transport, for the wallet's own UI
@@ -3251,19 +3274,6 @@ async function handleSignApproverResponse(
 }
 
 // Operator-configured defaults a page may prefill (e.g. the step-up VTA).
-async function handleWalletDefaults(): Promise<RuntimeWalletDefaultsResponse> {
-  const s = await getSettings();
-  return {
-    ok: true,
-    result: {
-      ...(s.defaultStepUpVtaDid ? { stepUpVtaDid: s.defaultStepUpVtaDid } : {}),
-      ...(s.defaultStepUpVtaMediatorDid
-        ? { stepUpVtaMediatorDid: s.defaultStepUpVtaMediatorDid }
-        : {}),
-    },
-  };
-}
-
 // Does the active VTA have an approver identity, and is its inbox open?
 async function handleApproverState(): Promise<RuntimeApproverStateResponse> {
   const vtaDid = await readActiveVtaDid();
@@ -3907,6 +3917,7 @@ async function bindProfileEntry(
 // Authenticated POST proxied through the wallet (host permission → no CORS).
 async function handleApiPost(req: RuntimeApiPostRequest): Promise<RuntimeApiGetResponse> {
   const base = req.params.baseUrl.replace(/\/+$/, "");
+  await assertProxyTarget(req.origin, base + req.params.path);
   const res = await proxyFetch(base + req.params.path, {
     method: "POST",
     headers: {
@@ -4348,7 +4359,41 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return false;
     }
     (message as { origin?: string }).origin = attested;
+    // A grant the user revoked unregisters the provider, but a copy already
+    // injected keeps running in every open tab of that site until it reloads.
+    // So the grant is checked here, per call, not trusted from registration.
+    if (!isExtensionPageSender(sender)) {
+      void hasOriginPermission(attested).then(
+        (granted) => {
+          if (!granted) {
+            sendResponse({
+              ok: false,
+              error: `${attested} is no longer connected to this wallet`,
+              code: "originNotPermitted",
+            });
+            return;
+          }
+          // A route that answered synchronously, or not at all, returns false;
+          // close the channel for it (a second sendResponse is ignored).
+          if (!routeRuntimeMessage(message, sender, sendResponse, msgType)) sendResponse(undefined);
+        },
+        () => sendResponse({ ok: false, error: "permission check failed", code: "originNotPermitted" }),
+      );
+      return true;
+    }
   }
+
+  return routeRuntimeMessage(message, sender, sendResponse, msgType);
+});
+
+/** Every runtime message past the sender and origin checks above. Returns
+ *  `true` when it will answer asynchronously, as a listener does. */
+function routeRuntimeMessage(
+  message: unknown,
+  sender: chrome.runtime.MessageSender,
+  sendResponse: (response?: unknown) => void,
+  msgType: string | undefined,
+): boolean {
 
   if (msgType === RUNTIME_TRIGGER_LINK_NUMBER) {
     // `origin` was overwritten above with the browser-attested one. Fire and
@@ -4447,18 +4492,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if ((message as { type?: string })?.type === RUNTIME_API_GET) {
     handleApiGet(message as RuntimeApiGetRequest)
       .then(sendResponse)
-      .catch((e: unknown) =>
-        sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) }),
-      );
+      .catch((e: unknown) => sendResponse(pageFailure(e)));
     return true; // async sendResponse
   }
 
   if ((message as { type?: string })?.type === RUNTIME_API_POST) {
     handleApiPost(message as RuntimeApiPostRequest)
       .then(sendResponse)
-      .catch((e: unknown) =>
-        sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) }),
-      );
+      .catch((e: unknown) => sendResponse(pageFailure(e)));
     return true; // async sendResponse
   }
 
@@ -4498,8 +4539,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     // not race the ledger. Only the offscreen inbound path emits this, and only
     // for a notice it accepted from an enrolled VTA.
     if (m.event === "consentgranted") {
+      // Told only to the origins that proposed this payload; a grant nobody's
+      // page asked for (one from the console) is told to no page.
       const digest = m.detail?.payloadDigest;
-      if (typeof digest === "string" && digest) consentReplays.recordGranted(digest);
+      const origins =
+        typeof digest === "string" && digest ? consentReplays.recordGranted(digest) : [];
+      if (origins.length > 0) void broadcastWalletEvent(m.event, m.detail, origins);
+      return false;
     }
     void broadcastWalletEvent(m.event, m.detail);
     return false;
@@ -4996,15 +5042,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
 
-  if ((message as { type?: string })?.type === RUNTIME_WALLET_DEFAULTS) {
-    handleWalletDefaults()
-      .then(sendResponse)
-      .catch((e: unknown) =>
-        sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) }),
-      );
-    return true; // async sendResponse
-  }
-
   if ((message as { type?: string })?.type === RUNTIME_LOGIN) {
     handleLogin(message as RuntimeLoginRequest)
       .then(sendResponse)
@@ -5069,6 +5106,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   return false;
-});
+}
 
 export {};

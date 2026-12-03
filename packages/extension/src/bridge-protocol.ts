@@ -32,7 +32,6 @@ export type BridgeMethod =
   | "apiGet"
   | "apiPost"
   | "mediatorStatus"
-  | "walletDefaults"
   | "signTrustTask"
   | "proxyLogin"
   | "walletProfile"
@@ -149,15 +148,11 @@ export type MediatorConnectionState = "connecting" | "live" | "closed";
 /** Result of `window.vtaWallet.mediatorStatus()` — the wallet's current
  *  warm mediator sessions and their connection state. Lets a demo/RP show
  *  whether the DIDComm transport is already connected. */
+/** What a page learns of the wallet's mediator sessions: how many, and in
+ *  what state. Not which mediators — a mediator DID names the user's agent
+ *  and service provider to every granted site. */
 export interface MediatorStatusResult {
-  mediators: { mediatorDid: string; state: MediatorConnectionState }[];
-}
-
-/** Result of `window.vtaWallet.walletDefaults()` — operator-configured
- *  defaults a page can prefill (e.g. the step-up VTA). */
-export interface WalletDefaultsResult {
-  stepUpVtaDid?: string;
-  stepUpVtaMediatorDid?: string;
+  mediators: { state: MediatorConnectionState }[];
 }
 
 /** Parameters for `window.vtaWallet.signTrustTask(...)`. */
@@ -415,7 +410,6 @@ export const RUNTIME_APPROVE_SESSION_STEP_UP = "vta-wallet/approve-session-step-
 export const RUNTIME_API_GET = "vta-wallet/api-get" as const;
 export const RUNTIME_API_POST = "vta-wallet/api-post" as const;
 export const RUNTIME_MEDIATOR_STATUS = "vta-wallet/mediator-status" as const;
-export const RUNTIME_WALLET_DEFAULTS = "vta-wallet/wallet-defaults" as const;
 export const RUNTIME_SIGN_TRUST_TASK = "vta-wallet/sign-trust-task" as const;
 /** page → background: the step-up approver DID for the pinned RP. */
 export const RUNTIME_APPROVER_IDENTITY = "vta-wallet/approver-identity" as const;
@@ -581,16 +575,6 @@ export interface RuntimeMediatorStatusRequest {
 /** background → content for `mediatorStatus` (sendResponse). */
 export type RuntimeMediatorStatusResponse =
   | { ok: true; result: MediatorStatusResult }
-  | { ok: false; error: string };
-
-/** content → background: query operator-configured wallet defaults. */
-export interface RuntimeWalletDefaultsRequest {
-  type: typeof RUNTIME_WALLET_DEFAULTS;
-}
-
-/** background → content for `walletDefaults` (sendResponse). */
-export type RuntimeWalletDefaultsResponse =
-  | { ok: true; result: WalletDefaultsResult }
   | { ok: false; error: string };
 
 /** content → background: sign a Trust-Task envelope with the holder did:peer. */
@@ -3268,7 +3252,6 @@ export const PAGE_FACING_RUNTIME_TYPES = [
   RUNTIME_API_GET,
   RUNTIME_API_POST,
   RUNTIME_MEDIATOR_STATUS,
-  RUNTIME_WALLET_DEFAULTS,
   RUNTIME_SIGN_TRUST_TASK,
   RUNTIME_VAULT_PROXY_LOGIN_PAGE,
   RUNTIME_WALLET_PROFILE,

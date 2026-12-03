@@ -163,6 +163,9 @@ export class RestChannel implements TrustTaskChannel {
       // The agent this channel is bound to, from its own configuration —
       // never the reply's own `issuer`, which is the claim being checked.
       expectedSigner: this.auth.service.did,
+      // And threaded to this request, addressed to its issuer: a signed reply
+      // the agent sent for some other request is not this request's answer.
+      inReplyTo: envelope,
     });
   }
 

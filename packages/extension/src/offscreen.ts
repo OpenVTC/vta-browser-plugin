@@ -98,10 +98,10 @@ import {
 } from "@openvtc/pnm-core/persona";
 import { webvhDidCreate, webvhServerList } from "@openvtc/pnm-core/webvh";
 import { parseRoomsKeysChanged } from "@openvtc/pnm-core/rooms";
-import { base64url } from "@openvtc/vti-didcomm-js";
+import { base64url, netGuard } from "@openvtc/vti-didcomm-js";
 import { grantCommand } from "./grant-command.js";
 import { forgetInbox, getSettings, inboxFor, inboxToAdopt, setInbox } from "./config.js";
-import { walletNetPolicy } from "./net-policy.js";
+import { isDevBuild, walletNetPolicy } from "./net-policy.js";
 import { isReusable, isSuperseded, retireConnection, startWakeWatch } from "./warm-session-health.js";
 import { loadHolder } from "./holder.js";
 import { rpStepUpExecutorDids } from "./page-task-policy.js";
@@ -1305,7 +1305,13 @@ async function diagnoseMediator(
  *  hides the others. */
 async function runDiagnostics(vtaDid: string): Promise<DiagnosticsReport> {
   // Bounded, and shorter than a real request: someone is watching this run.
-  const fetchImpl = withFetchTimeout(undefined, 8_000);
+  // Guarded like every other dial of an endpoint this wallet did not choose:
+  // the VTA's REST URL comes out of its DID document, and a self-test is not
+  // a reason to reach a host the real path would refuse.
+  const fetchImpl = netGuard.guardedFetch(withFetchTimeout(undefined, 8_000), {
+    ...walletNetPolicy(),
+    label: "self-test endpoint",
+  }) as typeof fetch;
   const origin = extensionOrigin();
   const checks: DiagnosticCheck[] = [];
 
@@ -4745,6 +4751,7 @@ async function doRestLogin(
     baseUrl: req.params.baseUrl,
     rpDid: req.params.rpDid,
     signing: documentSigner ?? signing,
+    allowLoopback: isDevBuild(),
   });
   const rpSession = await loginViaTrustTask({
     sender,

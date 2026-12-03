@@ -17,6 +17,7 @@ import type { TrustTask } from "../vta/protocol.js";
 import { decodeTrustTaskHttpReply } from "../vta/rest-channel.js";
 import { asTaskSigner, signOutboundTask, type ChannelSigner } from "../vta/trust-task.js";
 import { DEFAULT_FETCH_TIMEOUT_MS, isFetchTimeout, withFetchTimeout } from "../http/timeout-fetch.js";
+import { assertPublicHttpsUrl } from "../http/public-endpoint.js";
 
 export interface RpHttpsSenderOptions {
   /** The RP's Trust Task base. Documents are POSTed to `{baseUrl}/trust-tasks`. */
@@ -28,6 +29,10 @@ export interface RpHttpsSenderOptions {
    *  a persona whose key lives at the VTA (a `TaskSigner`). */
   signing: ChannelSigner;
   fetch?: typeof fetch;
+  /** Admit `http:` to a loopback host. For a development build only: the base
+   *  URL is the page's choice, and a page must not be able to point a signed
+   *  document at a service on the user's own machine or network. */
+  allowLoopback?: boolean;
 }
 
 /** Build a sender that carries Trust Tasks to one relying party over HTTPS. */
@@ -39,6 +44,11 @@ export function rpHttpsSender(opts: RpHttpsSenderOptions): TrustTaskSender {
   const signer = asTaskSigner(opts.signing);
   const fetchFn = withFetchTimeout(opts.fetch);
   const url = `${opts.baseUrl.replace(/\/+$/, "")}/trust-tasks`;
+  // The base URL is the page's: https on a public host, or nothing is sent.
+  assertPublicHttpsUrl(url, {
+    allowLoopback: opts.allowLoopback === true,
+    what: "relying party URL",
+  });
 
   return {
     async send<Res>(envelope: TrustTask<unknown>, sendOpts: SendOpts = {}): Promise<Res> {
@@ -59,6 +69,8 @@ export function rpHttpsSender(opts: RpHttpsSenderOptions): TrustTaskSender {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(envelope),
+          // A redirect would carry the signed document to a host nobody vetted.
+          redirect: "error",
         });
       } catch (err) {
         if (isFetchTimeout(err)) {

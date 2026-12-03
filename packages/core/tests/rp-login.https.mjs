@@ -178,3 +178,32 @@ test("the sender refuses a document addressed to another party", async () => {
   );
   assert.equal(rp.calls.length, 0);
 });
+
+test("a base URL that is not https on a public host is refused before anything is sent", () => {
+  for (const baseUrl of ["http://rp.example", "https://10.0.0.1/api", "http://localhost:4040"]) {
+    assert.throws(
+      () => rpHttpsSender({ baseUrl, rpDid: RP.did, signing: HOLDER, fetch: () => assert.fail("dialed") }),
+      /relying party URL/,
+      baseUrl,
+    );
+  }
+  // A development build may reach a local RP.
+  rpHttpsSender({ baseUrl: "http://localhost:4040", rpDid: RP.did, signing: HOLDER, allowLoopback: true });
+});
+
+test("the RP's redirect is refused, not followed", async () => {
+  let init;
+  const sender = rpHttpsSender({
+    baseUrl: BASE,
+    rpDid: RP.did,
+    signing: HOLDER,
+    fetch: async (_u, i) => {
+      init = i;
+      throw new TypeError("redirect");
+    },
+  });
+  await assert.rejects(
+    sender.send({ id: "urn:uuid:r-1", type: CHALLENGE, recipient: RP.did, issuedAt: new Date().toISOString(), payload: {} }),
+  );
+  assert.equal(init?.redirect, "error");
+});

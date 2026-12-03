@@ -29,12 +29,6 @@
     "service_worker": "background.js",
     "type": "module"
   },
-  "web_accessible_resources": [
-    {
-      "resources": ["provider.js"],
-      "matches": ["<all_urls>"]
-    }
-  ],
   "permissions": ["storage", "offscreen", "notifications", "tabs", "scripting", "identity"],
   "optional_host_permissions": ["<all_urls>"]
 }

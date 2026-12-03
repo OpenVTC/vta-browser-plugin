@@ -351,6 +351,18 @@ consent surface that opens its own window — the disclosure prompt did, with no
   reload the tab after granting. Anything that used to read
   `manifest.content_scripts` for a match list must read the grants instead —
   `broadcastWalletEvent` silently reached no tabs when it didn't.
+  The page-world `provider.js` is registered the same way, in the `MAIN`
+  world, and built as an IIFE (`vite.config.provider.ts`): it is **not** a
+  web-accessible resource, because any site could fetch one to detect the
+  wallet. CI fails on `web_accessible_resources` in the packaged manifest. And a
+  page-facing call re-checks the origin's grant every time (`hasOriginPermission`
+  in the listener preamble): a revoked grant unregisters the scripts, but a copy
+  already injected runs until its tab reloads.
+- **A page proxies only to its own relying party.** `apiGet`/`apiPost` reach the
+  page's own origin or the base URL its approved sign-in pinned
+  (`proxyTargetRefusal`), never another granted origin; loopback `http:` is
+  dev-build only. A page learns mediator session *states*, not mediator DIDs,
+  and `consentgranted` goes only to the origins that proposed that payload.
 - **A browser cannot read a `Location` header, so agent-name stage 1 must
   follow the redirect.** `fetch(url, { redirect: "manual" })` returns an
   opaque-redirect response — status 0, no headers — on every host, and when the
