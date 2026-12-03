@@ -4485,7 +4485,7 @@ async function handleInbound(
   } finally {
     const id = typeof message.id === "string" ? message.id : undefined;
     if (id) {
-      await removePendingInbound(new IndexedDBKVStore(), id).catch((err: unknown) => {
+      await removePendingInbound(new IndexedDBKVStore(), { vtaDid, senderDid, id }).catch((err: unknown) => {
         // A failed cleanup is not worth failing the interaction over; the
         // record is bounded and the worst case is one redundant re-drive.
         console.warn("[pnm inbound] could not clear pending record", id, err);

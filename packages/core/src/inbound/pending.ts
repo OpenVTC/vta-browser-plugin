@@ -23,16 +23,56 @@
 
 import type { KVStore } from "../store/kv-store.js";
 
-const PENDING_KEY = "inbound:pending";
+// ## One key per record
+//
+// The records used to live in one array under one key, written by
+// read-modify-write. IndexedDB runs each `get` and `put` in its own transaction
+// and inbound frames are handled concurrently (one socket per agent, plus the
+// approver's, and the transport does not await its frame handler), so two
+// writes could interleave: `remove(A)` reads [A], `put(B)` reads [A] and writes
+// [A, B], `remove(A)` writes [] — and B, already acked to the mediator, was
+// gone. That is the R1.6 loss this store exists to prevent.
+//
+// Now every record is its own key, so each put and remove is one write and
+// nothing a concurrent writer does can undo it. The key carries the agent, the
+// transport-proved sender and the message id, so a message from one sender can
+// never overwrite another's under a reused id.
+//
+// ## Bounded per sender
+//
+// Anyone who can authcrypt to the holder can send to it. The bound used to be
+// one FIFO of 64 across everyone, so a burst from any sender evicted a verified
+// consent request. Now each sender holds at most `MAX_PER_SENDER`, and past the
+// global bound the sender holding the most loses its oldest — a flood evicts
+// the flooder's own records, not the one consent request its agent sent.
 
-/** Bound on retained pending records. The realistic depth is one or two (a
- *  human is deciding); this only stops an unbounded mediator or a persistent
- *  drain failure growing the store without limit. Oldest evicts first — a
- *  stale record is worth less than a fresh one. */
-const MAX_PENDING = 64;
+const PREFIX = "inbound:pending/v2:";
+
+/** Per-sender bound: one sender's backlog. */
+const MAX_PER_SENDER = 16;
+
+/** Global bound across all senders. */
+const MAX_PENDING = 256;
+
+function recordKey(r: { vtaDid: string; senderDid: string; id: string }): string {
+  return `${PREFIX}${r.vtaDid}|${r.senderDid}|${r.id}`;
+}
+
+function senderPrefix(r: { vtaDid: string; senderDid: string }): string {
+  return `${PREFIX}${r.vtaDid}|${r.senderDid}|`;
+}
+
+async function readAll(store: KVStore, keys: string[]): Promise<PendingInbound[]> {
+  const out: PendingInbound[] = [];
+  for (const k of keys) {
+    const v = await store.get<PendingInbound>(k);
+    if (v) out.push(v);
+  }
+  return out.sort((a, b) => a.receivedAt - b.receivedAt);
+}
 
 export interface PendingInbound {
-  /** DIDComm message id — the key, and what `dedup.ts` also records. */
+  /** DIDComm message id. With `vtaDid` and `senderDid`, the record's key. */
   id: string;
   /** The full message, so the interaction can be re-driven from scratch. */
   message: Record<string, unknown>;
@@ -57,16 +97,16 @@ export interface PendingInbound {
  * Call this — and await it — BEFORE the `onInbound` handler resolves, so the
  * ack (and with it the mediator's deletion of its copy) cannot land first.
  *
- * Idempotent by message id: an at-least-once redelivery refreshes the record
- * rather than duplicating it, and never resets `receivedAt`, so a message
- * that keeps being redelivered still ages honestly.
+ * Idempotent per (agent, sender, id): an at-least-once redelivery refreshes the
+ * record rather than duplicating it, and never resets `receivedAt`, so a
+ * message that keeps being redelivered still ages honestly.
  */
 export async function putPendingInbound(
   store: KVStore,
   entry: Omit<PendingInbound, "receivedAt"> & { receivedAt?: number },
 ): Promise<void> {
-  const list = (await store.get<PendingInbound[]>(PENDING_KEY)) ?? [];
-  const existing = list.find((p) => p.id === entry.id);
+  const key = recordKey(entry);
+  const existing = await store.get<PendingInbound>(key);
   const record: PendingInbound = {
     id: entry.id,
     message: entry.message,
@@ -75,15 +115,39 @@ export async function putPendingInbound(
     isApprover: entry.isApprover,
     receivedAt: existing?.receivedAt ?? entry.receivedAt ?? Date.now(),
   };
-  const next = list.filter((p) => p.id !== entry.id);
-  next.push(record);
-  if (next.length > MAX_PENDING) next.splice(0, next.length - MAX_PENDING);
-  await store.put(PENDING_KEY, next);
+  await store.put(key, record);
+  if (!existing) await enforceBounds(store, record);
+}
+
+/** Evict past the per-sender and global bounds, never the record just written. */
+async function enforceBounds(store: KVStore, written: PendingInbound): Promise<void> {
+  const keep = recordKey(written);
+  const own = await store.keys(senderPrefix(written));
+  if (own.length > MAX_PER_SENDER) {
+    const records = (await readAll(store, own)).filter((r) => recordKey(r) !== keep);
+    for (const r of records.slice(0, own.length - MAX_PER_SENDER)) {
+      await store.delete(recordKey(r));
+    }
+  }
+  const all = await store.keys(PREFIX);
+  if (all.length <= MAX_PENDING) return;
+  const records = (await readAll(store, all)).filter((r) => recordKey(r) !== keep);
+  let excess = all.length - MAX_PENDING;
+  while (excess > 0 && records.length > 0) {
+    // The sender holding the most loses its oldest.
+    const counts = new Map<string, number>();
+    for (const r of records) counts.set(senderPrefix(r), (counts.get(senderPrefix(r)) ?? 0) + 1);
+    const [heaviest] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]!;
+    const victim = records.findIndex((r) => senderPrefix(r) === heaviest);
+    const [r] = records.splice(victim, 1);
+    await store.delete(recordKey(r!));
+    excess--;
+  }
 }
 
 /** Every message still outstanding, oldest first. Drain this at startup. */
 export async function listPendingInbound(store: KVStore): Promise<PendingInbound[]> {
-  return (await store.get<PendingInbound[]>(PENDING_KEY)) ?? [];
+  return readAll(store, await store.keys(PREFIX));
 }
 
 /**
@@ -94,9 +158,9 @@ export async function listPendingInbound(store: KVStore): Promise<PendingInbound
  * exists to cover is precisely the one where a prompt is open and the worker
  * dies before the user answers.
  */
-export async function removePendingInbound(store: KVStore, id: string): Promise<void> {
-  const list = (await store.get<PendingInbound[]>(PENDING_KEY)) ?? [];
-  const next = list.filter((p) => p.id !== id);
-  if (next.length === list.length) return; // nothing to write
-  await store.put(PENDING_KEY, next);
+export async function removePendingInbound(
+  store: KVStore,
+  ref: { vtaDid: string; senderDid: string; id: string },
+): Promise<void> {
+  await store.delete(recordKey(ref));
 }
