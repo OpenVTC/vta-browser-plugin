@@ -17,6 +17,8 @@ import {
   buildUvConsentDecision,
   vaultSignGrant,
   vaultSignIdentify,
+  vaultSignKeyAuthorization,
+  isKeyAuthorizationType,
   enrolUvKey,
   prfSealedUvKeyEnrolment,
   uvChallengeBytes,
@@ -106,6 +108,54 @@ test("vault/sign-trust-task/0.2 for a grant: {entryId, unsignedEnvelope, ext[org
   const ch2 = recorder(() => ({ signedEnvelope: {} }));
   await vaultSignGrant(ch2, { holder, service, entryId: "e1", unsignedGrant: grant });
   assert.deepEqual(Object.keys(ch2.sent[0].payload).sort(), ["entryId", "unsignedEnvelope"]);
+});
+
+test("a key authorization goes through vault/sign-trust-task/0.2 with the UV consent, never without", async () => {
+  const authorization = {
+    id: "urn:uuid:7b1c0d2e-0000-4000-8000-000000000001",
+    type: "https://trusttasks.org/spec/auth/signing-key/authorize/0.1",
+    issuer: MEMBER,
+    recipient: VTC,
+    issuedAt: "2026-12-04T12:00:00Z",
+    payload: {
+      signingKeyDid: "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+      identityDid: MEMBER,
+      scope: "console",
+    },
+  };
+  const ch = recorder(() => ({ signedEnvelope: { ...authorization, proof: {} } }));
+  await vaultSignKeyAuthorization(ch, {
+    holder,
+    service,
+    entryId: "e1",
+    unsignedAuthorization: authorization,
+    consent: { remote: true },
+  });
+  assert.equal(ch.sent[0].type, "https://trusttasks.org/spec/vault/sign-trust-task/0.2");
+  assert.deepEqual(ch.sent[0].payload, {
+    entryId: "e1",
+    unsignedEnvelope: authorization,
+    ext: { [EXT_UV_CONSENT]: { remote: true } },
+  });
+});
+
+test("isKeyAuthorizationType matches the authorize slug at any host and version, nothing else", () => {
+  for (const t of [
+    "https://trusttasks.org/spec/auth/signing-key/authorize/0.1",
+    "https://trusttasks.org/spec/auth/signing-key/authorize/0.2",
+    "https://example.org/spec/auth/signing-key/authorize/1.0",
+  ]) {
+    assert.equal(isKeyAuthorizationType(t), true, t);
+  }
+  for (const t of [
+    "https://trusttasks.org/spec/auth/signing-key/enroll/0.2",
+    "https://trusttasks.org/spec/auth/oob/grant/0.3",
+    "auth/signing-key/authorize/0.1",
+    undefined,
+    42,
+  ]) {
+    assert.equal(isKeyAuthorizationType(t), false, String(t));
+  }
 });
 
 test("identify goes through vault/sign-trust-task/0.2 as {entryId, unsignedEnvelope}", async () => {

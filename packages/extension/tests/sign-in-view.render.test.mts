@@ -1147,3 +1147,37 @@ test("Approved closes the window by itself; Declined waits for Close", async () 
   assert.equal(closed, 1);
   await screen.unmount();
 });
+
+test("a key authorization: the review names the key as the phone does, and Authorize runs the passkey", async () => {
+  const { steps, send } = script({
+    prepare: {
+      kind: "key-review",
+      origin: "https://console.example.org",
+      identity: "did:web:alice.example",
+      signingKeyDid: "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+      keyFingerprint: "EGta 2doK",
+      deviceLabel: "Work laptop",
+      keyExpiresAt: Date.parse("2026-12-11T12:00:00Z"),
+    },
+    "grant-digest": { kind: "uv-challenge", challenge: "Q0hBTExFTkdF", vtaDid: "did:webvh:vta" },
+    "respond:approve": { kind: "done", decision: "approve", status: "ok" },
+  });
+  const screen = await render(
+    h(SignInView, { flowId: "f", send, uv: ENROLLED_UV, close: () => {}, purpose: "key-authorization" }),
+  );
+  await screen.settle();
+  assert.match(screen.text(), /Let this key act as you\?/);
+  assert.match(screen.container.querySelector('[data-testid="key-fingerprint"]')!.textContent!, /ending EGta 2doK/);
+  assert.match(screen.text(), /Work laptop/);
+  assert.match(screen.text(), /https:\/\/console\.example\.org asks you to let this key sign as/);
+  assert.match(screen.text(), /Authorizing asks for your passkey\./);
+  await screen.click(screen.container.querySelector('[data-testid="approve"]')!);
+  await screen.settle();
+  assert.deepEqual(
+    steps.map((s) => s.step),
+    ["prepare", "grant-digest", "respond"],
+  );
+  assert.deepEqual(steps[2], { step: "respond", decision: "approve", prfOutputB64u: PRF_B64U });
+  assert.match(screen.text(), /Authorized\. Taking you back to the website/);
+  await screen.unmount();
+});

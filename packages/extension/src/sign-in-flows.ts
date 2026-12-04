@@ -1646,7 +1646,9 @@ export class SignInFlows {
 /** The refusals that leave a grant approval open: the window asks for the PIN
  *  again, or waits on the phone. Times are epoch seconds on the wire, epoch ms
  *  to the window. */
-function uvRetry(err: unknown): SignInStepResult | undefined {
+/** A UV refusal the person can answer without starting again: a wrong PIN, a
+ *  lock, or a phone that has not answered. Shared with key authorizations. */
+export function uvRetry(err: unknown): SignInStepResult | undefined {
   const r = vaultOobRefusalDetail(err);
   switch (r?.code) {
     case OOB_UV_PIN_WRONG:

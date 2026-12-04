@@ -3427,6 +3427,26 @@ export type OffscreenSignInStepRequest = {
   intent?: "join";
 } & SignInStep;
 
+/** background → offscreen: one step of a key authorization's approval
+ *  (`key-authorization-flows.ts`), relayed from the sign-in window. */
+export const OFFSCREEN_KEY_AUTHORIZATION_STEP = "offscreen/key-authorization-step" as const;
+
+export type OffscreenKeyAuthorizationStepRequest = {
+  target: typeof OFFSCREEN_TARGET;
+  type: typeof OFFSCREEN_KEY_AUTHORIZATION_STEP;
+  flowId: string;
+  vtaDid: string;
+  restBaseUrl?: string;
+  /** Present on `prepare` only, from the background's own record. */
+  request?: { origin: string; asDid: string; envelope: Record<string, unknown> };
+} & SignInStep;
+
+/** The step's answer for the window, and — once signed — the authorization
+ *  for the page, which the background keeps from the window. */
+export type OffscreenKeyAuthorizationStepResponse =
+  | { ok: true; result: SignInStepResult; signedEnvelope?: Record<string, unknown> }
+  | { ok: false; error: string };
+
 /** How this browser approves sign-ins at an agent: the kind of UV key the
  *  agent holds for it. */
 export type SignInUvMethod = "prfSealedKey" | "vtaPin" | "remoteApprover";
@@ -3584,6 +3604,26 @@ export type SignInStepResult =
       signingScope?: string[];
       /** How this browser approves at the member's agent. Absent: not set up
        *  yet — the first approval sets it up. */
+      uvMethod?: SignInUvMethod;
+    }
+  /** A community console asks the member's identity to authorize a key it
+   *  holds (`auth/signing-key/authorize`): once enrolled, the key acts as the
+   *  member at that community until it lapses. Approved like a sign-in, with
+   *  the same UV method (`key-authorization-flows.ts`). */
+  | {
+      kind: "key-review";
+      /** The browser-attested origin of the page that asked. */
+      origin: string;
+      /** The identity the key would act as. */
+      identity: string;
+      signingKeyDid: string;
+      /** The key's last eight characters, 4 + 4: what the member's phone shows
+       *  for the same key. */
+      keyFingerprint: string;
+      /** The device the console says holds the key, as it says it. */
+      deviceLabel?: string;
+      /** Epoch ms: when the key's authority ends. Absent: until revoked. */
+      keyExpiresAt?: number;
       uvMethod?: SignInUvMethod;
     }
   /** What the passkey ceremony for the grant is bound to: base64url of the

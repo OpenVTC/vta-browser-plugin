@@ -190,3 +190,38 @@ page number; offering a join from a pasted code; or letting a page send
 removing it are separate storage calls, and two requests carrying one statement
 could otherwise both pass. A step-up statement records the request's
 `sessionId`, and the approve-response must echo exactly it.
+
+# A console's key authorization is approved like a sign-in
+
+A community console that wants a key it holds to act as the member (its own
+console key at enrolment, or "authorize another key") asks the wallet to sign an
+`auth/signing-key/authorize` document `asDid` the member's identity. Once
+enrolled, that key signs as the member at that community until it lapses, so
+the member's agent signs one only with this device's UV decision over the
+unsigned document's digest (`ext["org.openvtc.uv-consent"]`), and each `id`
+once — the same gate as a sign-in grant (the VTA's `oob_sign_in::authorize`).
+Without that decision the agent refuses it.
+
+`handleSignTrustTask` therefore routes an `asDid` signature of any
+`auth/signing-key/authorize` type (`isKeyAuthorizationType`: the slug, at any
+host and version) away from the plain signing prompt, **after** the same
+refusals and origin-pin check every page signature gets, to the sign-in window
+(`?kind=key-authorization`). `key-authorization-flows.ts` runs in the offscreen
+document: `prepare` holds the document to `keyAuthorizationRefusal` (the
+authorize type, issuer = `asDid` = `identityDid`, an Ed25519 `did:key` that is
+not the identity, unsigned, addressed) and shows `key-review` — the key's last
+eight characters as the person's phone shows them, the device label, the end;
+`grant-digest` binds the passkey ceremony to the digest of exactly the document
+sent (`issuer` set to `asDid`); `respond` signs through
+`vaultSignKeyAuthorization` with the passkey, PIN or phone approval, built by
+`uvConsentFor` as for a grant. A decline sends nothing. The background keeps
+the page's document and the signed answer: the window never supplies the
+document and never sees the signature, which goes back only to the page that
+asked. Closing the window is a denial.
+
+**What breaks it:** signing an authorization on the generic prompt (the agent
+refuses it, and a wallet that worked around that would be signing the member's
+authority on a click); letting the window supply or change the document;
+computing the digest over anything but the document sent; or returning the
+signed authorization to the window. `extension/tests/key-authorization-flows.test.mts`,
+`sign-in-view.render.test.mts` and `core/tests/vault.sign-oob.mjs` pin these.

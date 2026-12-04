@@ -39,6 +39,7 @@ import {
 import {
   IndexedDBKVStore,
   isDidKey,
+  isKeyAuthorizationType,
   listPendingInbound,
   STEP_UP_APPROVER_SETUP_REQUIRED,
 } from "@openvtc/pnm-core";
@@ -359,6 +360,9 @@ import {
   RUNTIME_WALLET_READY,
   RUNTIME_SIGN_IN_STEP,
   OFFSCREEN_SIGN_IN_STEP,
+  OFFSCREEN_KEY_AUTHORIZATION_STEP,
+  type OffscreenKeyAuthorizationStepRequest,
+  type OffscreenKeyAuthorizationStepResponse,
   RUNTIME_UV_SETTINGS,
   OFFSCREEN_UV_SETTINGS,
   type RuntimeUvSettingsRequest,
@@ -2982,6 +2986,13 @@ async function handleSignTrustTask(
     recipient,
   );
   if (bindingRefusal) return { ok: false, error: bindingRefusal };
+  // A key authorization signed as an identity is the member enrolling a key
+  // that then acts as them at that community: the agent signs it only with
+  // this device's UV decision, so it is approved in the sign-in window, not on
+  // the plain signing prompt.
+  if (req.params.asDid && isKeyAuthorizationType(label)) {
+    return handleSignKeyAuthorization(req.origin, req.params.asDid, req.params.envelope as Record<string, unknown>);
+  }
   // `requestConsent`, NOT `gatedConsent`.
   //
   // `gatedConsent` short-circuits for a remembered origin and prompts for
@@ -4281,6 +4292,118 @@ async function endSignInFlow(flowId: string): Promise<void> {
   }
 }
 
+// ─── A key authorization approved like a sign-in ───
+//
+// `signTrustTask` with `asDid` for an `auth/signing-key/authorize` document
+// (`key-authorization-flows.ts`). The page's document stays here and goes to
+// the flow at `prepare`; the window drives the UV steps and never sees the
+// signed authorization, which goes back only to the page that asked. Closing
+// the window is a denial.
+
+const KEY_AUTHORIZATION_FLOW_PREFIX = "key-authorization-flow:";
+
+interface KeyAuthorizationFlowRecord {
+  origin: string;
+  asDid: string;
+  envelope: Record<string, unknown>;
+}
+
+/** The page waiting on each key authorization, by flow id. */
+const keyAuthorizationWaiters = new Map<string, (res: RuntimeSignTrustTaskResponse) => void>();
+
+async function handleSignKeyAuthorization(
+  origin: string,
+  asDid: string,
+  envelope: Record<string, unknown>,
+): Promise<RuntimeSignTrustTaskResponse> {
+  const flowId = crypto.randomUUID();
+  const key = `${KEY_AUTHORIZATION_FLOW_PREFIX}${flowId}`;
+  await chrome.storage.session.set({ [key]: { origin, asDid, envelope } satisfies KeyAuthorizationFlowRecord });
+  const url = `${chrome.runtime.getURL("confirm.html")}?kind=key-authorization&flow=${flowId}`;
+  const bounds = await consentWindowBounds(660, 560);
+  return new Promise((resolve) => {
+    let settled = false;
+    const settle = (res: RuntimeSignTrustTaskResponse) => {
+      if (settled) return;
+      settled = true;
+      keyAuthorizationWaiters.delete(flowId);
+      void endKeyAuthorizationFlow(flowId);
+      resolve(res);
+    };
+    keyAuthorizationWaiters.set(flowId, settle);
+    openConsentWindow({
+      url,
+      bounds,
+      deny: () => settle({ ok: false, error: "user denied signing" }),
+      tag: "[pnm key-authorization]",
+      what: "key authorization window",
+    });
+  });
+}
+
+async function endKeyAuthorizationFlow(flowId: string): Promise<void> {
+  const key = `${KEY_AUTHORIZATION_FLOW_PREFIX}${flowId}`;
+  const had = (await chrome.storage.session.get(key))[key] !== undefined;
+  await chrome.storage.session.remove(key);
+  if (!had) return;
+  try {
+    await ensureOffscreenDocument();
+    await chrome.runtime.sendMessage({
+      target: OFFSCREEN_TARGET,
+      type: OFFSCREEN_KEY_AUTHORIZATION_STEP,
+      flowId,
+      vtaDid: "",
+      step: "cancel",
+    } satisfies OffscreenKeyAuthorizationStepRequest);
+  } catch {
+    // The offscreen document is gone, and the flow with it.
+  }
+}
+
+async function handleKeyAuthorizationStep(
+  msg: RuntimeSignInStepRequest,
+  record: KeyAuthorizationFlowRecord,
+): Promise<RuntimeSignInStepResponse> {
+  const settle = keyAuthorizationWaiters.get(msg.flowId);
+  if (!settle) {
+    // The page is no longer waiting (the worker restarted): nothing to sign for.
+    await endKeyAuthorizationFlow(msg.flowId);
+    return {
+      ok: true,
+      result: {
+        kind: "failed",
+        code: "sign-in/out-of-order",
+        message: "This request has ended. Ask the website to authorize the key again.",
+      },
+    };
+  }
+  const active = await readActiveConnection();
+  if (!active.ok) return { ok: false, error: active.error };
+  await ensureOffscreenDocument();
+  const { type: _type, flowId, ...step } = msg;
+  const res = (await chrome.runtime.sendMessage({
+    ...step,
+    target: OFFSCREEN_TARGET,
+    type: OFFSCREEN_KEY_AUTHORIZATION_STEP,
+    flowId,
+    vtaDid: active.conn.vtaDid,
+    ...(active.conn.restBaseUrl ? { restBaseUrl: active.conn.restBaseUrl } : {}),
+    ...(msg.step === "prepare" ? { request: record } : {}),
+  } as OffscreenKeyAuthorizationStepRequest)) as OffscreenKeyAuthorizationStepResponse | undefined;
+  if (!res) return { ok: false, error: "the offscreen document did not answer" };
+  if (!res.ok) return res;
+  const { result, signedEnvelope } = res;
+  if (signedEnvelope) {
+    settle({ ok: true, result: { signedEnvelope, holderDid: record.asDid } });
+  } else if (result.kind === "done") {
+    settle({ ok: false, error: "user denied signing" });
+  } else if (result.kind === "failed") {
+    console.warn("[pnm key-authorization] step failed", { step: msg.step, code: result.code });
+    settle({ ok: false, error: result.message });
+  }
+  return { ok: true, result };
+}
+
 /** Relay the options page's sign-in approval settings to the offscreen
  *  document, with every agent this wallet is onboarded to from the worker's
  *  own record: the page names an agent, never where to reach it. */
@@ -4301,6 +4424,9 @@ async function handleSignInStep(msg: RuntimeSignInStepRequest): Promise<RuntimeS
   const key = `${SIGN_IN_FLOW_PREFIX}${msg.flowId}`;
   const record = (await chrome.storage.session.get(key))[key] as SignInFlowRecord | undefined;
   if (!record) {
+    const kaKey = `${KEY_AUTHORIZATION_FLOW_PREFIX}${msg.flowId}`;
+    const ka = (await chrome.storage.session.get(kaKey))[kaKey] as KeyAuthorizationFlowRecord | undefined;
+    if (ka) return handleKeyAuthorizationStep(msg, ka);
     return {
       ok: true,
       result: { kind: "failed", code: "sign-in/out-of-order", message: "Refresh the code on the website and try again." },

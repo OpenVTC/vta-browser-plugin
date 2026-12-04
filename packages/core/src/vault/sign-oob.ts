@@ -179,15 +179,60 @@ export async function vaultSignGrant(
     unsignedEnvelope: opts.unsignedGrant,
     ...(opts.consent ? { ext: { [EXT_UV_CONSENT]: opts.consent } } : {}),
   };
+  return sendSignWithConsent(channel, opts, payload, "auth/oob/grant");
+}
+
+async function sendSignWithConsent(
+  channel: TrustTaskSender,
+  opts: VaultOobSignOptions,
+  payload: VaultSignGrantPayload,
+  what: string,
+): Promise<TrustTaskEnvelope> {
   const envelope = buildTrustTask(TASK_VAULT_SIGN_TRUST_TASK, payload, {
     issuer: opts.holder.did,
     recipient: opts.service.did,
   });
   const wire = await channel.send<{ signedEnvelope: TrustTaskEnvelope }>(envelope, {
     expectedResponseType: TASK_VAULT_SIGN_TRUST_TASK_RESPONSE,
-    operationLabel: "vault/sign-trust-task/0.2 (auth/oob/grant)",
+    operationLabel: `vault/sign-trust-task/0.2 (${what})`,
   });
   return wire.signedEnvelope;
+}
+
+// ── A console-key authorization (auth/signing-key/authorize) ───────────────
+//
+// A community's console asks the member's identity to authorize a key it
+// holds (`auth/signing-key/authorize/0.1`): once enrolled, that key acts as the
+// member at that community until the authorization lapses. The VTA signs one
+// only with the device's UV decision over its unsigned digest, exactly as a
+// grant approval (`oob_sign_in::authorize`), and signs each `id` once.
+
+/** Whether `type` is an `auth/signing-key/authorize` Type URI, at any host and
+ *  any version: the documents the VTA holds to a UV decision. */
+export function isKeyAuthorizationType(type: unknown): boolean {
+  if (typeof type !== "string") return false;
+  let path: string;
+  try {
+    path = new URL(type).pathname;
+  } catch {
+    return false;
+  }
+  return /^\/spec\/auth\/signing-key\/authorize\/[0-9]+\.[0-9]+$/.test(path);
+}
+
+/** Sign `auth/signing-key/authorize` as the member, with the device's UV
+ *  approval over its digest (see {@link UvConsent}). There is no decline: a
+ *  person who does not approve has nothing signed. */
+export async function vaultSignKeyAuthorization(
+  channel: TrustTaskSender,
+  opts: VaultOobSignOptions & { unsignedAuthorization: TrustTaskEnvelope; consent: UvConsent },
+): Promise<TrustTaskEnvelope> {
+  const payload: VaultSignGrantPayload = {
+    entryId: opts.entryId,
+    unsignedEnvelope: opts.unsignedAuthorization,
+    ext: { [EXT_UV_CONSENT]: opts.consent },
+  };
+  return sendSignWithConsent(channel, opts, payload, "auth/signing-key/authorize");
 }
 
 // ── Enrolling the UV key (device/heartbeat ext org.openvtc.uv-key) ─────────

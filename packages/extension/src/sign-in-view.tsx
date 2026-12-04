@@ -156,6 +156,9 @@ const browserUv: UvPasskeyOps = {
 
 export interface SignInViewProps {
   flowId: string;
+  /** `key-authorization`: the window approves a console's key authorization
+   *  (`key-review`) rather than a sign-in. Only the words differ. */
+  purpose?: "sign-in" | "key-authorization";
   /** Send one step. Injected so the view can be rendered in a test. */
   send?: (step: SignInStep) => Promise<RuntimeSignInStepResponse>;
   /** The passkey operations. Injected for the same reason. */
@@ -170,7 +173,7 @@ export interface SignInViewProps {
   pollMs?: number;
 }
 
-type ReviewResult = Extract<SignInStepResult, { kind: "review" }>;
+type ReviewResult = Extract<SignInStepResult, { kind: "review" } | { kind: "key-review" }>;
 
 /** Screens the window shows on its own, before anything is sent. */
 type LocalScreen =
@@ -717,6 +720,7 @@ const REFUSED_TITLE: Record<
 
 export function SignInView({
   flowId,
+  purpose = "sign-in",
   send,
   uv,
   close,
@@ -834,7 +838,7 @@ export function SignInView({
         res.result.kind === "review"
       )
         setDeadline(res.result.decisionDeadline);
-      if (res.result.kind === "review") setReview(res.result);
+      if (res.result.kind === "review" || res.result.kind === "key-review") setReview(res.result);
       if (res.result.kind !== "uv-challenge" && res.result.kind !== "uv-approvers")
         setScreen(res.result);
       return res.result;
@@ -1020,6 +1024,7 @@ export function SignInView({
     });
   };
 
+  const keyAuth = purpose === "key-authorization";
   const who: Who | undefined = communityName
     ? { community: communityName, origin: portalOrigin }
     : undefined;
@@ -1042,10 +1047,11 @@ export function SignInView({
   switch (screen.kind) {
     case "loading":
       return (
-        <Screen title="Checking this sign-in code…">
+        <Screen title={keyAuth ? "Checking this request…" : "Checking this sign-in code…"}>
           <Message muted>
-            Your wallet is checking who sent this code. Nothing has been sent to
-            anyone yet.
+            {keyAuth
+              ? "Your wallet is reading what the website asked for. Nothing has been signed."
+              : "Your wallet is checking who sent this code. Nothing has been sent to anyone yet."}
           </Message>
         </Screen>
       );
@@ -1787,6 +1793,85 @@ export function SignInView({
         </Screen>
       );
 
+    case "key-review":
+      return (
+        <Screen
+          title="Let this key act as you?"
+          primary={{
+            label: "Authorize",
+            run: () => void approve(),
+            disabled: busy,
+            testId: "approve",
+          }}
+          secondary={{
+            label: "Decline",
+            run: () => void run({ step: "respond", decision: "decline" }),
+            disabled: busy,
+            testId: "decline",
+          }}
+        >
+          <div
+            style={{
+              display: "grid",
+              gap: 6,
+              padding: "12px 14px",
+              borderRadius: radius.md,
+              background: c.raised,
+              border: `1px solid ${c.lineSoft}`,
+              minWidth: 0,
+            }}
+          >
+            <div style={microLabel}>Key</div>
+            <div
+              data-testid="key-fingerprint"
+              style={{ fontFamily: font.mono, fontSize: t.md, fontWeight: 600 }}
+            >
+              ending {screen.keyFingerprint}
+            </div>
+            {screen.deviceLabel && (
+              <div data-testid="key-device" style={{ fontSize: t.sm, color: c.muted, ...wrap }}>
+                On “{screen.deviceLabel}”, as the website names it
+              </div>
+            )}
+          </div>
+          <p style={{ margin: 0, fontSize: t.sm, color: c.muted, ...wrap }}>
+            <span data-testid="key-effect">
+              {screen.origin} asks you to let this key sign as{" "}
+              <ShortDid value={screen.identity} /> there.{" "}
+              {screen.keyExpiresAt !== undefined
+                ? `It can act as you until ${new Date(screen.keyExpiresAt).toLocaleString()}, unless you revoke it.`
+                : "It can act as you there until you revoke it."}
+            </span>{" "}
+            {screen.uvMethod === "vtaPin"
+              ? "Authorizing asks for your PIN."
+              : screen.uvMethod === "remoteApprover"
+                ? "Authorizing asks your phone."
+                : "Authorizing asks for your passkey."}
+          </p>
+          <Note tone="warn">
+            Only authorize a key you just asked for, on a device you control.
+          </Note>
+          {screen.uvMethod === undefined && (
+            <button
+              type="button"
+              data-testid="uv-other"
+              disabled={busy}
+              onClick={() => openChooser(false)}
+              style={{
+                ...button("quiet"),
+                justifySelf: "start",
+                padding: "0 2px",
+                fontSize: t.sm,
+                color: c.accent,
+              }}
+            >
+              Use a PIN or my phone instead
+            </button>
+          )}
+          {note && <Note tone="danger">{note}</Note>}
+        </Screen>
+      );
+
     case "review": {
       const locationUnknown = screen.location === "unknown";
       return (
@@ -1911,7 +1996,9 @@ export function SignInView({
           primary={closeAction}
           escape={closeAction}
         >
-          <Message>Taking you back to the website…</Message>
+          <Message>
+            {keyAuth ? "Authorized. Taking you back to the website…" : "Taking you back to the website…"}
+          </Message>
         </Screen>
       ) : (
         <Screen
@@ -1947,7 +2034,7 @@ export function SignInView({
       return (
         <Screen
           who={who}
-          title="Sign-in stopped"
+          title={keyAuth ? "Key not authorized" : "Sign-in stopped"}
           icon={<StatusIcon tone="danger" />}
           primary={closeAction}
           escape={closeAction}
