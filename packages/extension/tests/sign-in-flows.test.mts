@@ -380,7 +380,7 @@ test("the whole approval, in the contract's order", async () => {
   assert.equal((challenge as { vtaDid: string }).vtaDid, "did:webvh:vta", "names the VTA a first approval encrypts");
 
   const done = await step(w, { step: "respond", decision: "approve", prfOutputB64u: PRF_B64U });
-  assert.deepEqual(done, { kind: "done", decision: "approve", status: "approved" });
+  assert.deepEqual(done, { kind: "done", decision: "approve", status: "approved", agentDid: "did:webvh:vta" });
   // The UV key is enrolled (or confirmed) before the grant, with the same
   // PRF output that then unseals it for the decision.
   const whats = w.vtaCalls.map((c) => c.what);
@@ -617,7 +617,7 @@ test("a pasted code never takes a number from a page: the person types it, at on
   assert.equal(identifyNumber(w), "47", "the typed number, not the page's");
   await step(w, { step: "grant-digest" });
   const done = await step(w, { step: "respond", decision: "approve", prfOutputB64u: PRF_B64U });
-  assert.deepEqual(done, { kind: "done", decision: "approve", status: "approved" });
+  assert.deepEqual(done, { kind: "done", decision: "approve", status: "approved", agentDid: "did:webvh:vta" });
   const grant = (w.sent[2]!.doc as { payload: { grant: { payload: Record<string, unknown> } } }).payload.grant.payload;
   assert.equal(grant.origin, PORTAL, "the grant still names the verified portal origin");
 });
@@ -1458,7 +1458,7 @@ test("vtaPin: a wrong PIN keeps the flow open with the tries left; a lock says u
 
   const challenge = await step(w, { step: "grant-digest" });
   const done = await step(w, { step: "respond", decision: "approve", pin: "246810" });
-  assert.deepEqual(done, { kind: "done", decision: "approve", status: "approved" });
+  assert.deepEqual(done, { kind: "done", decision: "approve", status: "approved", agentDid: "did:webvh:vta" });
   const grants = w.vtaCalls.filter((c) => c.what === "grant");
   const last = grants.at(-1)!.decision as { payloadDigest: string; pin: string };
   assert.equal(last.pin, "246810");
@@ -1543,7 +1543,7 @@ test("remoteApprover: pending with the phone's code, polled with the same grant,
   const again = await step(w, { step: "respond", decision: "approve", remote: true });
   assert.equal(again.kind, "uv-pending");
   const done = await step(w, { step: "respond", decision: "approve", remote: true });
-  assert.deepEqual(done, { kind: "done", decision: "approve", status: "approved" });
+  assert.deepEqual(done, { kind: "done", decision: "approve", status: "approved", agentDid: "did:webvh:vta" });
 
   const grants = w.vtaCalls.filter((c) => c.what === "grant").map((c) => c.decision as { payloadDigest: string; remote: true });
   assert.equal(grants.length, 3);
@@ -1780,6 +1780,7 @@ test("picking another agent's identity signs there: identify and grant go to tha
   assert.equal((challenge as { vtaDid: string }).vtaDid, OTHER, "the UV ceremony is for the agent that signs");
   const done = await step(w, { step: "respond", decision: "approve", prfOutputB64u: PRF_B64U });
   assert.equal(done.kind, "done");
+  assert.equal((done as { agentDid?: string }).agentDid, OTHER, "the background pins the site to this agent");
   assert.deepEqual(w.vtaCalls.filter((c) => c.what === "grant").map((c) => c.agent), [OTHER]);
 });
 

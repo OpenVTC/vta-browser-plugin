@@ -383,6 +383,18 @@ consent surface that opens its own window — the disclosure prompt did, with no
   page-facing call re-checks the origin's grant every time (`hasOriginPermission`
   in the listener preamble): a revoked grant unregisters the scripts, but a copy
   already injected runs until its tab reloads.
+- **A site's operations go to the agent it signed in through, not the active
+  one.** A wallet can hold several agents, and the sign-in window offers every
+  agent's identities, so the identity a site knows may live at an agent that is
+  not active. The origin pin records it (`agentDid`, written by every pin
+  path), and `siteConnection(origin)` in `background.ts` is the one place that
+  turns an origin into an agent: step-up, `signTrustTask` (and the key
+  authorization it routes), `requestTask`, disclosure, `walletProfile` /
+  `proxyLogin`, and every portal gate's `active(origin)`. Reaching for
+  `readActiveConnection()` in a handler that has an origin signs as the wrong
+  identity — the step-up then fails as "addressed to …, not this wallet".
+  A pin with no `agentDid`, or one naming a forgotten agent, falls back to the
+  active agent.
 - **A page proxies only to its own relying party.** `apiGet`/`apiPost` reach the
   page's own origin or the base URL its approved sign-in pinned
   (`proxyTargetRefusal`), never another granted origin; loopback `http:` is

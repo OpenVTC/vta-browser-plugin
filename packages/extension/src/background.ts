@@ -1035,8 +1035,8 @@ const roomOffers = new RoomOffers({
 
 const roomPageGates = new RoomPageGates({
   offers: roomOffers,
-  async active() {
-    const active = await readActiveConnection();
+  async active(origin) {
+    const active = await siteConnection(origin);
     if (!active.ok) return { ok: false, error: active.error, code: "notConnected" };
     return {
       ok: true,
@@ -1137,8 +1137,8 @@ async function requestDirectoryConsent(
 }
 
 const directoryPageGates = new DirectoryPageGates({
-  async active() {
-    const active = await readActiveConnection();
+  async active(origin) {
+    const active = await siteConnection(origin);
     if (!active.ok) return { ok: false, error: active.error, code: "notConnected" };
     return {
       ok: true,
@@ -1202,8 +1202,8 @@ async function requestNotificationConsent(
 }
 
 const notificationsPageGates = new NotificationsPageGates({
-  async active() {
-    const active = await readActiveConnection();
+  async active(origin) {
+    const active = await siteConnection(origin);
     if (!active.ok) return { ok: false, error: active.error, code: "notConnected" };
     return {
       ok: true,
@@ -1254,8 +1254,8 @@ async function requestGitConsent(view: GitConsentView): Promise<{ approved: bool
 }
 
 const gitPageGates = new GitPageGates({
-  async active() {
-    const active = await readActiveConnection();
+  async active(origin) {
+    const active = await siteConnection(origin);
     if (!active.ok) return { ok: false, error: active.error, code: "notConnected" };
     return {
       ok: true,
@@ -1348,8 +1348,8 @@ const ELECTION_VOTE_PREFIX = "election-vote:";
 const ELECTION_DISCLOSED_PREFIX = "election-disclosed:";
 
 const electionsPageGates = new ElectionsPageGates({
-  async active() {
-    const active = await readActiveConnection();
+  async active(origin) {
+    const active = await siteConnection(origin);
     if (!active.ok) return { ok: false, error: active.error, code: "notConnected" };
     return {
       ok: true,
@@ -1670,14 +1670,15 @@ async function runPersonaTask(
  *     claims".
  */
 async function handleDisclose(req: RuntimeDiscloseRequest): Promise<RuntimeDiscloseResponse> {
-  const active = await readActiveConnection();
+  // The agent holding the identity this site signed in as.
+  const active = await siteConnection(req.origin);
   if (!active.ok) return { ok: false, error: active.error };
 
   // Which of the holder's faces this site knows, and the context it lives in.
   // Same resolution `walletProfile` performs, so a site that has signed in
   // discloses as the identity it already signed in as — and a first-time site
   // reaches the identity chooser rather than being answered silently.
-  const resolved = await resolveProfileEntry(req.origin);
+  const resolved = await resolveProfileEntry(req.origin, active.conn);
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!resolved.entryId) {
     return {
@@ -1687,7 +1688,7 @@ async function handleDisclose(req: RuntimeDiscloseRequest): Promise<RuntimeDiscl
         "holder can choose which persona it knows them as",
     };
   }
-  const binding = await personaBindingFor(req.origin, resolved.entryId);
+  const binding = await personaBindingFor(req.origin, resolved.entryId, active.conn);
   if (!binding.ok) return { ok: false, error: binding.error };
 
   const previewed = await runPersonaTask(active.conn, req.origin, PERSONA_PREVIEW, {
@@ -1840,11 +1841,12 @@ async function handleDisclosureStepUpConsent(
 async function personaBindingFor(
   origin: string,
   entryId: string,
+  conn: VaultActive,
 ): Promise<{ ok: true; did: string; contextId: string } | { ok: false; error: string }> {
   const listed = await handleVaultList({
     type: RUNTIME_VAULT_LIST,
     filter: { secretKind: PROFILE_SECRET_KIND, targetOriginPrefix: origin },
-  });
+  }, conn);
   if (!listed.ok) return { ok: false, error: listed.error };
   const entry = listed.result.entries.find((e) => e.id === entryId);
   if (!entry?.principalDid) {
@@ -2031,14 +2033,18 @@ async function handleLogin(req: RuntimeLoginRequest): Promise<RuntimeLoginRespon
   const approved = await gatedConsent(consent);
   if (!approved) return { ok: false, error: "login denied by user" };
 
+  // This login signs in as the active agent's holder or one of its personas,
+  // so the active agent is the one the site's later operations go to.
+  const active = await readActiveConnection();
+  if (!active.ok) return { ok: false, error: active.error };
   if (req.origin) {
-    await pinOrigin(req.origin, req.params.rpDid, req.params.baseUrl);
+    await pinOrigin(req.origin, req.params.rpDid, active.conn.vtaDid, req.params.baseUrl);
   }
 
   // Which identity signs in. A per-site persona when this origin has one, the
   // wallet's own when the operator chose it, and otherwise ask — see
   // `resolveLoginIdentity`.
-  const identity = await resolveLoginIdentity(req.origin, req.params.rpDid, holderDid);
+  const identity = await resolveLoginIdentity(req.origin, req.params.rpDid, holderDid, active.conn);
   if (!identity.ok) return { ok: false, error: identity.error };
 
   // Forward the challenge → authenticate round-trip to offscreen. The holder's
@@ -2047,8 +2053,6 @@ async function handleLogin(req: RuntimeLoginRequest): Promise<RuntimeLoginRespon
   // wallets but threw `WalletLockedError` on encrypted ones, even when
   // offscreen was unlocked.
   await ensureOffscreenDocument();
-  const active = await readActiveConnection();
-  if (!active.ok) return { ok: false, error: active.error };
   const activeVtaDid = active.conn.vtaDid;
   const conn = active.conn;
   const result = (await chrome.runtime.sendMessage({
@@ -2089,6 +2093,7 @@ async function resolveLoginIdentity(
   origin: string | undefined,
   rpDid: string,
   holderDid: string,
+  conn: VaultActive,
 ): Promise<
   { ok: true; entryId?: string; did: string; bound: boolean } | { ok: false; error: string }
 > {
@@ -2099,7 +2104,7 @@ async function resolveLoginIdentity(
   const listed = await handleVaultList({
     type: RUNTIME_VAULT_LIST,
     filter: { secretKind: PROFILE_SECRET_KIND, targetOriginPrefix: origin },
-  });
+  }, conn);
   if (!listed.ok) return { ok: false, error: listed.error };
 
   const decision = decideSiteIdentity(
@@ -2110,7 +2115,7 @@ async function resolveLoginIdentity(
 
   if (decision.kind === "holder") return { ok: true, did: holderDid, bound: false };
   if (decision.kind === "persona") {
-    const did = await principalDidFor(origin, decision.entryId);
+    const did = await principalDidFor(origin, decision.entryId, conn);
     if (!did.ok) return { ok: false, error: did.error };
     return { ok: true, entryId: decision.entryId, did: did.did, bound: false };
   }
@@ -2154,11 +2159,12 @@ async function resolveLoginIdentity(
  */
 async function stepUpIdentity(
   origin: string,
+  conn: VaultActive,
 ): Promise<{ ok: true; entryId?: string } | { ok: false; error: string }> {
   const listed = await handleVaultList({
     type: RUNTIME_VAULT_LIST,
     filter: { secretKind: PROFILE_SECRET_KIND, targetOriginPrefix: origin },
-  });
+  }, conn);
   if (!listed.ok) return { ok: false, error: listed.error };
   const decision = decideSiteIdentity(
     listed.result.entries,
@@ -2197,20 +2203,22 @@ async function handleLoginDidcomm(
   const approved = await gatedConsent(consent);
   if (!approved) return { ok: false, error: "login denied by user" };
 
+  // Signs in as the active agent's identity, so the site's later operations
+  // go to the active agent (see `handleLogin`).
+  const active = await readActiveConnection();
+  if (!active.ok) return { ok: false, error: active.error };
   if (req.origin) {
-    await pinOrigin(req.origin, req.params.controlDid);
+    await pinOrigin(req.origin, req.params.controlDid, active.conn.vtaDid);
   }
 
   // Same question as the REST path, same answer: a per-site persona signs the
   // auth documents when this origin has one. The transport stays the wallet's
   // own — the RP reads the caller off the document's proof, not off who
   // delivered it.
-  const identity = await resolveLoginIdentity(req.origin, req.params.controlDid, holderDid);
+  const identity = await resolveLoginIdentity(req.origin, req.params.controlDid, holderDid, active.conn);
   if (!identity.ok) return { ok: false, error: identity.error };
 
   await ensureOffscreenDocument();
-  const active = await readActiveConnection();
-  if (!active.ok) return { ok: false, error: active.error };
   const offscreenRequest: OffscreenDidcommLoginRequest = {
     target: OFFSCREEN_TARGET,
     type: OFFSCREEN_DIDCOMM_LOGIN,
@@ -2235,11 +2243,6 @@ async function handleLoginDidcomm(
 async function handleApproveSessionStepUp(
   req: RuntimeApproveSessionStepUpRequest,
 ): Promise<RuntimeApproveSessionStepUpResponse> {
-  // Fast-fail without spinning up the offscreen document. Display-only DID
-  // lookup — see handleLoginDidcomm for the background-vs-offscreen rationale.
-  const holderDid = await readActiveHolderDid();
-  if (!holderDid) return { ok: false, error: "no active VTA connection — connect first" };
-
   // NO consent prompt here. The step-up prompt fires mid-flow instead: the
   // offscreen verifies the approve-request the page handed in (proof +
   // enrolled-executor signer + issuer == rpDid + addressed to and naming this
@@ -2250,8 +2253,8 @@ async function handleApproveSessionStepUp(
   //
   // The page opened the step-up with its own session key and sends the
   // decision itself; the wallet is given no session token and contacts no
-  // one. The signer is the active connection's holder — the identity the base
-  // login used — never one the page names.
+  // one. The signer is the identity the base login used, at the agent it
+  // signed in through — never one the page names.
   //
   // Refused before anything is verified or prompted: the page may only have a
   // step-up approved for the RP DID its origin is pinned to by an approved
@@ -2259,13 +2262,16 @@ async function handleApproveSessionStepUp(
   const pin = await readOriginPin(req.origin);
   const bindingRefusal = pageStepUpBindingRefusal(req.origin, pin, req.params?.rpDid);
   if (bindingRefusal) return { ok: false, error: bindingRefusal };
-  const active = await readActiveConnection();
+  // The agent the site signed in through, not whichever is active: the
+  // session's subject is an identity that agent holds, and no other agent can
+  // answer as it.
+  const active = await siteConnection(req.origin);
   if (!active.ok) return { ok: false, error: active.error };
   // The session's subject is whoever signed in: the persona this origin is
   // bound to, when it has one. The step-up must be answered by that same
   // identity, so it is decided the way sign-in decides it — without a
   // picker, which belongs to sign-in alone.
-  const identity = await stepUpIdentity(req.origin);
+  const identity = await stepUpIdentity(req.origin, active.conn);
   if (!identity.ok) return { ok: false, error: identity.error };
   await ensureOffscreenDocument();
   const offscreenRequest: OffscreenApproveSessionStepUpRequest = {
@@ -2763,7 +2769,8 @@ function taskLabel(typeUri: string): string {
 async function handleRequestTask(
   req: RuntimeRequestTaskRequest,
 ): Promise<RuntimeRequestTaskResponse> {
-  const active = await readActiveConnection();
+  // The agent this site signed in through (`siteConnection`).
+  const active = await siteConnection(req.origin);
   if (!active.ok) return { ok: false, error: active.error };
 
   // Worker-mode gate: the user consents to their agent *sending this request to
@@ -2962,7 +2969,9 @@ async function handleRoomFilesPrepare(
 async function handleSignTrustTask(
   req: RuntimeSignTrustTaskRequest,
 ): Promise<RuntimeSignTrustTaskResponse> {
-  const active = await readActiveConnection();
+  // The agent this site signed in through: a signature as the identity the
+  // site knows can only come from the agent that holds it.
+  const active = await siteConnection(req.origin);
   if (!active.ok) return { ok: false, error: active.error };
   if (isApproverSignedResponse(req.params.envelope)) {
     return handleSignApproverResponse(req, active.conn.vtaDid, active.conn.restBaseUrl);
@@ -3531,11 +3540,15 @@ async function handleVerifyRpDid(
 // (metadata view only); we forward to the offscreen doc which loads the
 // holder identity (DOM-bound WebAuthn-PRF unwrap), resolves the VTA's
 // keyAgreement, and runs the auth + trust-task POST round-trip.
-async function handleVaultList(req: RuntimeVaultListRequest): Promise<RuntimeVaultListResponse> {
+async function handleVaultList(
+  req: RuntimeVaultListRequest,
+  /** The agent to ask: a site's own (`siteConnection`), else the active. */
+  conn?: VaultActive,
+): Promise<RuntimeVaultListResponse> {
   // Pull the active VTA's vtaDid + restBaseUrl from the popup's
   // persisted connection store. The popup writes the v3 multi-VTA
   // shape; background reads it via `readActiveConnection`.
-  const active = await readActiveConnection();
+  const active = conn ? { ok: true as const, conn } : await readActiveConnection();
   if (!active.ok) return { ok: false, error: active.error };
 
   await ensureOffscreenDocument();
@@ -3566,6 +3579,40 @@ async function readActiveConnection(): Promise<
   if (!connection) {
     return { ok: false, error: "no active VTA connection — connect first" };
   }
+  return usableConnection(connection);
+}
+
+/**
+ * The agent that answers for `origin`: the one the site's approved sign-in
+ * went through (recorded on its origin pin), while the wallet is still
+ * onboarded to it; otherwise the active agent.
+ *
+ * A site knows the member as an identity one agent holds. Its step-ups, the
+ * signatures it asks for as that identity, and its portal reads have to reach
+ * that agent — sending them to whichever agent is active signs as the wrong
+ * identity or finds none. The pin is written only after an approved sign-in,
+ * in storage content scripts cannot reach (`setAccessLevel`), so a page cannot
+ * steer which agent answers it.
+ */
+async function siteConnection(
+  origin: string | undefined,
+): Promise<{ ok: true; conn: VaultActive } | { ok: false; error: string }> {
+  const agentDid = origin ? (await readOriginPin(origin))?.agentDid : undefined;
+  if (agentDid) {
+    const connection = await readConnectionRaw(agentDid);
+    // Forgotten since: the site signed in through an agent this wallet no
+    // longer holds, so there is no identity to answer as but the active one's.
+    if (connection) return usableConnection(connection);
+  }
+  return readActiveConnection();
+}
+
+function usableConnection(connection: {
+  vtaDid: string;
+  restBaseUrl?: string;
+  mediatorDid?: string;
+  tspMediatorDid?: string;
+}): { ok: true; conn: VaultActive } | { ok: false; error: string } {
   // A usable transport is TSP, DIDComm or REST — vault/context/dids tasks run
   // over whichever the VTA advertises (`buildVtaSession`). Requiring REST
   // blocked DIDComm-only VTAs; requiring REST or DIDComm blocked a did:webs VTA
@@ -3591,6 +3638,14 @@ async function readActiveConnection(): Promise<
  *  first run after upgrade, so background doesn't need a separate
  *  fallback. */
 async function readActiveConnectionRaw(): Promise<
+  { vtaDid: string; restBaseUrl?: string; mediatorDid?: string; tspMediatorDid?: string } | null
+> {
+  return readConnectionRaw();
+}
+
+/** One onboarded agent's connection record, or the active agent's when
+ *  `vtaDid` is omitted; `null` when there is no such agent. */
+async function readConnectionRaw(vtaDid?: string): Promise<
   { vtaDid: string; restBaseUrl?: string; mediatorDid?: string; tspMediatorDid?: string } | null
 > {
   const stored = await chrome.storage.local.get("pnm-connection/v3");
@@ -3619,8 +3674,12 @@ async function readActiveConnectionRaw(): Promise<
     return null;
   }
   const connections = parsed?.state?.connections;
-  if (!connections?.activeVtaDid) return null;
-  const entry = connections.vtas?.[connections.activeVtaDid];
+  const wanted = vtaDid ?? connections?.activeVtaDid;
+  if (!wanted) return null;
+  // Own keys only: a DID that happens to name an inherited property is not an
+  // agent this wallet holds.
+  if (!connections?.vtas || !Object.prototype.hasOwnProperty.call(connections.vtas, wanted)) return null;
+  const entry = connections.vtas[wanted];
   if (!entry?.vtaDid) return null;
   return {
     vtaDid: entry.vtaDid,
@@ -3770,15 +3829,20 @@ async function handleVaultProxyLoginPage(
   // Resolve the entry BEFORE prompting. Which prompt to raise depends on
   // whether this site already has a persona bound, and a page that calls this
   // with no VTA connected should fail without raising one at all.
-  const resolved = await resolveProfileEntry(req.origin, req.params.entryId);
+  //
+  // At the agent this site signed in through — an entry id is that agent's.
+  const site = await siteConnection(req.origin);
+  if (!site.ok) return { ok: false, error: site.error };
+  const resolved = await resolveProfileEntry(req.origin, site.conn, req.params.entryId);
   if (!resolved.ok) return { ok: false, error: resolved.error };
 
   // M5, as in `handleLogin`: a target that differs from the one pinned for
-  // this origin gets the loud prompt, and only an approval pins.
+  // this origin gets the loud prompt, and only an approval pins — with the
+  // agent the sign-in goes through.
   const pin = targetDid ? await checkOriginPin(req.origin, targetDid) : undefined;
   const changedFromRpDid = pin?.rpDidChanged ? pin.pinnedRpDid : undefined;
-  const pinOnApproval = async () => {
-    if (targetDid) await pinOrigin(req.origin, targetDid);
+  const pinOnApproval = async (agentDid: string) => {
+    if (targetDid) await pinOrigin(req.origin, targetDid, agentDid);
   };
 
   if (resolved.entryId) {
@@ -3789,8 +3853,8 @@ async function handleVaultProxyLoginPage(
       ...(changedFromRpDid ? { changedFromRpDid } : {}),
     });
     if (!approved) return { ok: false, error: "proxy-login denied by user" };
-    await pinOnApproval();
-    return dispatchProxyLogin({ ...req.params, entryId: resolved.entryId });
+    await pinOnApproval(site.conn.vtaDid);
+    return dispatchProxyLogin({ ...req.params, entryId: resolved.entryId }, site.conn);
   }
 
   // First sign-in at this site: nothing is bound yet, so the prompt also asks
@@ -3817,13 +3881,17 @@ async function handleVaultProxyLoginPage(
     return { ok: false, error: "proxy-login denied by user" };
   }
 
+  // A new binding is made at the active agent (`bindProfileEntry`), so that is
+  // the agent this site now signs in through.
+  const active = await readActiveConnection();
+  if (!active.ok) return { ok: false, error: active.error };
   const bound = await bindProfileEntry(req.origin, decision.selectedDid, targetDid);
   if (!bound.ok) return { ok: false, error: bound.error };
-  await pinOnApproval();
+  await pinOnApproval(active.conn.vtaDid);
 
   if (decision.remember) await trustOrigin(req.origin, targetDid);
 
-  const result = await dispatchProxyLogin({ ...req.params, entryId: bound.entryId });
+  const result = await dispatchProxyLogin({ ...req.params, entryId: bound.entryId }, active.conn);
   if (!result.ok) {
     // The likeliest cause of a failure on the very first sign-in is the one
     // thing this wallet cannot fix: the relying party has never heard of this
@@ -3867,7 +3935,9 @@ async function handleWalletProfile(
   const target = req.params.target as { kind?: string; did?: string } | undefined;
   const targetDid = target?.kind === "did" ? target.did : undefined;
 
-  const resolved = await resolveProfileEntry(req.origin);
+  const site = await siteConnection(req.origin);
+  if (!site.ok) return { ok: false, error: site.error };
+  const resolved = await resolveProfileEntry(req.origin, site.conn);
   if (!resolved.ok) return { ok: false, error: resolved.error };
 
   if (resolved.entryId) {
@@ -3875,7 +3945,7 @@ async function handleWalletProfile(
     // exists for, which is about to receive it inside an id_token anyway. A
     // prompt here would be asking the operator to re-approve a decision they
     // already made, which is how prompts stop being read.
-    const did = await principalDidFor(req.origin, resolved.entryId);
+    const did = await principalDidFor(req.origin, resolved.entryId, site.conn);
     if (!did.ok) return { ok: false, error: did.error };
     return { ok: true, result: { did: did.did, entryId: resolved.entryId, bound: false } };
   }
@@ -3914,11 +3984,12 @@ async function handleWalletProfile(
 async function principalDidFor(
   origin: string,
   entryId: string,
+  conn: VaultActive,
 ): Promise<{ ok: true; did: string } | { ok: false; error: string }> {
   const listed = await handleVaultList({
     type: RUNTIME_VAULT_LIST,
     filter: { secretKind: PROFILE_SECRET_KIND, targetOriginPrefix: origin },
-  });
+  }, conn);
   if (!listed.ok) return { ok: false, error: listed.error };
   const entry = listed.result.entries.find((e) => e.id === entryId);
   if (!entry?.principalDid) {
@@ -3934,15 +4005,15 @@ async function principalDidFor(
  *  identity and the DIDComm unpacking live. */
 async function dispatchProxyLogin(
   params: ProxyLoginParams & { entryId: string },
+  /** The agent holding `entryId`. */
+  conn: VaultActive,
 ): Promise<RuntimeVaultProxyLoginResponse> {
-  const c = await readActiveConnection();
-  if (!c.ok) return { ok: false, error: c.error };
   await ensureOffscreenDocument();
   return (await chrome.runtime.sendMessage({
     target: OFFSCREEN_TARGET,
     type: OFFSCREEN_VAULT_PROXY_LOGIN,
-    vtaDid: c.conn.vtaDid,
-    restBaseUrl: c.conn.restBaseUrl,
+    vtaDid: conn.vtaDid,
+    restBaseUrl: conn.restBaseUrl,
     body: params,
   })) as RuntimeVaultProxyLoginResponse;
 }
@@ -3961,6 +4032,7 @@ async function dispatchProxyLogin(
  */
 async function resolveProfileEntry(
   origin: string,
+  conn: VaultActive,
   suppliedEntryId?: string,
 ): Promise<{ ok: true; entryId?: string } | { ok: false; error: string }> {
   if (suppliedEntryId) return { ok: true, entryId: suppliedEntryId };
@@ -3972,7 +4044,7 @@ async function resolveProfileEntry(
     // prefix of `https://example.com.evil.test` — so `matchProfileEntry` does
     // the actual match locally, with `===`, on the attested origin.
     filter: { secretKind: PROFILE_SECRET_KIND, targetOriginPrefix: origin },
-  });
+  }, conn);
   if (!listed.ok) return { ok: false, error: listed.error };
 
   const match = matchProfileEntry(listed.result.entries, origin);
@@ -4377,7 +4449,8 @@ async function handleKeyAuthorizationStep(
       },
     };
   }
-  const active = await readActiveConnection();
+  // The agent the console's site signed in through, which holds `asDid`.
+  const active = await siteConnection(record.origin);
   if (!active.ok) return { ok: false, error: active.error };
   await ensureOffscreenDocument();
   const { type: _type, flowId, ...step } = msg;
@@ -4467,7 +4540,7 @@ async function handleSignInStep(msg: RuntimeSignInStepRequest): Promise<RuntimeS
     console.warn("[pnm sign-in] step failed", failureLogFields(msg.step, res.result));
   }
   if (res.ok && res.result.kind === "done" && res.result.decision === "approve") {
-    await pinSignInOrigin(record);
+    await pinSignInOrigin(record, res.result.agentDid);
   }
   if (res.ok && (res.result.kind === "done" || res.result.kind === "refused" ||
       res.result.kind === "not-member" ||
@@ -4501,12 +4574,16 @@ async function signInPinnedDid(origin: string | undefined): Promise<{ pinnedDid?
  * `handleTriggerLinkNumber` does — the flow has already judged expiry, and a
  * link that lapsed while the person approved still names the community.
  */
-async function pinSignInOrigin(record: SignInFlowRecord): Promise<void> {
+async function pinSignInOrigin(record: SignInFlowRecord, agentDid: string | undefined): Promise<void> {
   // A pasted code signed in no page, so there is no origin to pin.
   if (record.pasted || !record.origin) return;
   const parsed = parseTriggerLink(record.link, { now: 0 });
   if (!parsed.ok) return;
-  await pinOrigin(record.origin, parsed.link.from.value);
+  // The agent the flow signed through, which may not be the active one
+  // (#488) — held to the agents this wallet is onboarded to, else the active.
+  const agent = (agentDid ? await readConnectionRaw(agentDid) : null) ?? (await readActiveConnectionRaw());
+  if (!agent) return;
+  await pinOrigin(record.origin, parsed.link.from.value, agent.vtaDid);
 }
 
 
