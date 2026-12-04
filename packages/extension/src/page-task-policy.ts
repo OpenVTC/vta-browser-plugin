@@ -256,8 +256,9 @@ export function isPageRequestable(typeUri: string): boolean {
 // a page or from an extension page — from reaching the agent. The offscreen
 // document checks it before it mints any request (`doRequestTask`).
 //
-// `rooms/keys/file-key` is here too: it is reached only through
-// `@openvtc/pnm-core/rooms/files`, never through a requested task.
+// `rooms/keys/file-key` is refused there too, but not listed here: this module
+// is bundled into `background.js`, where CI forbids that slug. See
+// `offscreen-task-policy.ts`.
 
 export const MATERIAL_TASK_PREFIXES: readonly string[] = [
   `${SPEC}vta/seeds/`,
@@ -266,7 +267,6 @@ export const MATERIAL_TASK_PREFIXES: readonly string[] = [
   `${SPEC}vta/contexts/secrets/`,
   `${SPEC}keys/export-secret/`,
   `${SPEC}keys/set-exportability/`,
-  `${SPEC}rooms/keys/file-key/`,
 ];
 
 /** Why no extension surface may run `typeUri`, or `null`. */

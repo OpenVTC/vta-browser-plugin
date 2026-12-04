@@ -230,10 +230,13 @@ Cross-cutting rules that hold across these areas:
   family refusals (`persona/`, `rooms/`, `messaging/`, …) say which wallet
   method to use instead. Adding a task there is a decision with a test, never
   the absence of a refusal. `signTrustTask` shows the whole envelope it signs.
-- **Key material is refused at run time too.** `materialTaskRefusal`
-  (`vta/seeds/`, `keys/export-secret`, `vta/backup/`, `rooms/keys/file-key`, …)
-  runs in `doRequestTask` before a session is built, for every caller. The CI
-  greps only see URIs in the bundle, never a type string supplied at run time.
+- **Key material is refused at run time too.** `offscreenTaskRefusal`
+  (`materialTaskRefusal` — `vta/seeds/`, `keys/export-secret`, `vta/backup/`, …
+  — plus `rooms/keys/file-key`) runs in `doRequestTask` before a session is
+  built, for every caller. The CI greps only see URIs in the bundle, never a
+  type string supplied at run time. The file-key slug lives in
+  `offscreen-task-policy.ts`, imported only by `offscreen.ts`, because
+  `page-task-policy.ts` is bundled into `background.js`, where CI forbids it.
 - **Extension-page-only messages are gated on `sender.url`**
   (`isExtensionPageSender`), never `sender.id` — content scripts share the id.
 

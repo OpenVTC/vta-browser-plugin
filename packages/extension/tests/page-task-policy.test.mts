@@ -8,6 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { materialTaskRefusal, pageSignRefusal, pageTaskRefusal } from "../src/page-task-policy.ts";
+import { offscreenTaskRefusal } from "../src/offscreen-task-policy.ts";
 
 
 const P = "https://trusttasks.org/spec/persona/";
@@ -155,11 +156,14 @@ test("key material is refused on every path, and no page may request it either",
     "https://trusttasks.org/spec/keys/set-exportability/0.1",
     "https://trusttasks.org/spec/rooms/keys/file-key/0.1",
   ]) {
-    assert.notEqual(materialTaskRefusal(uri), null, uri);
+    assert.notEqual(offscreenTaskRefusal(uri), null, uri);
     assert.notEqual(pageTaskRefusal(uri), null, uri);
     assert.notEqual(pageSignRefusal({ type: uri, recipient: RP }, AGENT), null, uri);
   }
-  assert.equal(materialTaskRefusal("https://trusttasks.org/spec/vta/webvh/dids/update/1.0"), null);
+  assert.equal(offscreenTaskRefusal("https://trusttasks.org/spec/vta/webvh/dids/update/1.0"), null);
+  // The room file key is refused by the offscreen document, never listed in the
+  // module background.js bundles (CI forbids the slug there).
+  assert.equal(materialTaskRefusal("https://trusttasks.org/spec/rooms/keys/file-key/0.1"), null);
 });
 
 test("a page cannot have a task-consent decision signed outside approveDecision", () => {
@@ -291,7 +295,7 @@ const backgroundSrc = readFileSync(new URL("../src/background.ts", import.meta.u
 
 test("doRequestTask refuses key material before it builds a session", () => {
   const body = offscreenSrc.slice(offscreenSrc.indexOf("async function doRequestTask("));
-  const refusal = body.indexOf("materialTaskRefusal(req.params.type)");
+  const refusal = body.indexOf("offscreenTaskRefusal(req.params.type)");
   const session = body.indexOf("getVtaSession(");
   assert.ok(refusal > 0 && refusal < session);
 });

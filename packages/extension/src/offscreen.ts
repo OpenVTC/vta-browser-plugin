@@ -104,7 +104,8 @@ import { forgetInbox, getSettings, inboxFor, inboxToAdopt, setInbox } from "./co
 import { walletNetPolicy } from "./net-policy.js";
 import { isReusable, isSuperseded, retireConnection, startWakeWatch } from "./warm-session-health.js";
 import { loadHolder } from "./holder.js";
-import { materialTaskRefusal, rpStepUpExecutorDids } from "./page-task-policy.js";
+import { rpStepUpExecutorDids } from "./page-task-policy.js";
+import { offscreenTaskRefusal } from "./offscreen-task-policy.js";
 import { WebAuthnPrfSecretWrap } from "./webauthn-prf-wrap.js";
 import type { Transport, TransportHealth, TransportObservation } from "./transports.js";
 import {
@@ -2152,7 +2153,7 @@ async function doRequestTask(req: OffscreenRequestTaskRequest) {
   // Key material is refused here, beside the key that would sign the request,
   // whoever asked: a page, the console, or anything that reached this listener.
   // The CI greps cannot see a type string that arrives at run time.
-  const material = materialTaskRefusal(req.params.type);
+  const material = offscreenTaskRefusal(req.params.type);
   if (material) throw new Error(material);
   const { session, holder, service, didcommConn } = await getVtaSession(
     req.vtaDid,
