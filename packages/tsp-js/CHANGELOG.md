@@ -8,6 +8,11 @@ For history before this file, see `git log` on `packages/tsp-js`.
 
 ## [Unreleased]
 
+## [0.5.0] — keys in custody
+
+Additive: nothing on the wire changes, and raw `Uint8Array` keys work exactly
+as in 0.4.0.
+
 ### Added
 
 - The TSP 1.0 functions take private keys behind capabilities (#459):
@@ -256,5 +261,8 @@ message says what it is, an outbound one has nothing to read, and a dual
   dependencies. Runtime deps are now `@noble/ciphers`, `@noble/curves` and
   `@noble/hashes` only.
 
-[Unreleased]: https://github.com/OpenVTC/vta-browser-plugin/compare/tsp-js-v0.2.0...HEAD
+[Unreleased]: https://github.com/OpenVTC/vta-browser-plugin/compare/tsp-js-v0.5.0...HEAD
+[0.5.0]: https://github.com/OpenVTC/vta-browser-plugin/releases/tag/tsp-js-v0.5.0
+[0.4.0]: https://github.com/OpenVTC/vta-browser-plugin/releases/tag/tsp-js-v0.4.0
+[0.3.0]: https://github.com/OpenVTC/vta-browser-plugin/releases/tag/tsp-js-v0.3.0
 [0.2.0]: https://github.com/OpenVTC/vta-browser-plugin/releases/tag/tsp-js-v0.2.0
