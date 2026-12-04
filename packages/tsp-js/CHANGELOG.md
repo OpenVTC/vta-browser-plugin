@@ -8,6 +8,23 @@ For history before this file, see `git log` on `packages/tsp-js`.
 
 ## [Unreleased]
 
+### Added
+
+- The TSP 1.0 functions take private keys behind capabilities (#459):
+  `PackKeys.senderSigningKey` accepts a `sign.SigningKey` and
+  `UnpackKeys.receiverDecryptionKey` an `hpke.KeyAgreement`, on `pack`,
+  `packWithHops`, `packInvite`, `packAccept`, `packCancel`, `packRouted`,
+  `packNested` and `unpack`. Raw `Uint8Array` keys work as before, including
+  one from another realm (the discriminant is the capability's method, not
+  `instanceof`). A `SigningKey`'s signature is verified under its own
+  `publicKey` before it is attached; a `KeyAgreement`'s DH gets the length and
+  RFC 9180 all-zero checks the raw path gets.
+- `hpke.openBaseWithKeyAgreement` (and `decapWithKeyAgreement` /
+  `openBaseWithKeyAgreement` in `crypto/hpke-noble`): HPKE base-mode open with
+  the recipient's key behind a `KeyAgreement` — the decryption TSP 1.0 uses.
+  Base-mode *sealing* needs no capability form; its only private key is the
+  ephemeral minted per call.
+
 ## [0.4.0] — TSP 1.0
 
 **Breaking on the wire and in the API.** Moves to the released TSP 1.0

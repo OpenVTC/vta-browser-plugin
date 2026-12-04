@@ -103,14 +103,15 @@ export async function openBase(
 
 // ── Pluggable key custody ──
 //
-// The same auth mode, with the local X25519 key behind a capability instead of
-// passed in raw, for custody that never exports a private key. These belong
+// The local X25519 key behind a capability instead of passed in raw, for
+// custody that never exports a private key. These belong
 // here rather than only in `hpke-noble.ts` because `exports` in package.json
 // names `.` and `./hpke` and nothing else: a consumer cannot deep-import the
 // internal module (`ERR_PACKAGE_PATH_NOT_EXPORTED`), so a capability seam that
 // exists only there is one no adapter can reach.
 //
-// Base mode has no local key to hold, so it needs no capability variant.
+// Base-mode *sealing* has no local key to hold (the ephemeral is minted here),
+// so only base-mode *opening* has a capability variant: the recipient's key.
 
 /**
  * A key-agreement capability: the raw X25519 ECDH half of AuthEncap/AuthDecap,
@@ -138,6 +139,20 @@ export async function sealWithKeyAgreement(
   info: Uint8Array,
 ): Promise<SealResult> {
   return noble.sealWithKeyAgreement(plaintext, aad, senderKeyAgreement, recipientPk, info);
+}
+
+/**
+ * HPKE base-mode open with the recipient's key behind a {@link KeyAgreement}.
+ * Same contract as {@link openBase}. This is the decryption TSP 1.0 uses.
+ */
+export async function openBaseWithKeyAgreement(
+  ciphertext: Uint8Array,
+  aad: Uint8Array,
+  enc: Uint8Array,
+  recipientKeyAgreement: noble.KeyAgreement,
+  info: Uint8Array,
+): Promise<Uint8Array> {
+  return noble.openBaseWithKeyAgreement(ciphertext, aad, enc, recipientKeyAgreement, info);
 }
 
 /**

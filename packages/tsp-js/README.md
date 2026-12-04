@@ -162,6 +162,33 @@ import { peekRevision, isRevisionError } from "@openvtc/vti-tsp-js";
 const { major, minor } = peekRevision(bytes);  // 1, 0
 ```
 
+A private key can stay in custody — WebCrypto non-extractable, a platform
+keystore, a KMS. `senderSigningKey` (pack) takes a `sign.SigningKey` and
+`receiverDecryptionKey` (unpack) an `hpke.KeyAgreement` in place of raw bytes,
+on every pack function and on `unpack`:
+
+```ts
+import type { hpke, sign } from "@openvtc/vti-tsp-js";
+
+const signer: sign.SigningKey = {
+  publicKey,                          // Ed25519 public, 32 bytes
+  sign: (message) => keystore.sign(message),            // 64-byte signature
+};
+const decrypter: hpke.KeyAgreement = {
+  publicKey,                          // X25519 public, 32 bytes
+  agree: (peerPublicKey) => keystore.x25519(peerPublicKey), // raw 32-byte DH
+};
+
+await pack(body, senderDid, recipientDid, { senderSigningKey: signer, receiverEncryptionKey });
+await unpack(bytes, { receiverDecryptionKey: decrypter, senderSigningKey: senderPublicKey });
+```
+
+A capability is asked for one signature per pack and one DH per unpack (HPKE-Base
+decap has a single DH term, against the message's encapsulated key). Its output
+is checked as foreign bytes: a signature that does not verify under its own
+`publicKey`, a DH that is not 32 bytes, or the all-zero DH is refused here.
+Raw keys work as before.
+
 Multi-hop routing (seal end-to-end to the final recipient, wrap a routing layer
 sealed to the first hop):
 
@@ -182,8 +209,8 @@ import { packRouted } from "@openvtc/vti-tsp-js";
 | `isTsp` | Ingress classifier — accepts both `0xF8` and `0xFB` framings |
 | `sha256` | Thread-digest helper |
 | `cesr` | Binary CESR frame primitives |
-| `hpke` | RFC 9180 HPKE seal/open — auth mode (`seal`/`open`) and base mode (`sealBase`/`openBase`). Also importable directly as `@openvtc/vti-tsp-js/hpke`. |
-| `sign` | Ed25519 sign/verify |
+| `hpke` | RFC 9180 HPKE seal/open — auth mode (`seal`/`open`) and base mode (`sealBase`/`openBase`), plus the `KeyAgreement` forms (`sealWithKeyAgreement`, `openWithKeyAgreement`, `openBaseWithKeyAgreement`). Also importable directly as `@openvtc/vti-tsp-js/hpke`. |
+| `sign` | Ed25519 sign/verify, and `SigningKey` / `signWithSigningKey` for a key held in custody |
 
 ## Scope
 
