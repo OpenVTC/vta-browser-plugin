@@ -3661,7 +3661,9 @@ export type SignInStepResult =
    *  what the phone shows beside the request; `expiresAt` (epoch ms) is when
    *  the ask lapses. Poll by sending the same `respond` again. */
   | { kind: "uv-pending"; matchCode?: string; expiresAt?: number }
-  | { kind: "done"; decision: "approve" | "decline"; status: string }
+  /** `agentDid`: the agent that signed the decision (the one holding the
+   *  identity), for the background's origin pin. */
+  | { kind: "done"; decision: "approve" | "decline"; status: string; agentDid?: string }
   /** The community — or the member's own VTA — refused with a stable code
    *  (R3.7). `stage`, `party` and `cause` say where, for the window's
    *  "Details" line and the background's console; they never change what the

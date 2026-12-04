@@ -44,6 +44,8 @@ const ORIGIN = "https://rp.example";
 const RP = "did:webvh:QmExampleScid:rp.example";
 const OTHER_RP = "did:webvh:QmOtherScid:attacker.example";
 const BASE = "https://api.rp.example/v1";
+const AGENT = "did:webvh:QmAgent:vta.example";
+const OTHER_AGENT = "did:webvh:QmOtherAgent:vta.example";
 
 function reset() {
   for (const k of Object.keys(area)) delete area[k];
@@ -51,7 +53,7 @@ function reset() {
 
 async function pinned() {
   reset();
-  await pinOrigin(ORIGIN, RP, BASE);
+  await pinOrigin(ORIGIN, RP, AGENT, BASE);
 }
 
 // ── signTrustTask ───────────────────────────────────────────────────────────
@@ -116,7 +118,7 @@ test("a step-up approval naming another RP DID is refused", async () => {
 
 test("a step-up approval needs no base URL: the wallet contacts no one for it", async () => {
   reset();
-  await pinOrigin(ORIGIN, RP); // a DIDComm login, which names no base URL
+  await pinOrigin(ORIGIN, RP, AGENT); // a DIDComm login, which names no base URL
   assert.equal(pageStepUpBindingRefusal(ORIGIN, await readOriginPin(ORIGIN), RP), null);
 });
 
@@ -149,10 +151,25 @@ test("a login that names another base URL is flagged as a change", async () => {
 
 test("a login without a base URL keeps the pinned one for the same RP, and drops it for another", async () => {
   await pinned();
-  await pinOrigin(ORIGIN, RP);
-  assert.deepEqual(await readOriginPin(ORIGIN), { rpDid: RP, baseUrl: BASE });
-  await pinOrigin(ORIGIN, OTHER_RP);
-  assert.deepEqual(await readOriginPin(ORIGIN), { rpDid: OTHER_RP });
+  await pinOrigin(ORIGIN, RP, AGENT);
+  assert.deepEqual(await readOriginPin(ORIGIN), { rpDid: RP, baseUrl: BASE, agentDid: AGENT });
+  await pinOrigin(ORIGIN, OTHER_RP, AGENT);
+  assert.deepEqual(await readOriginPin(ORIGIN), { rpDid: OTHER_RP, agentDid: AGENT });
+});
+
+test("the pin records the agent the sign-in went through, and the latest sign-in's wins", async () => {
+  // The site's later operations are routed to this agent (`siteConnection`),
+  // so a sign-in through another agent moves them there.
+  await pinned();
+  assert.equal((await readOriginPin(ORIGIN))!.agentDid, AGENT);
+  await pinOrigin(ORIGIN, RP, OTHER_AGENT);
+  assert.equal((await readOriginPin(ORIGIN))!.agentDid, OTHER_AGENT);
+});
+
+test("a pin written before the agent was recorded reads as no agent (the active one answers)", async () => {
+  reset();
+  area[`origin-pin:${ORIGIN}`] = { rpDid: RP, pinnedAt: 1 };
+  assert.deepEqual(await readOriginPin(ORIGIN), { rpDid: RP });
 });
 
 test("base URLs normalize to one spelling, and refuse what is not a plain base", () => {

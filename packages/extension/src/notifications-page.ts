@@ -75,7 +75,9 @@ export interface ActiveVta {
 }
 
 export interface NotificationsPageDeps {
-  active(): Promise<{ ok: true; vta: ActiveVta } | { ok: false; error: string; code?: PageErrorCode }>;
+  /** The agent that answers `origin`: the one its sign-in went through, else
+   *  the active one. Omitted for a wallet surface with no page behind it. */
+  active(origin?: string): Promise<{ ok: true; vta: ActiveVta } | { ok: false; error: string; code?: PageErrorCode }>;
   offscreen(vta: ActiveVta, op: OffscreenNotificationsPageOp): Promise<OffscreenNotificationsPageResponse>;
   /** Whether the wallet holds a host permission for `url`'s origin. */
   canReach(url: string): Promise<boolean>;
@@ -184,7 +186,7 @@ export class NotificationsPageGates {
 
   /** Gates 2 and 3. */
   private async admit(origin: string, p: { hostDid: string; member?: string }): Promise<{ vta: ActiveVta; member: string }> {
-    const active = await this.deps.active();
+    const active = await this.deps.active(origin);
     if (!active.ok) throw new NotificationsPageRefusal(active.error, active.code ?? "notConnected");
     const vta = active.vta;
     const { portalOrigin, endpoint } = await this.portal(vta, p.hostDid);

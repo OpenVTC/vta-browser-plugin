@@ -40,6 +40,10 @@ interface OriginPinRecord {
   /** Normalized RP API base the REST login was approved for. Absent when
    *  the pin was seeded by a DIDComm login, which names no base URL. */
   baseUrl?: string;
+  /** The agent (VTA) the approved sign-in signed in through — the one that
+   *  holds the identity this site knows. Absent on a pin written before this
+   *  was recorded, which reads as "the active agent". */
+  agentDid?: string;
   pinnedAt: number;
 }
 
@@ -47,6 +51,8 @@ interface OriginPinRecord {
 export interface OriginPin {
   rpDid: string;
   baseUrl?: string;
+  /** See {@link OriginPinRecord.agentDid}. */
+  agentDid?: string;
 }
 
 export interface OriginPinStatus {
@@ -111,6 +117,7 @@ export async function readOriginPin(origin: string): Promise<OriginPin | undefin
   return {
     rpDid: record.rpDid,
     ...(typeof record.baseUrl === "string" ? { baseUrl: record.baseUrl } : {}),
+    ...(typeof record.agentDid === "string" && record.agentDid !== "" ? { agentDid: record.agentDid } : {}),
   };
 }
 
@@ -133,10 +140,16 @@ async function readRecord(origin: string): Promise<OriginPinRecord | undefined> 
  * (DIDComm) keeps the base URL already pinned for the same `rpDid`, and
  * drops it when the `rpDid` changed — a base URL approved for one RP is
  * not approved for another.
+ *
+ * `agentDid` is the agent the sign-in went through: every later operation the
+ * site asks for (a step-up, a signature as its identity, a portal read) is
+ * answered by that agent, not whichever one is active. Required, so no sign-in
+ * path can pin an origin without saying whose identity it signed in.
  */
 export async function pinOrigin(
   origin: string,
   rpDid: string,
+  agentDid: string,
   baseUrl?: string,
 ): Promise<void> {
   let pinnedBase: string | undefined;
@@ -148,6 +161,7 @@ export async function pinOrigin(
   }
   const record: OriginPinRecord = {
     rpDid,
+    agentDid,
     ...(pinnedBase ? { baseUrl: pinnedBase } : {}),
     pinnedAt: Date.now(),
   };

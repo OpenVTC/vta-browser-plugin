@@ -1594,6 +1594,9 @@ export class SignInFlows {
       decision,
       status:
         typeof reply.payload?.status === "string" ? reply.payload.status : "ok",
+      // The agent that signed: the background pins the site to it, so the
+      // site's later operations reach the identity it signed in as.
+      agentDid: flow.vtaDid,
     };
   }
 

@@ -99,7 +99,9 @@ export interface PortLike {
 }
 
 export interface RoomPageBackgroundDeps {
-  active(): Promise<{ ok: true; vta: ActiveVta } | { ok: false; error: string; code?: PageErrorCode }>;
+  /** The agent that answers `origin`: the one its sign-in went through, else
+   *  the active one. Omitted for a wallet surface with no page behind it. */
+  active(origin?: string): Promise<{ ok: true; vta: ActiveVta } | { ok: false; error: string; code?: PageErrorCode }>;
   offscreen(vta: ActiveVta, op: OffscreenRoomsPageOp): Promise<OffscreenRoomsPageResponse>;
   /** Whether the wallet holds a host permission for `url`'s origin. */
   canReach(url: string): Promise<boolean>;
@@ -247,7 +249,7 @@ export class RoomPageGates {
     hostDid: string,
     opts: { needReach: boolean },
   ): Promise<{ vta: ActiveVta; endpoint: string }> {
-    const active = await this.deps.active();
+    const active = await this.deps.active(origin);
     if (!active.ok) throw new RoomPageRefusal(active.error, active.code ?? "notConnected");
     const { portalOrigin, endpoint } = await this.portal(active.vta, hostDid);
     const refusal = portalRefusal(origin, hostDid, portalOrigin);
