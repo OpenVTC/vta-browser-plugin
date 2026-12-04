@@ -307,3 +307,15 @@ test("a grant is refused for a document that does not hold the room open", () =>
   assert.equal(s.grant(scope, TAB), false);
   assert.equal(s.list().length, 0);
 });
+
+test("writes started together cannot all slip under the rate", async () => {
+  // `cover` used to check the rate and `used` record it after the write's
+  // await, so a burst all read "under the limit" and all went unasked.
+  const h = harness();
+  await granted(h); // the granting message counts as one
+  const n = h.prompts.length;
+  const burst = SESSION_GRANT_RATE_LIMIT + 3;
+  await Promise.all(Array.from({ length: burst }, (_, i) => message(h, TAB, `b${i}`)));
+  // One slot was already used by the granting message.
+  assert.equal(h.prompts.length - n, burst - (SESSION_GRANT_RATE_LIMIT - 1));
+});

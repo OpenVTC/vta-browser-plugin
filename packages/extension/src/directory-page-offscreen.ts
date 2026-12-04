@@ -279,15 +279,21 @@ export async function runDirectoryPageOp(
         types: [...c.types],
         ...(c.validUntil ? { validUntil: c.validUntil } : {}),
       }));
-    if (candidates.length === 0) {
-      throw new PageRefusal(
-        ask.issuers
-          ? `Your wallet holds no ${ask.credentialType} from an issuer ${name} accepts for ${ask.fields.map((f) => f.label).join(", ")}.`
-          : `Your wallet holds no ${ask.credentialType} to verify ${ask.fields.map((f) => f.label).join(", ")} with.`,
-        "credentialNotHeld",
-      );
-    }
-    const prepared: PreparedPresent = { communityName: name, fields: ask.fields, claims: ask.claims, candidates };
+    // None held is not a refusal here: the gate still opens the window, so the
+    // page cannot learn which credentials the member holds from whether it did.
+    const prepared: PreparedPresent = {
+      communityName: name,
+      fields: ask.fields,
+      claims: ask.claims,
+      candidates,
+      ...(candidates.length === 0
+        ? {
+            notHeld: ask.issuers
+              ? `Your wallet holds no ${ask.credentialType} from an issuer ${name} accepts for ${ask.fields.map((f) => f.label).join(", ")}.`
+              : `Your wallet holds no ${ask.credentialType} to verify ${ask.fields.map((f) => f.label).join(", ")} with.`,
+          }
+        : {}),
+    };
     return prepared;
   }
 

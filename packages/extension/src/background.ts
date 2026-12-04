@@ -56,7 +56,7 @@ import type { PageSession } from "./room-session-grant.js";
 import {
   DIRECTORY_CONSENT_PREFIX,
   DirectoryPageGates,
-  MARKS_GRANT_PREFIX,
+  marksGrantKey,
   type DirectoryConsentView,
   type MarksGrant,
 } from "./directory-page.js";
@@ -341,6 +341,7 @@ import {
   hasOriginPermission,
 } from "./host-permissions.js";
 import { proxyTargetRefusal, vetEgressUrl } from "./proxy-url.js";
+import { displayText } from "./prompt-text.js";
 import { ConsentReplayLedger, replayKey } from "./consent-replay.js";
 import { deliverConsentResult, openConsentWindow, type ConsentDecision } from "./consent-window.js";
 import { parseTriggerLink, outcomeOf, triggerLinkMessage } from "@openvtc/pnm-core/links";
@@ -1155,13 +1156,13 @@ const directoryPageGates = new DirectoryPageGates({
   prompt: requestDirectoryConsent,
   // The member's leave for a community's portal to show their marks: asked
   // once, kept until they withdraw it (manager → People).
-  async marksGrant(hostDid) {
-    const key = `${MARKS_GRANT_PREFIX}${hostDid}`;
+  async marksGrant(scope) {
+    const key = marksGrantKey(scope);
     const got = (await chrome.storage.local.get(key)) as Record<string, unknown>;
     return (got[key] as MarksGrant | undefined) ?? null;
   },
   async saveMarksGrant(grant) {
-    await chrome.storage.local.set({ [`${MARKS_GRANT_PREFIX}${grant.hostDid}`]: grant });
+    await chrome.storage.local.set({ [marksGrantKey(grant)]: grant });
   },
   now: () => Date.now(),
 });
@@ -3121,6 +3122,10 @@ async function handleApproveStepUp(
   const params = req.params;
   const refusal = await approverAudienceGate(req.origin, params?.audience);
   if (refusal) return { ok: false, error: refusal };
+  const stepUpReason = params?.request?.reason;
+  if (stepUpReason !== undefined && (typeof stepUpReason !== "string" || stepUpReason.length > 500)) {
+    return { ok: false, error: "request.reason must be a string of at most 500 characters" };
+  }
   // Every refusal the request can earn, before a human sees anything: the
   // approver offered, `boundTo` the digest of the operation shown.
   const check = await stepUpApproverOp({ op: "check-step-up", params });
@@ -3131,7 +3136,7 @@ async function handleApproveStepUp(
     audience: params.audience,
     approverDid: String(check.result.approverDid),
     subject: String(params.request.subject),
-    reason: typeof params.request.reason === "string" ? params.request.reason : "",
+    reason: typeof stepUpReason === "string" ? displayText(stepUpReason) : "",
     operation: { type: params.operation.type, payload: params.operation.payload },
     challenge: String(params.request.challenge),
     boundTo: String(check.result.boundTo),
@@ -3151,6 +3156,7 @@ async function handleApproveStepUp(
     subject: String(params.request.subject),
     challenge: String(params.request.challenge),
     expiresAt: Date.now() + ISSUED_STATEMENT_TTL_MS,
+    ...(typeof params.request.sessionId === "string" ? { sessionId: params.request.sessionId } : {}),
   };
   await chrome.storage.session.set({ [`${ISSUED_STATEMENT_PREFIX}${String(statement.id)}`]: issued });
   return { ok: true, result: { statement, approverDid: String(signed.result.approverDid) } };
@@ -3225,7 +3231,7 @@ async function handleApproveDecision(
     challenge: params.decision.challenge,
     boundTo: String(check.result.boundTo),
     decision: params.decision.decision,
-    ...(reason !== undefined ? { reason } : {}),
+    ...(reason !== undefined ? { reason: displayText(reason) } : {}),
     ...(summary !== undefined ? { summary } : {}),
     ...(params.action.actionId !== undefined ? { actionId: params.action.actionId } : {}),
   });
@@ -3254,6 +3260,25 @@ async function handleApproveDecision(
   return { ok: true, result: { statement, approverDid: String(signed.result.approverDid) } };
 }
 
+// Statements being spent right now. Claimed synchronously, before the first
+// `await`: the read of the issued record and its removal are separate storage
+// calls, and two requests carrying one statement could otherwise both read it
+// before either removed it — one approval, two signatures. A spent statement
+// stays claimed (its record is gone anyway); a refused one is released.
+const statementsInFlight = new Set<string>();
+const STATEMENT_IN_USE = "that approver statement is already being used";
+
+function claimStatement(key: string | undefined): boolean {
+  if (key === undefined) return true; // refused below: there is no statement
+  if (statementsInFlight.has(key)) return false;
+  statementsInFlight.add(key);
+  return true;
+}
+
+function releaseStatement(key: string | undefined): void {
+  if (key !== undefined) statementsInFlight.delete(key);
+}
+
 // The task-consent decision 0.2 around a statement `approveDecision` just
 // issued: signed once, without a second prompt, exactly when it carries that
 // statement unchanged with what the human was shown. Any decision claiming
@@ -3265,16 +3290,23 @@ async function handleSignApproverDecision(
 ): Promise<RuntimeSignTrustTaskResponse> {
   const id = decisionStatementId(req.params.envelope);
   const key = id ? `${ISSUED_STATEMENT_PREFIX}${id}` : undefined;
-  const issued = key
-    ? ((await chrome.storage.session.get(key))[key] as IssuedApproverStatement | undefined)
-    : undefined;
-  const refusal = decisionResponseRefusal(req.params.envelope, issued, req.origin, req.params.asDid);
-  if (refusal) return { ok: false, error: refusal };
-  const recipient = (req.params.envelope as { recipient: string }).recipient;
-  const bindingRefusal = pageSignBindingRefusal(req.origin, await readOriginPin(req.origin), recipient);
-  if (bindingRefusal) return { ok: false, error: bindingRefusal };
-  // Spent before signing: the statement backs one decision, once.
-  await chrome.storage.session.remove(key!);
+  if (!claimStatement(key)) return { ok: false, error: STATEMENT_IN_USE };
+  let spent = false;
+  try {
+    const issued = key
+      ? ((await chrome.storage.session.get(key))[key] as IssuedApproverStatement | undefined)
+      : undefined;
+    const refusal = decisionResponseRefusal(req.params.envelope, issued, req.origin, req.params.asDid);
+    if (refusal) return { ok: false, error: refusal };
+    const recipient = (req.params.envelope as { recipient: string }).recipient;
+    const bindingRefusal = pageSignBindingRefusal(req.origin, await readOriginPin(req.origin), recipient);
+    if (bindingRefusal) return { ok: false, error: bindingRefusal };
+    // Spent before signing: the statement backs one decision, once.
+    await chrome.storage.session.remove(key!);
+    spent = true;
+  } finally {
+    if (!spent) releaseStatement(key);
+  }
   await ensureOffscreenDocument();
   return (await chrome.runtime.sendMessage({
     target: OFFSCREEN_TARGET,
@@ -3298,17 +3330,24 @@ async function handleSignApproverResponse(
 ): Promise<RuntimeSignTrustTaskResponse> {
   const id = approverResponseStatementId(req.params.envelope);
   const key = id ? `${ISSUED_STATEMENT_PREFIX}${id}` : undefined;
-  const issued = key
-    ? ((await chrome.storage.session.get(key))[key] as IssuedApproverStatement | undefined)
-    : undefined;
-  const refusal = approverResponseRefusal(req.params.envelope, issued, req.origin, req.params.asDid);
-  if (refusal) return { ok: false, error: refusal };
-  const recipient = (req.params.envelope as { recipient: string }).recipient;
-  const bindingRefusal = pageSignBindingRefusal(req.origin, await readOriginPin(req.origin), recipient);
-  if (bindingRefusal) return { ok: false, error: bindingRefusal };
-  // Spent before signing: a second request for the same statement finds
-  // nothing, whatever happens to this one.
-  await chrome.storage.session.remove(key!);
+  if (!claimStatement(key)) return { ok: false, error: STATEMENT_IN_USE };
+  let spent = false;
+  try {
+    const issued = key
+      ? ((await chrome.storage.session.get(key))[key] as IssuedApproverStatement | undefined)
+      : undefined;
+    const refusal = approverResponseRefusal(req.params.envelope, issued, req.origin, req.params.asDid);
+    if (refusal) return { ok: false, error: refusal };
+    const recipient = (req.params.envelope as { recipient: string }).recipient;
+    const bindingRefusal = pageSignBindingRefusal(req.origin, await readOriginPin(req.origin), recipient);
+    if (bindingRefusal) return { ok: false, error: bindingRefusal };
+    // Spent before signing: a second request for the same statement finds
+    // nothing, whatever happens to this one.
+    await chrome.storage.session.remove(key!);
+    spent = true;
+  } finally {
+    if (!spent) releaseStatement(key);
+  }
   await ensureOffscreenDocument();
   return (await chrome.runtime.sendMessage({
     target: OFFSCREEN_TARGET,

@@ -513,12 +513,18 @@ test("a ticket the member declines under a credential roll presents nothing", as
   assert.equal(h.asked.some((o) => o.op === "takeTicket"), false);
 });
 
-test("a member holding no membership of the roll's party is told so, before any window", async () => {
+test("a member holding no membership of the roll's party sees a window, and the page a decline", async () => {
+  // Refusing before any window, where a holder gets one, told any portal
+  // whether this member holds a party's credential.
   const h = harness({ rollOf: { memberOf: PARTY, memberOfKind: "memberParty" }, held: false });
   const res = await h.gates.handle(PORTAL, { op: "takeTicket", hostDid: HOST, electionId: "agm-2027" });
   assert.equal(res.ok, false);
-  assert.match((res as { error: string }).error, /don't hold one, so you are not a member of that party/);
-  assert.equal(h.prompts.length, 0);
+  assert.equal((res as { code?: string }).code, "declined");
+  assert.equal((res as { error: string }).error, "You did not take a ticket.");
+  const w = h.prompts.at(-1) as Extract<ElectionConsentView, { kind: "disclose" }>;
+  assert.equal(w.kind, "disclose");
+  assert.equal(w.notHeld, true);
+  assert.equal(h.asked.some((o) => o.op === "takeTicket"), false);
 });
 
 test("a ticket under any other roll presents nothing and checks no membership", async () => {
@@ -559,12 +565,16 @@ test("an unknown election with no party named is not presented for", async () =>
   assert.equal(h.asked.some((o) => o.op === "membership"), false);
 });
 
-test("a party the member holds no membership of is not asked about", async () => {
-  const h = harness({ unknownUnlessPresenting: true, held: false });
-  const res = await h.gates.handle(PORTAL, { op: "show", hostDid: HOST, electionId: "agm-2027", memberOf: PARTY });
-  assert.equal(res.ok, false);
-  assert.match((res as { error: string }).error, /not a member of that party/);
-  assert.equal(h.prompts.length, 0);
+test("a party the member holds no membership of: a window anyway, and the answer a Cancel gets", async () => {
+  const held = harness({ unknownUnlessPresenting: true, approve: false });
+  const notHeld = harness({ unknownUnlessPresenting: true, held: false, approve: true });
+  const a = await held.gates.handle(PORTAL, { op: "show", hostDid: HOST, electionId: "agm-2027", memberOf: PARTY });
+  const b = await notHeld.gates.handle(PORTAL, { op: "show", hostDid: HOST, electionId: "agm-2027", memberOf: PARTY });
+  // Identical to the page, whatever the member pressed in the not-held window.
+  assert.deepEqual(b, a);
+  assert.equal(notHeld.prompts.length, 1);
+  assert.equal((notHeld.prompts[0] as { notHeld?: true }).notHeld, true);
+  assert.equal(notHeld.asked.filter((o) => o.op === "show").length, 1, "never read presenting");
 });
 
 test("once chosen, later reads of that election present without asking again — the cast's included", async () => {
@@ -772,12 +782,17 @@ test("vti_vot_025: under a credential roll the window says what each claim prese
   assert.equal(take.presentFor, rollOf.memberOf);
 });
 
-test("a roll the member holds no membership for is notEligible, and asks nothing", async () => {
+test("a roll the member holds no membership for is shown in the window, and told only if they let it", async () => {
   const rollOf = { memberOf: "did:webvh:QmGroup:acme.example", memberOfKind: "communityGroup" as const };
-  const h = harness({ ticketHeld: false, rollOf, held: false });
-  const res = await h.gates.handle(PORTAL, batch(["agm-2027"]));
+  const told = harness({ ticketHeld: false, rollOf, held: false });
+  const res = await told.gates.handle(PORTAL, batch(["agm-2027"]));
   assert.deepEqual(res, { ok: true, result: { tickets: [{ electionId: "agm-2027", outcome: "notEligible" }] } });
-  assert.equal(h.prompts.length, 0);
+  const w = told.prompts[0] as Extract<ElectionConsentView, { kind: "tickets" }>;
+  assert.equal(w.elections.length, 0);
+  assert.equal(w.notEligible?.length, 1);
+  const closed = harness({ ticketHeld: false, rollOf, held: false, approve: false });
+  const no = await closed.gates.handle(PORTAL, batch(["agm-2027"]));
+  assert.equal((no as { code?: string }).code, "declined");
 });
 
 test("one refused ticket does not stop the rest, and the page is told which", async () => {
@@ -877,7 +892,7 @@ test("page code: the community's electionUnknown reaches the page by that name, 
   assert.equal(voted.code, "electionUnknown");
 });
 
-test("page code: no credential of the party an election is put to is membershipNotHeld", async () => {
+test("page code: no credential of the party an election is put to is declined, as a Cancel is", async () => {
   const res = failure(
     await harness({ unknownUnlessPresenting: true, held: false }).gates.handle(PORTAL, {
       op: "show",
@@ -886,7 +901,7 @@ test("page code: no credential of the party an election is put to is membershipN
       memberOf: "did:webvh:QmParty:party.example",
     }),
   );
-  assert.equal(res.code, "membershipNotHeld");
+  assert.equal(res.code, "declined");
 });
 
 test("page code: a Trust Task code and a wallet code from the offscreen document are carried as they came", async () => {

@@ -68,6 +68,7 @@ export const WALLET_ERROR_CODES = {
    *  nothing was written. Someone holding `curate` or `admin` in the room turns
    *  them on. Offer the plain write (a message without the reply) instead. */
   recordMembersNotListed: "The room does not take this kind of record yet.",
+  recordChanged: "The record changed since the page showed it.",
   /** The member holds no membership credential issued by the party an election
    *  is put to, so they are not a member of that party here. */
   membershipNotHeld: "The member holds no membership credential of that party.",

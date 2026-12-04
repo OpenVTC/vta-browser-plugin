@@ -57,12 +57,24 @@ import { PageRefusal, forwardedCode, pageFailure, type PageErrorCode } from "./p
 export const DIRECTORY_CONSENT_PREFIX = "directory-consent:";
 
 /** `chrome.storage.local` key prefix for a community's leave to show the
- *  member's marks: `<prefix><hostDid>` → [`MarksGrant`]. */
-export const MARKS_GRANT_PREFIX = "directory-marks-grant:";
+ *  member's marks: [`marksGrantKey`] → [`MarksGrant`]. */
+export const MARKS_GRANT_PREFIX = "directory-marks-grant/v2:";
+
+/** Which marks a grant covers: one community, one agent, one identity. Leave
+ *  given for one identity's marks is not leave to show another's — a wallet
+ *  that holds two identities at a community, or two agents, is asked for each. */
+export interface MarksGrantScope {
+  hostDid: string;
+  vtaDid: string;
+  member: string;
+}
+
+export function marksGrantKey(s: MarksGrantScope): string {
+  return `${MARKS_GRANT_PREFIX}${s.hostDid}|${s.vtaDid}|${s.member}`;
+}
 
 /** The member let a community's portal show and change their marks. */
-export interface MarksGrant {
-  hostDid: string;
+export interface MarksGrant extends MarksGrantScope {
   /** The portal origin it was given to; another origin is asked afresh. */
   portalOrigin: string;
   communityName: string;
@@ -91,6 +103,10 @@ export interface DirectoryPresentConsentView {
   claims: string[];
   /** The credentials the person may choose among; one is chosen. */
   candidates: Array<{ id: string; issuerDid?: string; types: string[]; validUntil?: string }>;
+  /** None is held: why, for the person only. The window opens anyway and the
+   *  page is answered as for "Don't present", so it learns nothing of what the
+   *  member holds. */
+  notHeld?: string;
 }
 
 /** What the person is shown when the chosen credential cannot hide claims the
@@ -144,7 +160,7 @@ export interface DirectoryPageDeps {
    *  prompt answers with the credential chosen. */
   prompt(view: DirectoryConsentView): Promise<{ approved: boolean; selectedCredential?: string }>;
   /** The member's leave for `hostDid`'s portal to show their marks, if any. */
-  marksGrant(hostDid: string): Promise<MarksGrant | null>;
+  marksGrant(scope: MarksGrantScope): Promise<MarksGrant | null>;
   saveMarksGrant(grant: MarksGrant): Promise<void>;
   now(): number;
 }
@@ -329,7 +345,8 @@ export class DirectoryPageGates {
     p: Exclude<DirectoryPageOp, { op: "publishCard" | "presentCredential" }>,
   ): Promise<unknown> {
     const { vta, member, portalOrigin } = await this.admit(origin, p);
-    const grant = await this.deps.marksGrant(p.hostDid);
+    const scope = { hostDid: p.hostDid, vtaDid: vta.vtaDid, member };
+    const grant = await this.deps.marksGrant(scope);
     if (!grant || grant.portalOrigin !== portalOrigin) {
       const named = await this.offscreen(vta, { op: "communityName", hostDid: p.hostDid, member });
       const name = typeof named === "string" && named ? named : "This community";
@@ -338,7 +355,7 @@ export class DirectoryPageGates {
         throw new DirectoryPageRefusal("You did not let this community's portal show your marks.", "declined");
       }
       await this.deps.saveMarksGrant({
-        hostDid: p.hostDid,
+        ...scope,
         portalOrigin,
         communityName: name,
         grantedAt: this.deps.now(),
@@ -430,6 +447,7 @@ export class DirectoryPageGates {
       fields: prepared.fields,
       claims: prepared.claims,
       candidates: prepared.candidates,
+      ...(prepared.notHeld !== undefined ? { notHeld: prepared.notHeld } : {}),
     });
     const chosen = prepared.candidates.find((c) => c.id === decided.selectedCredential);
     if (!decided.approved || !chosen) throw new DirectoryPageRefusal("You did not present a credential.", "declined");
