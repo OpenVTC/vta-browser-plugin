@@ -94,14 +94,31 @@ export async function claimInboundDocument(
 
   const digest = documentDigest(doc as Parameters<typeof documentDigest>[0]);
 
-  const claims = (await store.get<ClaimRecord[]>(CLAIMS_KEY)) ?? [];
-  const seen = claims.find(([claimedId]) => claimedId === id);
-  if (seen) return seen[1] === digest ? "duplicate" : "conflict";
+  // Serialized: the claims are one record written by read-modify-write, and
+  // inbound frames are handled concurrently. Unserialized, two copies of one
+  // document arriving together both read "not seen" and both prompt, and one
+  // claim overwrites the other's.
+  return serialized(async () => {
+    const claims = (await store.get<ClaimRecord[]>(CLAIMS_KEY)) ?? [];
+    const seen = claims.find(([claimedId]) => claimedId === id);
+    if (seen) return seen[1] === digest ? "duplicate" : "conflict";
 
-  claims.push([id, digest]);
-  if (claims.length > MAX_CLAIMS) claims.splice(0, claims.length - MAX_CLAIMS);
-  await store.put(CLAIMS_KEY, claims);
-  return "fresh";
+    claims.push([id, digest]);
+    if (claims.length > MAX_CLAIMS) claims.splice(0, claims.length - MAX_CLAIMS);
+    await store.put(CLAIMS_KEY, claims);
+    return "fresh";
+  });
+}
+
+/** The tail of the claim queue: one claim at a time in this document. Every
+ *  store instance opens the same IndexedDB, so the lock is per module, not per
+ *  store. */
+let claimQueue: Promise<unknown> = Promise.resolve();
+
+function serialized<T>(fn: () => Promise<T>): Promise<T> {
+  const run = claimQueue.then(fn, fn);
+  claimQueue = run.catch(() => undefined);
+  return run;
 }
 
 /**

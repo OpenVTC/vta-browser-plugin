@@ -132,10 +132,17 @@ settles and the ack goes out. `offscreen.ts` and `background.ts` drain
 `listPendingInbound` on boot, so anything interrupted mid-decision is re-driven
 rather than lost. `tests/inbound.ack-ordering.mjs` pins the ordering.
 
+**The store is one key per record** (`inbound:pending/v2:<agent>|<sender>|<id>`),
+because inbound frames are handled concurrently and a shared array written by
+read-modify-write lost a record that had already been acked. Each sender is
+bounded on its own, so a flood evicts the flooder's records, not a consent
+request. The dedup claims, which stay one record, serialize through a
+module-level queue.
+
 **What breaks it:** making `onInboundMessage` return before the write settles
 (dropping the `await`, moving the persist after a branch, or handling a message
 type on a path that skips it), or relaxing the `vti-didcomm-js` floor below
-0.6.2. `pending.ts` is deliberately separate from `dedup.ts` — dedup answers
+0.6.2; or putting the records back under one key. `pending.ts` is deliberately separate from `dedup.ts` — dedup answers
 "have I already prompted for this?", pending answers "is this still
 outstanding?" A message can be both, which is why the drain path bypasses the
 dedup check.
