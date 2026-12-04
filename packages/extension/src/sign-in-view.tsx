@@ -752,7 +752,9 @@ export function SignInView({
   const pollGen = useRef(0);
   const [portalOrigin, setPortalOrigin] = useState("");
   const [communityName, setCommunityName] = useState("");
-  const [entryId, setEntryId] = useState("");
+  // The identity the confirm screen has selected. An entry id is its agent's
+  // own, so the pair is what names it.
+  const [chosen, setChosen] = useState<SignInIdentityView | undefined>();
   const [identities, setIdentities] = useState<SignInIdentityView[]>([]);
   const [joinDid, setJoinDid] = useState("");
   // The hosting server a new identity is published through, when `joinDid`
@@ -784,25 +786,28 @@ export function SignInView({
         setPortalOrigin(res.result.portalOrigin);
         setCommunityName(res.result.communityName);
         setIdentities(res.result.identities);
-        setEntryId(res.result.identities[0]?.entryId ?? "");
+        setChosen(res.result.identities[0]);
         // One identity is no choice: clicking the code on the verified portal
         // was the person's go-ahead, so the claim goes out without a Continue
         // (contract C3 step 6, as amended). With more than one, they pick. A
         // page that signed in to a different community before is shown either
         // way: the warning is the point of the screen then (M5). A pasted
         // code had no click to stand for the go-ahead (VTI-LNK-106), so its
-        // screen always stays.
+        // screen always stays. So does one listed while another of the
+        // wallet's agents could not be asked: the one shown is not
+        // necessarily the only one.
         const only =
           res.result.identities.length === 1 &&
           !res.result.changedFromDid &&
           !res.result.alreadyMember &&
           !res.result.joinOffered &&
-          !res.result.pasted
+          !res.result.pasted &&
+          !res.result.unreachableAgents
             ? res.result.identities[0]!
             : undefined;
         if (only) {
           setScreen({ kind: "connecting" });
-          return await run({ step: "claim", entryId: only.entryId });
+          return await run({ step: "claim", entryId: only.entryId, agentDid: only.agentDid });
         }
       }
       if (res.result.kind === "join-community")
@@ -1570,8 +1575,9 @@ export function SignInView({
           title={`Sign in to ${screen.communityName}?`}
           primary={{
             label: "Continue",
-            run: () => void run({ step: "claim", entryId }),
-            disabled: busy || !entryId,
+            run: () =>
+              chosen && void run({ step: "claim", entryId: chosen.entryId, agentDid: chosen.agentDid }),
+            disabled: busy || !chosen,
             testId: "continue",
           }}
           secondary={declineToClose}
@@ -1618,6 +1624,15 @@ export function SignInView({
               </Note>
             </div>
           )}
+          {screen.unreachableAgents ? (
+            <div role="status" data-testid="unreachable-agents">
+              <Note tone="warn">
+                {screen.unreachableAgents === 1
+                  ? "One of your agents couldn't be asked which identities it holds here, so any it has aren't listed."
+                  : `${screen.unreachableAgents} of your agents couldn't be asked which identities they hold here, so any they have aren't listed.`}
+              </Note>
+            </div>
+          ) : null}
           <p style={{ margin: 0, color: c.muted }}>
             Nothing is sent to the community until you continue.
           </p>
@@ -1646,10 +1661,10 @@ export function SignInView({
               Sign in as
             </legend>
             {identities.map((i) => {
-              const on = entryId === i.entryId;
+              const on = chosen?.entryId === i.entryId && chosen.agentDid === i.agentDid;
               return (
                 <label
-                  key={i.entryId}
+                  key={`${i.agentDid} ${i.entryId}`}
                   style={{
                     display: "grid",
                     gridTemplateColumns: "auto minmax(0, 1fr)",
@@ -1666,9 +1681,9 @@ export function SignInView({
                   <input
                     type="radio"
                     name="identity"
-                    value={i.entryId}
+                    value={`${i.agentDid} ${i.entryId}`}
                     checked={on}
-                    onChange={() => setEntryId(i.entryId)}
+                    onChange={() => setChosen(i)}
                     style={{
                       accentColor: c.accent,
                       margin: "3px 0 0",
@@ -1678,6 +1693,20 @@ export function SignInView({
                   <span style={{ fontWeight: 600, ...wrap }}>{i.label}</span>
                   <span />
                   <ShortDid value={i.did} />
+                  {/* Which agent signs, once there is more than one to
+                      tell apart: the same community, two agents, two
+                      different people as far as it knows. */}
+                  {new Set(identities.map((x) => x.agentDid)).size > 1 && (
+                    <>
+                      <span />
+                      <span
+                        data-testid="identity-agent"
+                        style={{ color: c.muted, fontSize: t.xs, ...wrap }}
+                      >
+                        Agent <ShortDid value={i.agentDid} />
+                      </span>
+                    </>
+                  )}
                 </label>
               );
             })}

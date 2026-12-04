@@ -107,7 +107,7 @@ interface World {
   /** Every document the VTA was asked to sign as a persona (`signTask`). */
   signed: Array<{ entryId: string; doc: Record<string, unknown> }>;
   sent: Array<{ type: string; doc: Record<string, unknown> }>;
-  vtaCalls: Array<{ what: string; decision?: unknown }>;
+  vtaCalls: Array<{ what: string; decision?: unknown; agent?: string }>;
   /** Every `bindIdentity` the flow asked the VTA for. */
   binds: Array<{ origin: string; did: string; rpDid: string }>;
 }
@@ -160,6 +160,10 @@ function world(
     servers?: Array<{ id: string; label?: string }> | Error;
     /** Setting up a new identity fails with this error. */
     createIdentityError?: Error;
+    /** What each agent lists, by agent DID, or the error it fails with. An
+     *  agent absent from this map lists nothing. Unset: every agent lists
+     *  `known` (or the default entries). */
+    byAgent?: Record<string, SignInVaultEntry[] | Error>;
   } = {},
 ): World {
   const sent: World["sent"] = [];
@@ -232,12 +236,17 @@ function world(
       assert.equal(did, VTC);
       return { didDocument: opts.doc ?? vtcDoc };
     },
-    vta: () => ({
+    vta: (agent) => ({
       ensureDevice: async () => {
-        vtaCalls.push({ what: "ensure-device" });
+        vtaCalls.push({ what: "ensure-device", agent });
       },
       listIdentities: async () => {
-        vtaCalls.push({ what: "list" });
+        vtaCalls.push({ what: "list", agent });
+        if (opts.byAgent) {
+          const listed = opts.byAgent[agent];
+          if (listed instanceof Error) throw listed;
+          return listed ?? [];
+        }
         return opts.known ?? entries;
       },
       listPersonas: async () => {
@@ -279,13 +288,13 @@ function world(
         return { ...unsigned, proof: { proofPurpose: "authentication" } };
       },
       signIdentify: async (_entryId, unsigned) => {
-        vtaCalls.push({ what: "identify" });
+        vtaCalls.push({ what: "identify", agent });
         if (opts.identifyError) throw opts.identifyError;
         if (opts.identifyResult) return opts.identifyResult(unsigned as Record<string, unknown>);
         return { ...unsigned, proof: { proofPurpose: "authentication" } };
       },
       signGrant: async (_entryId, unsigned, uv) => {
-        vtaCalls.push({ what: "grant", decision: uv });
+        vtaCalls.push({ what: "grant", decision: uv, agent });
         const answers = opts.grantAnswers ?? [];
         const answer = answers.length > 1 ? answers.shift() : answers[0];
         if (answer) throw answer;
@@ -341,7 +350,7 @@ test("the whole approval, in the contract's order", async () => {
     kind: "confirm",
     communityName: "Example Community",
     portalOrigin: PORTAL,
-    identities: [{ entryId: "e-alice", did: ALICE, label: "Example Community" }],
+    identities: [{ entryId: "e-alice", did: ALICE, label: "Example Community", agentDid: "did:webvh:vta" }],
   });
   assert.equal(w.sent.length, 0, "nothing goes to the community before Continue");
 
@@ -443,7 +452,7 @@ test("an unknown DID hosting service: offered, joined, and straight on to confir
     kind: "confirm",
     communityName: "members.example.org",
     portalOrigin: PORTAL,
-    identities: [{ entryId: "e-new", did: PERSONAS[1]!.did, label: "members.example.org" }],
+    identities: [{ entryId: "e-new", did: PERSONAS[1]!.did, label: "members.example.org", agentDid: "did:webvh:vta" }],
   });
   assert.equal(w.sent.length, 0, "joining sends nothing to the service either");
 
@@ -589,7 +598,7 @@ test("a pasted code: the screen is kept and says so, and nothing is sent before 
     kind: "confirm",
     communityName: "Example Community",
     portalOrigin: PORTAL,
-    identities: [{ entryId: "e-alice", did: ALICE, label: "Example Community" }],
+    identities: [{ entryId: "e-alice", did: ALICE, label: "Example Community", agentDid: "did:webvh:vta" }],
     pasted: true,
   });
   assert.equal(w.sent.length, 0);
@@ -803,7 +812,7 @@ test("two entries for one DID are offered once", async () => {
   const w = world({ known: [...entries, twin] });
   const confirm = await step(w, { step: "prepare", link: LINK, origin: PORTAL });
   assert.deepEqual((confirm as { identities: unknown[] }).identities, [
-    { entryId: "e-alice", did: ALICE, label: "Example Community" },
+    { entryId: "e-alice", did: ALICE, label: "Example Community", agentDid: "did:webvh:vta" },
   ]);
 });
 
@@ -1207,7 +1216,7 @@ test("admitted on the spot: straight on to confirm, and the same link signs in a
     kind: "confirm",
     communityName: "members.example.org",
     portalOrigin: PORTAL,
-    identities: [{ entryId: "e-new", did: PERSONAS[0]!.did, label: "members.example.org" }],
+    identities: [{ entryId: "e-new", did: PERSONAS[0]!.did, label: "members.example.org", agentDid: "did:webvh:vta" }],
   });
   assert.equal((w.sent[1]!.doc as { payload: { criterion: string; attributes?: unknown } }).payload.criterion, "zOpen");
   assert.equal("attributes" in (w.sent[1]!.doc as { payload: object }).payload, false, "none asked, none sent");
@@ -1315,7 +1324,7 @@ test("an identity that is already a member: its entry stays, and the person sign
     kind: "confirm",
     communityName: "members.example.org",
     portalOrigin: PORTAL,
-    identities: [{ entryId: "e-new", did: PERSONAS[0]!.did, label: "members.example.org" }],
+    identities: [{ entryId: "e-new", did: PERSONAS[0]!.did, label: "members.example.org", agentDid: "did:webvh:vta" }],
     alreadyMember: true,
   });
   assert.deepEqual(w.unbinds, []);
@@ -1715,4 +1724,114 @@ test("a numbered community context still fits an agent's context id", () => {
   assert.equal(communityContextId("members.example.org", 2), "vtc-members-example-org-2");
   const long = communityContextId(`${"a".repeat(70)}.example`, 12);
   assert.ok(long.length <= 64 && long.endsWith("-12") && /^[a-z0-9-]+$/.test(long));
+});
+
+// ── Identities across every agent the wallet is onboarded to ──────────────
+//
+// The person should not have to switch the active agent to sign in with an
+// identity another agent holds: `prepare` asks every agent, and the claim
+// moves the flow to the agent that holds the chosen identity.
+
+const ACTIVE = "did:webvh:vta";
+const OTHER = "did:webvh:other-vta";
+const BOB_AT_VTC = "did:webvh:QmBob:dids.example.net:bob";
+const otherEntry: SignInVaultEntry = {
+  id: "e-alice",
+  label: "Example Community (work)",
+  secretKind: "didSelfIssued",
+  principalDid: BOB_AT_VTC,
+  targets: [{ kind: "did", did: VTC }],
+};
+const AGENTS = [{ vtaDid: ACTIVE }, { vtaDid: OTHER, restBaseUrl: "https://other.example/api" }];
+
+test("an identity another agent holds is offered beside the active agent's, each naming its agent", async () => {
+  const w = world({ byAgent: { [ACTIVE]: entries, [OTHER]: [otherEntry] } });
+  const confirm = await step(w, { step: "prepare", link: LINK, origin: PORTAL, agents: AGENTS });
+  assert.equal(confirm.kind, "confirm");
+  assert.deepEqual((confirm as { identities: unknown }).identities, [
+    { entryId: "e-alice", did: ALICE, label: "Example Community", agentDid: ACTIVE },
+    { entryId: "e-alice", did: BOB_AT_VTC, label: "Example Community (work)", agentDid: OTHER },
+  ], "the active agent's first; the same entry id at two agents is two identities");
+  assert.equal("unreachableAgents" in confirm, false);
+  assert.equal(w.sent.length, 0, "nothing goes to the community before Continue");
+  assert.deepEqual(
+    w.vtaCalls.filter((c) => c.what === "ensure-device").map((c) => c.agent),
+    [ACTIVE],
+    "only the active agent is touched beyond listing until one is picked",
+  );
+});
+
+test("picking another agent's identity signs there: identify and grant go to that agent", async () => {
+  const w = world({ byAgent: { [ACTIVE]: entries, [OTHER]: [otherEntry] } });
+  await step(w, { step: "prepare", link: LINK, origin: PORTAL, agents: AGENTS });
+  const enter = await step(w, { step: "claim", entryId: "e-alice", agentDid: OTHER });
+  assert.equal(enter.kind, "enter-number");
+  assert.deepEqual(
+    w.vtaCalls.filter((c) => c.what === "ensure-device").map((c) => c.agent),
+    [ACTIVE, OTHER],
+    "the chosen agent enrols this device before anything is sent",
+  );
+  await step(w, { step: "prove", enteredNumber: "47" });
+  const prove = w.sent[1]!.doc as { payload: { identify: { issuer: string } } };
+  assert.equal(prove.payload.identify.issuer, BOB_AT_VTC);
+  assert.deepEqual(w.vtaCalls.filter((c) => c.what === "identify").map((c) => c.agent), [OTHER]);
+
+  const challenge = await step(w, { step: "grant-digest" });
+  assert.equal((challenge as { vtaDid: string }).vtaDid, OTHER, "the UV ceremony is for the agent that signs");
+  const done = await step(w, { step: "respond", decision: "approve", prfOutputB64u: PRF_B64U });
+  assert.equal(done.kind, "done");
+  assert.deepEqual(w.vtaCalls.filter((c) => c.what === "grant").map((c) => c.agent), [OTHER]);
+});
+
+test("a claim names an identity only as the pair the flow listed", async () => {
+  // The entry id exists at the active agent; the window naming another agent
+  // for it is not a pair this flow listed, and nothing is sent.
+  const w = world({ byAgent: { [ACTIVE]: entries, [OTHER]: [] } });
+  await step(w, { step: "prepare", link: LINK, origin: PORTAL, agents: AGENTS });
+  const r = await step(w, { step: "claim", entryId: "e-alice", agentDid: OTHER });
+  assert.equal(r.kind, "failed");
+  assert.equal(w.sent.length, 0);
+  // An agent the wallet was never told about is no better.
+  const w2 = world({ byAgent: { [ACTIVE]: entries } });
+  await step(w2, { step: "prepare", link: LINK, origin: PORTAL, agents: [{ vtaDid: ACTIVE }] });
+  assert.equal((await step(w2, { step: "claim", entryId: "e-alice", agentDid: "did:webvh:stranger" })).kind, "failed");
+  assert.equal(w2.sent.length, 0);
+});
+
+test("one identity across all agents is still the one identity: no agent tag needed to choose", async () => {
+  const w = world({ byAgent: { [ACTIVE]: UNKNOWN, [OTHER]: [otherEntry] } });
+  const confirm = await step(w, { step: "prepare", link: LINK, origin: PORTAL, agents: AGENTS });
+  assert.deepEqual((confirm as { identities: unknown }).identities, [
+    { entryId: "e-alice", did: BOB_AT_VTC, label: "Example Community (work)", agentDid: OTHER },
+  ]);
+  assert.equal(confirm.kind, "confirm", "a member through another agent is not offered a join");
+});
+
+test("an agent that can't be asked is reported, and never turns into a join offer", async () => {
+  const down = new TypeError("Failed to fetch");
+  // Found elsewhere: the sign-in goes on, saying one agent is missing.
+  const w = world({ byAgent: { [ACTIVE]: entries, [OTHER]: down } });
+  const confirm = await step(w, { step: "prepare", link: LINK, origin: PORTAL, agents: AGENTS });
+  assert.equal(confirm.kind, "confirm");
+  assert.equal((confirm as { unreachableAgents?: number }).unreachableAgents, 1);
+
+  // Found nowhere: the identity may be at the agent that did not answer, so
+  // joining again is not offered. Nothing is sent.
+  const w2 = world({ byAgent: { [ACTIVE]: UNKNOWN, [OTHER]: down }, doc: communityDoc });
+  await assert.rejects(step(w2, { step: "prepare", link: LINK, origin: PORTAL, agents: AGENTS }), /Failed to fetch/);
+  assert.equal(w2.sent.length, 0);
+  assert.equal(w2.vtaCalls.some((c) => c.what === "bind"), false);
+});
+
+test("the active agent failing still ends the sign-in, as it did with one agent", async () => {
+  const w = world({ byAgent: { [ACTIVE]: new Error("agent unreachable"), [OTHER]: [otherEntry] } });
+  await assert.rejects(step(w, { step: "prepare", link: LINK, origin: PORTAL, agents: AGENTS }), /agent unreachable/);
+  assert.equal(w.sent.length, 0);
+});
+
+test("a join with nothing found at any agent goes to the active agent", async () => {
+  const w = world({ byAgent: { [ACTIVE]: UNKNOWN, [OTHER]: [] }, doc: hostingDoc });
+  const r = await step(w, { step: "prepare", link: LINK, origin: PORTAL, agents: AGENTS });
+  assert.equal(r.kind, "join-hosting");
+  assert.deepEqual(w.vtaCalls.filter((c) => c.what === "list").map((c) => c.agent).sort(), [ACTIVE, OTHER].sort());
 });

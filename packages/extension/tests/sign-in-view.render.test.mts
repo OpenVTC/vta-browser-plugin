@@ -33,8 +33,8 @@ const RESULTS: Record<string, SignInStepResult> = {
     communityName: "Example Community",
     portalOrigin: PORTAL,
     identities: [
-      { entryId: "e1", did: "did:web:alice.example", label: "Alice" },
-      { entryId: "e2", did: "did:web:work.example", label: "Work" },
+      { entryId: "e1", did: "did:web:alice.example", label: "Alice", agentDid: "did:webvh:vta" },
+      { entryId: "e2", did: "did:web:work.example", label: "Work", agentDid: "did:webvh:vta" },
     ],
   },
   claim: {
@@ -100,7 +100,7 @@ test("confirm → number → review → approve with the passkey", async () => {
   await screen.click(
     screen.container.querySelector('[data-testid="continue"]')!,
   );
-  assert.deepEqual(steps[1], { step: "claim", entryId: "e2" });
+  assert.deepEqual(steps[1], { step: "claim", entryId: "e2", agentDid: "did:webvh:vta" });
 
   assert.match(
     screen.container.querySelector('[data-testid="name-mismatch"]')!
@@ -165,7 +165,7 @@ test("one identity and the page's number: straight from the code to the review",
     ...RESULTS,
     prepare: {
       ...(RESULTS.prepare as Extract<SignInStepResult, { kind: "confirm" }>),
-      identities: [{ entryId: "e1", did: "did:web:alice.example", label: "Alice" }],
+      identities: [{ entryId: "e1", did: "did:web:alice.example", label: "Alice", agentDid: "did:webvh:vta" }],
     },
     // The flow proved with the page's number (C11): the claim answers with
     // the review.
@@ -175,7 +175,7 @@ test("one identity and the page's number: straight from the code to the review",
     h(SignInView, { flowId: "f", send, uv: ENROLLED_UV, close: () => {} }),
   );
   await screen.settle();
-  assert.deepEqual(steps, [{ step: "prepare" }, { step: "claim", entryId: "e1" }]);
+  assert.deepEqual(steps, [{ step: "prepare" }, { step: "claim", entryId: "e1", agentDid: "did:webvh:vta" }]);
   assert.equal(screen.container.querySelector('[data-testid="continue"]'), null, "no identity screen");
   assert.equal(screen.container.querySelector('[data-testid="number"]'), null, "no number screen");
   assert.match(screen.text(), /Approve this sign-in\?/);
@@ -189,7 +189,7 @@ test("one identity, but the page was pinned to another community: the screen is 
     ...RESULTS,
     prepare: {
       ...(RESULTS.prepare as Extract<SignInStepResult, { kind: "confirm" }>),
-      identities: [{ entryId: "e1", did: "did:web:alice.example", label: "Alice" }],
+      identities: [{ entryId: "e1", did: "did:web:alice.example", label: "Alice", agentDid: "did:webvh:vta" }],
       changedFromDid: "did:webvh:QmOther:members.example.org",
     },
   });
@@ -209,7 +209,7 @@ test("one identity, but the code was pasted: the screen is shown, says so, and w
     ...RESULTS,
     prepare: {
       ...(RESULTS.prepare as Extract<SignInStepResult, { kind: "confirm" }>),
-      identities: [{ entryId: "e1", did: "did:web:alice.example", label: "Alice" }],
+      identities: [{ entryId: "e1", did: "did:web:alice.example", label: "Alice", agentDid: "did:webvh:vta" }],
       pasted: true,
     },
   });
@@ -229,7 +229,7 @@ test("one identity that was already a member: the screen says so, and waits for 
     ...RESULTS,
     prepare: {
       ...(RESULTS.prepare as Extract<SignInStepResult, { kind: "confirm" }>),
-      identities: [{ entryId: "e1", did: "did:web:alice.example", label: "Alice" }],
+      identities: [{ entryId: "e1", did: "did:web:alice.example", label: "Alice", agentDid: "did:webvh:vta" }],
       alreadyMember: true,
     },
   });
@@ -248,7 +248,7 @@ test("a member's code from the join page: the screen waits, and offers joining w
     ...RESULTS,
     prepare: {
       ...(RESULTS.prepare as Extract<SignInStepResult, { kind: "confirm" }>),
-      identities: [{ entryId: "e1", did: "did:web:alice.example", label: "Alice" }],
+      identities: [{ entryId: "e1", did: "did:web:alice.example", label: "Alice", agentDid: "did:webvh:vta" }],
       joinOffered: true,
     },
     "join-new": {
@@ -277,14 +277,14 @@ test("one identity, no number from the page: the number screen, without the iden
     ...RESULTS,
     prepare: {
       ...(RESULTS.prepare as Extract<SignInStepResult, { kind: "confirm" }>),
-      identities: [{ entryId: "e1", did: "did:web:alice.example", label: "Alice" }],
+      identities: [{ entryId: "e1", did: "did:web:alice.example", label: "Alice", agentDid: "did:webvh:vta" }],
     },
   });
   const screen = await render(
     h(SignInView, { flowId: "f", send, uv: ENROLLED_UV, close: () => {} }),
   );
   await screen.settle();
-  assert.deepEqual(steps[1], { step: "claim", entryId: "e1" });
+  assert.deepEqual(steps[1], { step: "claim", entryId: "e1", agentDid: "did:webvh:vta" });
   assert.ok(screen.container.querySelector('[data-testid="number"]'));
   await screen.unmount();
 });
@@ -586,7 +586,7 @@ test("Enter continues and proves; the number field is numeric and focused", asyn
   );
   await screen.settle();
   await screen.key("Enter");
-  assert.deepEqual(steps[1], { step: "claim", entryId: "e1" });
+  assert.deepEqual(steps[1], { step: "claim", entryId: "e1", agentDid: "did:webvh:vta" });
   const input = screen.container.querySelector<HTMLInputElement>(
     '[data-testid="number"]',
   )!;
@@ -809,7 +809,7 @@ const JOIN: Record<string, SignInStepResult> = {
     kind: "confirm",
     communityName: "dids.example.net",
     portalOrigin: HOSTING,
-    identities: [{ entryId: "e-new", did: WORK, label: "dids.example.net" }],
+    identities: [{ entryId: "e-new", did: WORK, label: "dids.example.net", agentDid: "did:webvh:vta" }],
   },
   cancel: { kind: "done", decision: "decline", status: "cancelled" },
 };
@@ -836,7 +836,7 @@ test("an unknown DID hosting service is offered by its verified origin; yes reco
   await screen.click(join);
   assert.deepEqual(steps[1], { step: "join", did: WORK });
   // The one identity just recorded is no choice: the claim follows at once.
-  assert.deepEqual(steps[2], { step: "claim", entryId: "e-new" });
+  assert.deepEqual(steps[2], { step: "claim", entryId: "e-new", agentDid: "did:webvh:vta" });
   assert.equal(screen.container.querySelector('[data-testid="continue"]'), null);
   assert.ok(screen.container.querySelector('[data-testid="number"]'));
   await screen.unmount();
@@ -1179,5 +1179,59 @@ test("a key authorization: the review names the key as the phone does, and Autho
   );
   assert.deepEqual(steps[2], { step: "respond", decision: "approve", prfOutputB64u: PRF_B64U });
   assert.match(screen.text(), /Authorized\. Taking you back to the website/);
+  await screen.unmount();
+});
+
+// ── Identities from more than one agent ───────────────────────────────────
+
+test("identities from two agents: each names its agent, and the claim names the chosen one", async () => {
+  const { steps, send } = script({
+    ...RESULTS,
+    prepare: {
+      ...(RESULTS.prepare as Extract<SignInStepResult, { kind: "confirm" }>),
+      identities: [
+        { entryId: "e1", did: "did:web:alice.example", label: "Alice", agentDid: "did:webvh:vta" },
+        // The same entry id at another agent: a different identity.
+        { entryId: "e1", did: "did:web:work.example", label: "Work", agentDid: "did:webvh:other-vta" },
+      ],
+    },
+  });
+  const screen = await render(h(SignInView, { flowId: "f", send, close: () => {} }));
+  await screen.settle();
+  assert.equal(screen.container.querySelectorAll('[data-testid="identity-agent"]').length, 2);
+  const radios = screen.container.querySelectorAll<HTMLInputElement>('input[type="radio"]');
+  assert.equal(radios[0]!.checked, true, "the active agent's identity is preselected");
+  assert.equal(radios[1]!.checked, false, "a shared entry id does not select both");
+  await screen.click(radios[1]!);
+  assert.equal(radios[0]!.checked, false);
+  await screen.click(screen.container.querySelector('[data-testid="continue"]')!);
+  assert.deepEqual(steps[1], { step: "claim", entryId: "e1", agentDid: "did:webvh:other-vta" });
+  await screen.unmount();
+});
+
+test("one agent's identities: no agent line", async () => {
+  const { send } = script(RESULTS);
+  const screen = await render(h(SignInView, { flowId: "f", send, close: () => {} }));
+  await screen.settle();
+  assert.equal(screen.container.querySelector('[data-testid="identity-agent"]'), null);
+  await screen.unmount();
+});
+
+test("one identity while another agent couldn't be asked: the screen stays and says so", async () => {
+  const { steps, send } = script({
+    ...RESULTS,
+    prepare: {
+      ...(RESULTS.prepare as Extract<SignInStepResult, { kind: "confirm" }>),
+      identities: [{ entryId: "e1", did: "did:web:alice.example", label: "Alice", agentDid: "did:webvh:vta" }],
+      unreachableAgents: 1,
+    },
+  });
+  const screen = await render(h(SignInView, { flowId: "f", send, uv: ENROLLED_UV, close: () => {} }));
+  await screen.settle();
+  assert.deepEqual(steps, [{ step: "prepare" }], "no claim goes out on its own");
+  assert.match(
+    screen.container.querySelector('[data-testid="unreachable-agents"]')!.textContent!,
+    /One of your agents couldn't be asked/,
+  );
   await screen.unmount();
 });

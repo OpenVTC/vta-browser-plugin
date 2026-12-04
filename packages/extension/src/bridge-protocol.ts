@@ -3378,7 +3378,10 @@ export type SignInStep =
       attributes: Array<{ type: string; value: string }>;
       registryConsent: boolean;
     } & ({ did: string } | { newIdentity: { serverId: string } }))
-  | { step: "claim"; entryId: string }
+  /** `agentDid` is the agent holding the entry, as the confirm screen listed
+   *  it: entry ids are an agent's own, so two agents may both have one. The
+   *  flow accepts only a pair it listed. */
+  | { step: "claim"; entryId: string; agentDid?: string }
   | { step: "prove"; enteredNumber: string }
   /** The community's signed name differs from the wallet's record and the
    *  person chose to call it that in their wallet: the record is renamed and
@@ -3425,6 +3428,12 @@ export type OffscreenSignInStepRequest = {
   pinnedDid?: string;
   /** Present on `prepare` only: the page offered the code as a way to join. */
   intent?: "join";
+  /** Present on `prepare` only: every agent this wallet is onboarded to, from
+   *  the background's own record. The flow looks for an identity at the
+   *  community at each of them, so the person never has to switch the active
+   *  agent to sign in with an identity another one holds. `vtaDid` (the active
+   *  agent) is still the one a join or a new identity goes to. */
+  agents?: Array<{ vtaDid: string; restBaseUrl?: string }>;
 } & SignInStep;
 
 /** background → offscreen: one step of a key authorization's approval
@@ -3464,6 +3473,8 @@ export interface SignInIdentityView {
   entryId: string;
   did: string;
   label: string;
+  /** The agent (VTA) that holds this identity's entry and signs as it. */
+  agentDid: string;
 }
 
 /** A DID the member's agent hosts, offered when they start using a DID
@@ -3572,6 +3583,10 @@ export type SignInStepResult =
       /** The code was pasted into the wallet, not clicked on the portal: the
        *  window does not skip the screen, and says so. */
       pasted?: true;
+      /** How many of the wallet's agents could not be asked for their
+       *  identities here. An identity one of them holds is missing from the
+       *  list, so the window does not skip the screen, and says so. */
+      unreachableAgents?: number;
     }
   /** After the claim: type the number. `nameMismatch` is the community's own
    *  name for itself when it differs from this wallet's record (VTI-LNK-104).
