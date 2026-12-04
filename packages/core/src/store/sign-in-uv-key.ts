@@ -50,6 +50,28 @@ function signingIdentity(edSecret: Uint8Array): SigningIdentity {
   return { did, kid: `${did}#${mb}`, privateKey: edSecret, publicKey };
 }
 
+/** Stable code for {@link SignInUvKeyUnopenableError} (R3.7). */
+export const E_UV_KEY_UNOPENABLE = "E_UV_KEY_UNOPENABLE" as const;
+
+/**
+ * The stored sign-in approval key does not open with this passkey's output:
+ * it was sealed under another one. The key is lost to this wallet either way —
+ * no gesture can open it — so the caller's recovery is a new key, enrolled
+ * afresh at the VTA, exactly as if there had been no record.
+ */
+export class SignInUvKeyUnopenableError extends Error {
+  readonly code = E_UV_KEY_UNOPENABLE;
+  constructor(readonly vtaDid: string) {
+    super("this browser's sign-in approval key was sealed under a different passkey and cannot be opened");
+    this.name = "SignInUvKeyUnopenableError";
+  }
+}
+
+/** Structural on the code, so a copy of the class from another bundle matches. */
+export function isSignInUvKeyUnopenable(e: unknown): e is SignInUvKeyUnopenableError {
+  return (e as { code?: unknown } | null)?.code === E_UV_KEY_UNOPENABLE;
+}
+
 /**
  * This browser's sign-in approval key for `vtaDid`, unsealed with `prfOutput`
  * for the caller's one signature — minted and sealed first if there is none.
@@ -69,7 +91,18 @@ export async function signInUvKey(
     if (record.wrappedSecret.algorithm !== SIGN_IN_UV_WRAP_ALGORITHM) {
       throw new Error("the sign-in approval key is not sealed under the wallet's passkey");
     }
-    const signing = signingIdentity(await unwrapSecret(record.wrappedSecret, wrap));
+    let secret: Uint8Array;
+    try {
+      secret = await unwrapSecret(record.wrappedSecret, wrap);
+    } catch (e) {
+      // AES-GCM refuses: this passkey's output is not the one the key was
+      // sealed under (a passkey re-created, or a key sealed before the
+      // sign-in domain had a salt of its own, #479). Named, so the wallet can
+      // decide to replace the key; never opened another way.
+      if ((e as { name?: unknown })?.name === "OperationError") throw new SignInUvKeyUnopenableError(opts.vtaDid);
+      throw e;
+    }
+    const signing = signingIdentity(secret);
     if (signing.did !== record.did) throw new Error("the sign-in approval key does not match its record");
     return { signing, minted: false };
   }

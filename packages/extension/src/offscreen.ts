@@ -291,6 +291,8 @@ import {
   ensureDeviceRegistered,
   prfSealedUvKeyEnrolment,
   signInUvKey,
+  forgetSignInUvKey,
+  isSignInUvKeyUnopenable,
   deviceUvRefusal,
   vaultOobRefusal,
   vaultSignIdentify,
@@ -2135,7 +2137,20 @@ async function enrolUvKeyAt(
   force = false,
 ): Promise<void> {
   const store = new IndexedDBKVStore();
-  const { signing } = await signInUvKey(store, { vtaDid, prfOutput });
+  let signing: SigningIdentity;
+  try {
+    ({ signing } = await signInUvKey(store, { vtaDid, prfOutput }));
+  } catch (e) {
+    // Sealed under another passkey output — a passkey re-created, or a key
+    // sealed before the sign-in domain had its own salt (#479). No gesture
+    // will ever open it, so it is no key: a new one is minted under this
+    // ceremony's output and enrolled below, as a first approval would. This
+    // runs only inside an approval whose passkey ceremony just succeeded.
+    if (!isSignInUvKeyUnopenable(e)) throw e;
+    await forgetSignInUvKey(store, vtaDid);
+    ({ signing } = await signInUvKey(store, { vtaDid, prfOutput }));
+    force = true;
+  }
   const { identity } = await loadHolder(vtaDid);
   const rec = await store.get<UvEnrolledRecord>(uvEnrolledKey(vtaDid));
   if (!force && rec?.kind === "prfSealedKey" && rec.holderDid === identity.did && rec.uvDid === signing.did) return;
