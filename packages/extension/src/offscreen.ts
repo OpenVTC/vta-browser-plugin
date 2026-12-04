@@ -254,6 +254,9 @@ import {
 } from "./bridge-protocol.js";
 import {
   OFFSCREEN_SIGN_IN_STEP,
+  OFFSCREEN_KEY_AUTHORIZATION_STEP,
+  type OffscreenKeyAuthorizationStepRequest,
+  type OffscreenKeyAuthorizationStepResponse,
   OFFSCREEN_STEP_UP_FLOW,
   type OffscreenStepUpFlowRequest,
   type OffscreenStepUpFlowResponse,
@@ -266,7 +269,8 @@ import {
   type RuntimeUvSettingsResponse,
   type UvSettingsAgent,
 } from "./bridge-protocol.js";
-import { SignInFlows, type SignInVaultEntry } from "./sign-in-flows.js";
+import { SignInFlows, type SignInUv, type SignInVaultEntry } from "./sign-in-flows.js";
+import { KeyAuthorizationFlows } from "./key-authorization-flows.js";
 import { StepUpFlows } from "./step-up-flows.js";
 import {
   approvers as uvApproversAt,
@@ -291,6 +295,7 @@ import {
   vaultOobRefusal,
   vaultSignIdentify,
   vaultSignGrant,
+  vaultSignKeyAuthorization,
   OOB_NOT_ENROLLED_DEVICE,
   OOB_NO_UV_KEY,
   type TrustTaskEnvelope,
@@ -410,6 +415,31 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     const req = message as OffscreenSignInPageNumberRequest;
     signInFlows.pageNumber(req.flowId, req.matchNumber);
     return false;
+  }
+  if (msg.type === OFFSCREEN_KEY_AUTHORIZATION_STEP) {
+    // As a sign-in step: a PIN may be in one, and only the background relays.
+    if (!isExtensionContextSender(sender)) {
+      sendResponse({
+        ok: false,
+        error: "key authorization steps come from the wallet's own window",
+      } satisfies OffscreenKeyAuthorizationStepResponse);
+      return false;
+    }
+    const req = message as OffscreenKeyAuthorizationStepRequest;
+    keyAuthorizationFlows
+      .step(req)
+      .then(
+        ({ result, signedEnvelope }): OffscreenKeyAuthorizationStepResponse => ({
+          ok: true,
+          result,
+          ...(signedEnvelope ? { signedEnvelope } : {}),
+        }),
+      )
+      .then(sendResponse)
+      .catch((e: unknown) =>
+        sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) }),
+      );
+    return true; // async sendResponse
   }
   if (msg.type === OFFSCREEN_SIGN_IN_STEP) {
     // The background relays the sign-in window's steps; a PIN may be in one.
@@ -1891,22 +1921,8 @@ const signInFlows = new SignInFlows({
     signGrant: (entryId, unsigned, uv) =>
       asEnrolledDevice(vtaDid, restBaseUrl, async () => {
         const { session, holder, service } = await getVtaSession(vtaDid, restBaseUrl);
-        // What verifies the person, by kind: the device's UV key unsealed
-        // with this approval's PRF output for this one signature; the PIN's
-        // proof beside a decision by this device; or the phone, asked by the
-        // agent.
-        const consentFor = async (): Promise<UvConsent | undefined> => {
-          if (!uv) return undefined;
-          if ("prfOutput" in uv) {
-            const uvKey = (await signInUvKey(new IndexedDBKVStore(), { vtaDid, prfOutput: uv.prfOutput })).signing;
-            return { decision: await buildUvConsentDecision({ uvKey, vtaDid: service.did, payloadDigest: uv.payloadDigest }) };
-          }
-          if ("pin" in uv)
-            return pinConsent(signInUvDeps(), vtaDid, restBaseUrl, service.did, uv.pin, uv.payloadDigest, uv.pinKey);
-          return { remote: true };
-        };
         const sign = async () => {
-          const consent = await consentFor();
+          const consent = uv ? await uvConsentFor(vtaDid, restBaseUrl, service.did, uv) : undefined;
           return vaultSignGrant(session, {
             holder,
             service,
@@ -1932,6 +1948,84 @@ const signInFlows = new SignInFlows({
     // This browser's record, or — when its storage was cleared — what the
     // agent says it holds.
     uvMethod: async () => (await uvEnrolmentOrRecovered(signInUvDeps(), vtaDid, restBaseUrl))?.kind,
+    enrolUvMethod: async (choice) => {
+      if (choice.kind === "vtaPin") return (await enrolPin(signInUvDeps(), vtaDid, restBaseUrl, choice.pin)).key;
+      await enrolPhone(signInUvDeps(), vtaDid, restBaseUrl, choice.approver);
+    },
+    uvApprovers: () => uvApproversAt(signInUvDeps(), vtaDid, restBaseUrl),
+  }),
+});
+
+/**
+ * What verifies the person for one approval, by kind: the device's UV key
+ * unsealed with this approval's PRF output for this one signature; the PIN's
+ * proof beside a decision by this device; or the phone, asked by the agent.
+ * The same for a sign-in grant and a key authorization.
+ */
+async function uvConsentFor(
+  vtaDid: string,
+  restBaseUrl: string | undefined,
+  serviceDid: string,
+  uv: SignInUv,
+): Promise<UvConsent> {
+  if ("prfOutput" in uv) {
+    const uvKey = (await signInUvKey(new IndexedDBKVStore(), { vtaDid, prfOutput: uv.prfOutput })).signing;
+    return { decision: await buildUvConsentDecision({ uvKey, vtaDid: serviceDid, payloadDigest: uv.payloadDigest }) };
+  }
+  if ("pin" in uv) return pinConsent(signInUvDeps(), vtaDid, restBaseUrl, serviceDid, uv.pin, uv.payloadDigest, uv.pinKey);
+  return { remote: true };
+}
+
+/** The vault entry whose principal is `asDid`: the identity a page asked the
+ *  wallet to sign as. Read to the end — the identity may sit on any page. */
+async function vaultEntryFor(vtaDid: string, restBaseUrl: string | undefined, asDid: string): Promise<string> {
+  const vta = await getVtaSession(vtaDid, restBaseUrl);
+  const entries = await collectPages("vault/list", async (cursor) => {
+    const page = await vaultList(vta.session, {
+      holder: vta.holder,
+      service: vta.service,
+      ...(cursor ? { filter: { cursor } } : {}),
+    });
+    return {
+      items: page.entries,
+      ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+    };
+  });
+  const signer = chooseTrustTaskSigner(asDid, vta.holder.did, entries);
+  if (signer.kind !== "vault") throw new SignAsUnavailableError(`cannot sign as ${asDid}`);
+  return signer.entryId;
+}
+
+// A community console asking the member's identity to authorize a key it holds
+// (`auth/signing-key/authorize`). The agent signs one only with this device's
+// UV decision over its digest, so it is approved in the sign-in window like a
+// grant; the background holds the page's document and relays the steps.
+const keyAuthorizationFlows = new KeyAuthorizationFlows({
+  vta: (vtaDid, restBaseUrl) => ({
+    entryFor: (asDid) => vaultEntryFor(vtaDid, restBaseUrl, asDid),
+    signKeyAuthorization: (entryId, unsigned, uv) =>
+      asEnrolledDevice(vtaDid, restBaseUrl, async () => {
+        const { session, holder, service } = await getVtaSession(vtaDid, restBaseUrl);
+        const sign = async () =>
+          vaultSignKeyAuthorization(session, {
+            holder,
+            service,
+            entryId,
+            unsignedAuthorization: unsigned as unknown as TrustTaskEnvelope,
+            consent: await uvConsentFor(vtaDid, restBaseUrl, service.did, uv),
+          });
+        try {
+          return await sign();
+        } catch (err) {
+          // As for a grant: the agent lost this device's UV key; enrol the
+          // passkey's key again and try once more. Nothing was signed.
+          if (!("prfOutput" in uv) || vaultOobRefusal(err) !== OOB_NO_UV_KEY) throw err;
+          await enrolUvKeyAt(vtaDid, restBaseUrl, uv.prfOutput, true);
+          return sign();
+        }
+      }),
+    uvMethod: async () => (await uvEnrolmentOrRecovered(signInUvDeps(), vtaDid, restBaseUrl))?.kind,
+    enrolUvKey: (prfOutput) => enrolUvKeyAt(vtaDid, restBaseUrl, prfOutput),
     enrolUvMethod: async (choice) => {
       if (choice.kind === "vtaPin") return (await enrolPin(signInUvDeps(), vtaDid, restBaseUrl, choice.pin)).key;
       await enrolPhone(signInUvDeps(), vtaDid, restBaseUrl, choice.approver);
