@@ -427,11 +427,15 @@ function oobCode(code: string): string {
 }
 
 interface Flow {
-  /** The member's VTA this flow signs at. */
+  /** The member's VTA this flow signs at: the active agent until a claim
+   *  picks an identity another agent holds, then that agent. */
   vtaDid: string;
   phase: Phase;
   link: ParsedTriggerLink;
   vta: SignInVta;
+  /** Every agent an identity was listed from, by DID: where `claim` moves the
+   *  flow when the person picks one held by an agent other than the active. */
+  agentVtas?: Map<string, SignInVta>;
   vtcDid: string;
   vtcDocument: Record<string, unknown>;
   services: SignInServices;
@@ -543,6 +547,59 @@ const refused = (reason: TriggerLinkReason, detail?: SignInRefusalDetail): SignI
   };
 };
 
+/** One agent's answer to "which of your identities is a member here?" */
+type AgentListing =
+  | { ok: true; entries: SignInVaultEntry[] }
+  | { ok: false; error: unknown };
+
+/**
+ * The sign-in identities for `vtcDid` across every agent the wallet is
+ * onboarded to, the active agent's first, each tagged with the agent holding
+ * it. Asked in parallel; an agent that cannot be reached is reported, not
+ * fatal, unless it is the active one (the caller decides).
+ *
+ * A DID is offered once even when two entries name it — the agent signs as the
+ * DID whichever entry names it — and the first agent to list it keeps it, so
+ * the active agent wins a tie.
+ */
+async function listAcrossAgents(
+  vtcDid: string,
+  primary: { vtaDid: string; vta: SignInVta },
+  agents: ReadonlyArray<{ vtaDid: string; restBaseUrl?: string }>,
+  makeVta: SignInFlowDeps["vta"],
+): Promise<{
+  primary: AgentListing;
+  identities: SignInIdentityView[];
+  unreachable: Array<{ agentDid: string; error: unknown }>;
+  vtas: Map<string, SignInVta>;
+}> {
+  const vtas = new Map<string, SignInVta>([[primary.vtaDid, primary.vta]]);
+  for (const a of agents) {
+    if (!vtas.has(a.vtaDid)) vtas.set(a.vtaDid, makeVta(a.vtaDid, a.restBaseUrl));
+  }
+  const order = [...vtas.keys()];
+  const settled = await Promise.allSettled(order.map((did) => vtas.get(did)!.listIdentities()));
+  const listings: AgentListing[] = settled.map((r) =>
+    r.status === "fulfilled" ? { ok: true, entries: r.value } : { ok: false, error: r.reason },
+  );
+
+  const identities: SignInIdentityView[] = [];
+  const unreachable: Array<{ agentDid: string; error: unknown }> = [];
+  listings.forEach((listing, n) => {
+    const agentDid = order[n]!;
+    if (!listing.ok) {
+      if (n > 0) unreachable.push({ agentDid, error: listing.error });
+      return;
+    }
+    for (const e of listing.entries) {
+      if (!isEntryFor(e, vtcDid)) continue;
+      if (identities.some((i) => i.did === e.principalDid)) continue;
+      identities.push({ entryId: e.id, did: e.principalDid!, label: e.label, agentDid });
+    }
+  });
+  return { primary: listings[0]!, identities, unreachable, vtas };
+}
+
 export class SignInFlows {
   private readonly flows = new Map<string, Flow>();
   constructor(private readonly deps: SignInFlowDeps) {}
@@ -562,6 +619,7 @@ export class SignInFlows {
       pasted?: true;
       pinnedDid?: string;
       intent?: "join";
+      agents?: ReadonlyArray<{ vtaDid: string; restBaseUrl?: string }>;
     } & SignInStep,
   ): Promise<SignInStepResult> {
     if (req.step === "prepare")
@@ -574,6 +632,7 @@ export class SignInFlows {
         req.pinnedDid,
         req.intent,
         req.pasted,
+        req.agents,
       );
     const flow = this.flows.get(req.flowId);
     if (!flow || flow.phase === "ended") {
@@ -594,7 +653,7 @@ export class SignInFlows {
         case "join-submit":
           return await this.joinSubmit(req.flowId, flow, req);
         case "claim":
-          return await this.claim(req.flowId, flow, req.entryId);
+          return await this.claim(req.flowId, flow, req.entryId, req.agentDid);
         case "prove":
           return await this.prove(flow, req.enteredNumber);
         case "adopt-name":
@@ -666,6 +725,7 @@ export class SignInFlows {
     pinnedDid: string | undefined,
     intent?: "join",
     pasted?: true,
+    agents: ReadonlyArray<{ vtaDid: string; restBaseUrl?: string }> = [],
   ): Promise<SignInStepResult> {
     if (this.flows.has(flowId))
       return {
@@ -697,19 +757,26 @@ export class SignInFlows {
     const vtcDid = contactIdentity(link.from);
 
     // C3 step 2 / VTI-LNK-101: one of this wallet's communities, or nothing is
-    // sent to it.
+    // sent to it. Asked of every agent the wallet is onboarded to, the active
+    // one first, so an identity held by another agent is offered without the
+    // person switching agents to find it.
     const vta = this.deps.vta(vtaDid, restBaseUrl);
     // This browser is one of the member's devices; the VTA signs sign-in
     // documents only for an enrolled one. Best effort here — `identify`
-    // enrols and retries once if this did not take.
+    // enrols and retries once if this did not take. Another agent's is made
+    // sure of at `claim`, if the person picks an identity it holds.
     await vta.ensureDevice?.().catch(() => undefined);
-    const entries = await vta.listIdentities();
-    const identities: SignInIdentityView[] = entries
-      .filter((e) => isEntryFor(e, vtcDid))
-      .map((e) => ({ entryId: e.id, did: e.principalDid!, label: e.label }))
-      // Two entries for one DID sign in identically (the VTA signs as the DID,
-      // whichever entry names it), so the person is offered the DID once.
-      .filter((i, n, all) => all.findIndex((j) => j.did === i.did) === n);
+    const listed = await listAcrossAgents(vtcDid, { vtaDid, vta }, agents, this.deps.vta);
+    // The active agent's own list: it alone is where a join or a new identity
+    // goes, so its failure still ends the sign-in as it always did.
+    if (!listed.primary.ok) throw listed.primary.error;
+    const entries = listed.primary.entries;
+    const { identities, unreachable } = listed;
+    // An identity an unreachable agent holds is missing from the list. With
+    // nothing found anywhere, offering to join would join a community the
+    // person may already belong to through that agent — so that is a failure,
+    // not an offer.
+    if (identities.length === 0 && unreachable.length > 0) throw unreachable[0]!.error;
 
     // C3 step 3: resolve and verify, afresh — for a site the wallet does not
     // know too, so that what it is offered is the verified document's account
@@ -831,6 +898,7 @@ export class SignInFlows {
       phase: "prepared",
       link,
       vta,
+      agentVtas: listed.vtas,
       vtcDid,
       vtcDocument: resolved.doc,
       services: selected.services,
@@ -850,6 +918,9 @@ export class SignInFlows {
       // No page click to take as the go-ahead: the window does not skip
       // this screen, and says where the code came from.
       ...(pasted ? { pasted: true as const } : {}),
+      // An identity is missing from the list: the window does not skip this
+      // screen either, and says so.
+      ...(unreachable.length > 0 ? { unreachableAgents: unreachable.length } : {}),
       // The page was signed in to another community before (M5). The pairing
       // was verified above all the same — the document names this origin as
       // its portal — but the person decides whether that is the community they
@@ -895,6 +966,7 @@ export class SignInFlows {
       entryId: bound.entryId,
       did,
       label: bound.label,
+      agentDid: flow.vtaDid,
     };
     flow.identities = [identity];
     flow.communityName = bound.label;
@@ -1119,7 +1191,7 @@ export class SignInFlows {
     if (outcome.kind === "admitted" || outcome.kind === "already-member") {
       // A member now, or already: on to the ordinary confirm (C3 step 5) for
       // the same link.
-      const identity: SignInIdentityView = { entryId: bound.entryId, did, label: bound.label };
+      const identity: SignInIdentityView = { entryId: bound.entryId, did, label: bound.label, agentDid: flow.vtaDid };
       flow.identities = [identity];
       flow.communityName = bound.label;
       delete flow.personas;
@@ -1250,10 +1322,23 @@ export class SignInFlows {
     flowId: string,
     flow: Flow,
     entryId: string,
+    agentDid: string = flow.vtaDid,
   ): Promise<SignInStepResult> {
     if (flow.phase !== "prepared") throw outOfOrder();
-    const entry = flow.identities.find((i) => i.entryId === entryId);
+    // Only a pair this flow listed: the window names an agent, and the flow
+    // signs there only if that agent is the one it read the entry from.
+    const entry = flow.identities.find((i) => i.entryId === entryId && i.agentDid === agentDid);
     if (!entry) throw outOfOrder();
+    if (entry.agentDid !== flow.vtaDid) {
+      const vta = flow.agentVtas?.get(entry.agentDid);
+      if (!vta) throw outOfOrder();
+      // Everything from here — the identify, the grant, the UV key — is the
+      // agent that holds the entry. Enrolled before anything goes to the
+      // community, as `prepare` does for the active agent.
+      flow.vtaDid = entry.agentDid;
+      flow.vta = vta;
+      await vta.ensureDevice?.().catch(() => undefined);
+    }
     // Route B: after Continue, before the claim (dtgwg-vti-spec #58).
     const unlinked = await this.confirmLinkage(flowId, flow);
     if (unlinked) return unlinked;

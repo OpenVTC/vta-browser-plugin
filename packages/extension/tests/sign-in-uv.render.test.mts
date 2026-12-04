@@ -49,7 +49,7 @@ function flow(review: Partial<typeof REVIEW>, more: Record<string, SignInStepRes
       kind: "confirm",
       communityName: "Example Community",
       portalOrigin: PORTAL,
-      identities: [{ entryId: "e1", did: "did:web:alice.example", label: "Alice" }],
+      identities: [{ entryId: "e1", did: "did:web:alice.example", label: "Alice", agentDid: "did:webvh:vta" }],
     },
     // One identity, the page's number: straight to the review.
     claim: { ...REVIEW, ...review },

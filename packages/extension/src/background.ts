@@ -4452,6 +4452,10 @@ async function handleSignInStep(msg: RuntimeSignInStepRequest): Promise<RuntimeS
             ? { pasted: true as const }
             : { origin: record.origin, ...(await signInPinnedDid(record.origin)) }),
           ...(record.intent ? { intent: record.intent } : {}),
+          // Every onboarded agent, so an identity any of them holds is offered
+          // without switching the active one. Where each is reached comes
+          // from this record, never from the window.
+          agents: await readConnectionsRaw(),
         }
       : {}),
   } as OffscreenSignInStepRequest;
