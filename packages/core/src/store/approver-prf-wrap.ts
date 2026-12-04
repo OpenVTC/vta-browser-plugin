@@ -2,28 +2,52 @@ import { base64url } from "@openvtc/vti-didcomm-js";
 
 import type { SecretWrap, WrappedSecret } from "./secret-wrap.js";
 
-// PRF-derived wrap for the **approver** signing key, deliberately different from
-// the worker/holder wrap in two ways that matter for security:
+// PRF-derived wraps for the keys a wallet passkey protects besides the holder:
+// the VTA approver, the per-community step-up approvers' sealing key, and the
+// sign-in approval key.
 //
-//   1. **A separate KEK domain.** The AES key is derived with a distinct HKDF
-//      `info`, so even though the approver reuses the same WebAuthn credential
-//      (same PRF output bytes), its key-encryption-key is cryptographically
-//      independent of the worker's. A worker-key compromise never yields the
-//      approver key. The `algorithm` tag is distinct too, so `unwrapSecret`
-//      refuses to load an approver record with the worker's wrap.
+// **Each key domain has its own PRF salt** (`prfDomainSalt`). WebAuthn PRF is a
+// keyed function of the salt, so the same credential evaluated under different
+// salts yields unrelated outputs. Before this, every ceremony evaluated the one
+// stored salt, so every ceremony — the routine unlock included — returned the
+// same bytes, and any one of them opened every key; the distinct HKDF `info`
+// strings below separated nothing, because they were all derived from the same
+// root. Now a holder unlock yields only the holder's (and, by design, the VTA
+// approver's) output, and an approval yields only its own domain's.
 //
-//   2. **No session cache — per-decision.** The worker wrap caches a derived AES
-//      key for the session (one unlock, reused for every op). The approver is the
-//      opposite: the PRF output is *injected per call* (from a fresh
-//      `navigator.credentials.get` the popup runs at the moment the human
-//      approves, with the `payloadDigest` as the WebAuthn challenge). This class
-//      holds that one PRF output and derives the KEK on the spot; it never caches
-//      it, so a fresh biometric gesture is required for each approval.
+// **What the per-approval gesture is, and is not.** The ceremony's WebAuthn
+// `challenge` carries the decision's digest, but the PRF output does not depend
+// on the challenge and the assertion is not verified by anyone: the gesture
+// proves a human was present for *a* ceremony in that domain, and the output it
+// releases is the same for every decision in that domain. It is a presence
+// check with the key held unwrapped for one signature — not a cryptographic
+// binding to the change. Do not describe it as one.
 //
 // The wrap/unwrap here is pure Web Crypto (`crypto.subtle`), available in both
 // the browser and Node — so it lives in core and is unit-tested. The
 // browser-only WebAuthn ceremony that produces `prfOutput` lives in the
 // extension and feeds it in.
+
+/** The key domains a wallet passkey's PRF is evaluated in. */
+export type PrfDomain = "holder" | "vtaApprover" | "stepUpApprover" | "signInUv";
+
+/**
+ * The PRF salt for `domain`, from the wallet's stored root salt.
+ *
+ * `holder` is the root salt itself — the salt the holder's encryption at rest
+ * was enrolled under, so an encrypted holder still opens. Every other domain is
+ * `SHA-256("pnm/prf-salt/<domain>/v1" ‖ 0x00 ‖ root)`: distinct per domain, and
+ * fixed for the life of the enrolment, which a wrap needs.
+ */
+export async function prfDomainSalt(root: Uint8Array, domain: PrfDomain): Promise<Uint8Array> {
+  if (domain === "holder") return root;
+  const label = new TextEncoder().encode(`pnm/prf-salt/${domain}/v1`);
+  const input = new Uint8Array(label.length + 1 + root.length);
+  input.set(label, 0);
+  input[label.length] = 0;
+  input.set(root, label.length + 1);
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", input as BufferSource));
+}
 
 /** HKDF `info` — the approver KEK domain. Distinct from the worker's
  *  `pnm/holder-secret/aes-gcm/v1`. */
@@ -35,7 +59,7 @@ const APPROVER_INFO = "pnm/approver-secret/aes-gcm/v1";
 export const APPROVER_WRAP_ALGORITHM = "webauthn-prf-aes-gcm/approver";
 
 /** HKDF `info` — the sign-in approval key's KEK domain (`sign-in-uv-key.ts`).
- *  Same credential, same per-call PRF output, a third independent key. */
+ *  Its PRF output comes from the `signInUv` salt. */
 const SIGN_IN_UV_INFO = "pnm/sign-in-uv-secret/aes-gcm/v1";
 
 /** Envelope `algorithm` tag on a wrapped sign-in approval key. */
@@ -67,7 +91,8 @@ async function derivePrfKek(prfOutput: Uint8Array, info: string): Promise<Crypto
 }
 
 /** Seals a seed under a KEK derived, per call, from an injected WebAuthn-PRF
- *  output, in one key domain. Never caches the KEK. */
+ *  output, in one key domain. Never caches the KEK. The caller must supply the
+ *  output of the ceremony for that domain's salt (`prfDomainSalt`). */
 abstract class PrfDomainSecretWrap implements SecretWrap {
   abstract readonly algorithm: string;
   protected abstract readonly info: string;
@@ -106,9 +131,11 @@ abstract class PrfDomainSecretWrap implements SecretWrap {
 }
 
 /**
- * A [`SecretWrap`] that seals the approver seed under a KEK derived, per call,
- * from an injected WebAuthn-PRF output. Construct a fresh instance per
- * mint/approval with that decision's PRF output.
+ * A [`SecretWrap`] that seals an approver seed under a KEK derived, per call,
+ * from an injected WebAuthn-PRF output. Used for the VTA approver (output from
+ * the `vtaApprover` salt) and for the step-up approvers' sealing key (output
+ * from the `stepUpApprover` salt) — two salts, so neither output opens the
+ * other's key.
  */
 export class ApproverPrfSecretWrap extends PrfDomainSecretWrap {
   readonly algorithm = APPROVER_WRAP_ALGORITHM;

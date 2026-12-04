@@ -23,7 +23,7 @@
  */
 
 import { base64url } from "@openvtc/vti-didcomm-js";
-import { IndexedDBKVStore } from "@openvtc/pnm-core";
+import { IndexedDBKVStore, prfDomainSalt, type PrfDomain } from "@openvtc/pnm-core";
 import { browserOffersPrf, PRF_BROWSER_MESSAGE, PRF_NO_OUTPUT_MESSAGE } from "./webauthn-prf-wrap.js";
 
 // Same keys WebAuthnPrfSecretWrap writes when it enrolls. Kept in
@@ -32,10 +32,16 @@ const CREDENTIAL_KEY = "pnm/holder-prf/credentialId";
 const SALT_KEY = "pnm/holder-prf/salt";
 
 export interface PrfUnlockMaterial {
-  /** Raw PRF output bytes from the WebAuthn assertion. These ARE
-   *  sensitive — the AES key root for the session. Treat as you
-   *  would the holder seed itself. */
+  /** Raw PRF output bytes from the WebAuthn assertion, for the one key domain
+   *  the ceremony was run in. Sensitive: it opens that domain's key. */
   prfOutput: Uint8Array;
+}
+
+/** What the wallet unlock returns: the holder's output and, from the same
+ *  gesture, the VTA approver's (so its inbox can come up without a second
+ *  prompt). Absent when the authenticator returned no second result. */
+export interface WalletUnlockMaterial extends PrfUnlockMaterial {
+  approverPrfOutput?: Uint8Array;
 }
 
 /** Reasons unlock can fail in ways the operator can act on. */
@@ -48,101 +54,120 @@ export class PrfUnlockError extends Error {
   }
 }
 
-/** Run the WebAuthn assertion ceremony in the popup's context and
- *  return the PRF output. Caller is the popup's UnlockView.
- *
- *  `rpId` is the extension's runtime id — must match what the
- *  enroll ceremony used in `WebAuthnPrfSecretWrap.wrap()`.
- *  Otherwise the authenticator's stored credential won't match.
- *
- *  Throws `PrfUnlockError` with an actionable `reason` for the
- *  cases the operator can recover from. Anything else bubbles as a
- *  generic Error. */
-export async function runPrfUnlockCeremony(rpId: string): Promise<PrfUnlockMaterial> {
+async function enrolment(missing: string): Promise<{ credentialId: Uint8Array; root: Uint8Array }> {
   const store = new IndexedDBKVStore();
   const credentialIdB64u = await store.get<string>(CREDENTIAL_KEY);
   const saltB64u = await store.get<string>(SALT_KEY);
-  if (!credentialIdB64u || !saltB64u) {
-    throw new PrfUnlockError(
-      "no-enrolment",
-      "Wallet isn't enrolled for encryption. Re-onboard and choose 'Encrypt with authenticator', or open Settings.",
-    );
-  }
-  // A random challenge: the worker unlock only needs a fresh gesture, not a
-  // binding to any particular payload.
-  return prfCeremony(rpId, credentialIdB64u, saltB64u, crypto.getRandomValues(new Uint8Array(32)));
+  if (!credentialIdB64u || !saltB64u) throw new PrfUnlockError("no-enrolment", missing);
+  return { credentialId: base64url.decode(credentialIdB64u), root: base64url.decode(saltB64u) };
+}
+
+/** The wallet unlock, run in the popup's context.
+ *
+ *  `rpId` is the extension's runtime id — must match what the enrol ceremony
+ *  used in `WebAuthnPrfSecretWrap.wrap()`.
+ *
+ *  One gesture, two PRF evaluations: the holder's salt (the stored root, which
+ *  the holder's encryption at rest was enrolled under) and the VTA approver's.
+ *  Each output goes only to the key it opens. It never yields the step-up
+ *  approvers' sealing key or the sign-in approval key: those have salts of
+ *  their own and are opened only by their own ceremonies. */
+export async function runPrfUnlockCeremony(rpId: string): Promise<WalletUnlockMaterial> {
+  const { credentialId, root } = await enrolment(
+    "Wallet isn't enrolled for encryption. Re-onboard and choose 'Encrypt with authenticator', or open Settings.",
+  );
+  // A random challenge: the unlock only needs a fresh gesture.
+  const { first, second } = await prfCeremony(
+    rpId,
+    credentialId,
+    await prfDomainSalt(root, "holder"),
+    crypto.getRandomValues(new Uint8Array(32)),
+    await prfDomainSalt(root, "vtaApprover"),
+  );
+  return { prfOutput: first, ...(second ? { approverPrfOutput: second } : {}) };
 }
 
 /**
- * The **approver** unlock ceremony, bound to a specific decision.
+ * One ceremony in one key domain, with `challenge` (random when omitted).
  *
- * Identical to [`runPrfUnlockCeremony`] except the WebAuthn `challenge` is the
- * task's `payloadDigest`, so the authenticator assertion is cryptographically
- * tied to *this* change — a fresh biometric per approval, provably for the
- * change the human is looking at, not a replayable session unlock. The returned
- * PRF output unwraps the approver key (via `ApproverPrfSecretWrap`) for one
- * signature; it is never cached.
+ * Use the domain of the key the output will wrap or open: minting or starting
+ * the VTA approver is `vtaApprover`, and so on. Wrapping a key with another
+ * domain's output makes it unopenable by that key's own ceremony.
+ */
+export async function runDomainCeremony(
+  rpId: string,
+  domain: PrfDomain,
+  challenge: Uint8Array = crypto.getRandomValues(new Uint8Array(32)),
+): Promise<PrfUnlockMaterial> {
+  const { credentialId, root } = await enrolment(
+    "This wallet has no passkey yet. Turn on encryption in Settings first.",
+  );
+  const { first } = await prfCeremony(rpId, credentialId, await prfDomainSalt(root, domain), challenge);
+  return { prfOutput: first };
+}
+
+/**
+ * The **VTA approver** ceremony for one task-consent decision.
  *
- * `payloadDigest` is the hex/base64 digest string from the consent request; it
- * is hashed to 32 bytes for the challenge so any digest length is accepted.
+ * The WebAuthn `challenge` is the SHA-256 of the task's `payloadDigest`, so the
+ * gesture is made while that decision is on screen. The PRF output does not
+ * depend on the challenge and the assertion is not verified, so this is a
+ * presence check in the `vtaApprover` domain, not a cryptographic binding to
+ * the change: the output opens the approver key for any decision.
  */
 export async function runApproverUnlockCeremony(
   rpId: string,
   payloadDigest: string,
 ): Promise<PrfUnlockMaterial> {
-  const store = new IndexedDBKVStore();
-  const credentialIdB64u = await store.get<string>(CREDENTIAL_KEY);
-  const saltB64u = await store.get<string>(SALT_KEY);
-  if (!credentialIdB64u || !saltB64u) {
-    throw new PrfUnlockError(
-      "no-enrolment",
-      "Approver isn't enrolled for biometric approval. Create the approver identity in Settings first.",
-    );
-  }
   const challenge = new Uint8Array(
     await crypto.subtle.digest("SHA-256", new TextEncoder().encode(payloadDigest)),
   );
-  return prfCeremony(rpId, credentialIdB64u, saltB64u, challenge);
+  return runDomainCeremony(rpId, "vtaApprover", challenge);
+}
+
+/**
+ * The **step-up approver** ceremony (a community's `approverSigned` step-up or
+ * decision, enrolment, or the sealing key's setup), in the `stepUpApprover`
+ * domain — so neither the wallet unlock nor the VTA approver's ceremony opens
+ * any community's approver key.
+ */
+export async function runStepUpApproverCeremony(
+  rpId: string,
+  binding: string,
+): Promise<PrfUnlockMaterial> {
+  const challenge = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(binding)),
+  );
+  return runDomainCeremony(rpId, "stepUpApprover", challenge);
 }
 
 /** Whether this wallet has its passkey: the PRF credential the holder's
- *  encryption at rest enrols, which the sign-in approval key reuses. */
+ *  encryption at rest enrols, which the other key domains reuse. */
 export async function hasPrfEnrolment(): Promise<boolean> {
   const store = new IndexedDBKVStore();
   return Boolean((await store.get<string>(CREDENTIAL_KEY)) && (await store.get<string>(SALT_KEY)));
 }
 
 /**
- * The **sign-in approval** ceremony, bound to one grant.
- *
- * The WebAuthn `challenge` is the bytes the flow handed the window (the UTF-8
- * of the grant digest, base64url), so the gesture is made for this grant. The
- * PRF output unseals this browser's sign-in approval key
- * (`SignInUvPrfSecretWrap`) for the one decision; it is never cached.
+ * The **sign-in approval** ceremony, bound to one grant, in the `signInUv`
+ * domain. The WebAuthn `challenge` is the bytes the flow handed the window (the
+ * UTF-8 of the grant digest, base64url).
  */
 export async function runSignInApprovalCeremony(
   rpId: string,
   challengeB64u: string,
 ): Promise<PrfUnlockMaterial> {
-  const store = new IndexedDBKVStore();
-  const credentialIdB64u = await store.get<string>(CREDENTIAL_KEY);
-  const saltB64u = await store.get<string>(SALT_KEY);
-  if (!credentialIdB64u || !saltB64u) {
-    throw new PrfUnlockError("no-enrolment", "This wallet has no passkey yet.");
-  }
-  return prfCeremony(rpId, credentialIdB64u, saltB64u, base64url.decode(challengeB64u));
+  return runDomainCeremony(rpId, "signInUv", base64url.decode(challengeB64u));
 }
 
-/** Shared WebAuthn-PRF assertion: challenge in, PRF output out. */
+/** Shared WebAuthn-PRF assertion: challenge in, PRF output(s) out. */
 async function prfCeremony(
   rpId: string,
-  credentialIdB64u: string,
-  saltB64u: string,
+  credentialId: Uint8Array,
+  firstSalt: Uint8Array,
   challenge: Uint8Array,
-): Promise<PrfUnlockMaterial> {
-  const credentialId = base64url.decode(credentialIdB64u);
-  const prfSalt = base64url.decode(saltB64u);
-
+  secondSalt?: Uint8Array,
+): Promise<{ first: Uint8Array; second?: Uint8Array }> {
   let assertion: PublicKeyCredential | null = null;
   try {
     assertion = (await navigator.credentials.get({
@@ -154,7 +179,7 @@ async function prfCeremony(
         ],
         userVerification: "required",
         extensions: {
-          prf: { eval: { first: prfSalt } },
+          prf: { eval: secondSalt ? { first: firstSalt, second: secondSalt } : { first: firstSalt } },
         } as AuthenticationExtensionsClientInputs,
       },
     })) as PublicKeyCredential | null;
@@ -173,10 +198,10 @@ async function prfCeremony(
     throw new PrfUnlockError("cancelled", "Authenticator returned no assertion.");
   }
   const extOutputs = assertion.getClientExtensionResults() as {
-    prf?: { results?: { first?: ArrayBuffer } };
+    prf?: { results?: { first?: ArrayBuffer; second?: ArrayBuffer } };
   };
-  const prfOutput = extOutputs.prf?.results?.first;
-  if (!prfOutput) {
+  const first = extOutputs.prf?.results?.first;
+  if (!first) {
     // The browser's own answer first: the fix for "this browser has no PRF"
     // is a different browser, not a different key.
     throw new PrfUnlockError(
@@ -184,5 +209,6 @@ async function prfCeremony(
       (await browserOffersPrf()) === false ? PRF_BROWSER_MESSAGE : PRF_NO_OUTPUT_MESSAGE,
     );
   }
-  return { prfOutput: new Uint8Array(prfOutput) };
+  const second = extOutputs.prf?.results?.second;
+  return { first: new Uint8Array(first), ...(second ? { second: new Uint8Array(second) } : {}) };
 }

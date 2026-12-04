@@ -584,7 +584,7 @@ function UnlockView(): React.JSX.Element {
     setBusy(true);
     setError(null);
     try {
-      const { prfOutput } = await runPrfUnlockCeremony(chrome.runtime.id);
+      const { prfOutput, approverPrfOutput } = await runPrfUnlockCeremony(chrome.runtime.id);
       // Encode for the bridge — chrome.runtime.sendMessage's JSON
       // serialisation mangles Uint8Array (becomes a plain object on
       // the receiving side). base64url-no-pad survives the
@@ -596,20 +596,22 @@ function UnlockView(): React.JSX.Element {
       if (!res.ok) throw new Error(res.error);
       setLockState({ encrypted: true, unlocked: true });
 
-      // Same authenticator, same PRF output, so the approver can come up on
-      // this ceremony instead of demanding a second identical one. It is a
-      // separate *identity*, not a separate credential — asking twice taught
+      // Same gesture, so the approver can come up on this ceremony instead of
+      // demanding a second identical one. It is a separate *identity* and a
+      // separate PRF salt, not a separate credential — asking twice taught
       // people to click through biometric prompts, which is the opposite of
       // what a per-approval gesture is for.
       //
       // Best-effort: an approver that fails to start is not a failed unlock,
       // and the Advanced page reports whether it is actually running.
+      // The approver's output is the ceremony's second PRF evaluation, under
+      // its own salt — the holder's bytes do not open the approver key.
       const vtaDid = await readActiveVtaDid();
-      if (vtaDid) {
+      if (vtaDid && approverPrfOutput) {
         try {
           await chrome.runtime.sendMessage({
             type: RUNTIME_UNLOCK_APPROVER,
-            prfOutputB64u: base64url.encode(prfOutput),
+            prfOutputB64u: base64url.encode(approverPrfOutput),
             vtaDid,
           });
         } catch {
