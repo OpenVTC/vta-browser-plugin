@@ -244,8 +244,17 @@ Cross-cutting rules that hold across these areas:
   type string supplied at run time. The file-key slug lives in
   `offscreen-task-policy.ts`, imported only by `offscreen.ts`, because
   `page-task-policy.ts` is bundled into `background.js`, where CI forbids it.
-- **Extension-page-only messages are gated on `sender.url`**
-  (`isExtensionPageSender`), never `sender.id` — content scripts share the id.
+- **Who may send what is deny-by-default, on `sender.url`, never `sender.id`**
+  — every content script carries the extension's id. `senderRefusal`
+  (`sender-gating.ts`) runs before any background handler: a page context may
+  send only `PAGE_FACING_RUNTIME_TYPES`, the offscreen document's reports come
+  only from `offscreen.html`, a consent decision only from `confirm.html`. The
+  offscreen listener refuses every op from a non-extension sender up front. A
+  new internal type needs nothing; a new page-facing one goes in the list.
+- **`chrome.storage.local` is closed to content scripts** (`setAccessLevel`
+  `TRUSTED_CONTEXTS`, at every worker start), because it holds trusted sites,
+  origin pins, room grants and the connection. A content script that needs a
+  fact asks the background (`RUNTIME_WALLET_READY`).
 
 
 ## A consent window reports its decision before it closes (VTI-40)

@@ -8,6 +8,7 @@
 // Login: content → RUNTIME_LOGIN → consent → offscreen Trust Task login (HTTPS) → tokens.
 // DIDComm flow: content → RUNTIME_LOGIN_DIDCOMM → consent → offscreen doc.
 
+import { senderRefusal } from "./sender-gating.js";
 import {
   pageSignBindingRefusal,
   pageSignRefusal,
@@ -354,6 +355,7 @@ import {
   type OffscreenStepUpFlowResponse,
   RUNTIME_TRIGGER_LINK,
   RUNTIME_TRIGGER_LINK_NUMBER,
+  RUNTIME_WALLET_READY,
   RUNTIME_SIGN_IN_STEP,
   OFFSCREEN_SIGN_IN_STEP,
   RUNTIME_UV_SETTINGS,
@@ -472,6 +474,23 @@ async function reloadContentScriptTabs(): Promise<void> {
  *  page-world provider, which dispatches as a `vtawallet:<kind>`
  *  window event. Best-effort — `chrome.tabs.sendMessage` to a tab
  *  with no content-script listener throws and is swallowed. */
+// ── chrome.storage.local is the extension's, not the pages' ──────────────────
+//
+// By default `local` is readable and writable from content scripts, and it
+// holds security decisions: remembered sites (`trusted-site:`), origin → RP pins
+// (`origin-pin:`), room shares and their reaction grants (`room-grants:`), the
+// active connection with its endpoints and inbox map, and which elections the
+// member voted in (`election-vote:`). Code in a compromised renderer could
+// remember itself, pin itself to any RP, share itself rooms, or move the
+// wallet's inbox. Close it to trusted contexts (extension pages and the worker)
+// every time the worker starts — the call is idempotent and cheap.
+void chrome.storage.local
+  .setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
+  .catch((e: unknown) => {
+    // eslint-disable-next-line no-console
+    console.error("[background] could not close chrome.storage.local to content scripts", e);
+  });
+
 async function broadcastWalletEvent(
   event: WalletEventKind,
   detail?: Record<string, unknown>,
@@ -2822,6 +2841,16 @@ function isExtensionPageSender(sender: chrome.runtime.MessageSender): boolean {
   return typeof sender.url === "string" && sender.url.startsWith(base);
 }
 
+function internalSenderRefusal(
+  type: string | undefined,
+  sender: chrome.runtime.MessageSender,
+): string | null {
+  return senderRefusal(type, sender, {
+    extensionBase: chrome.runtime.getURL(""),
+    pageFacing: PAGE_FACING_TYPES,
+  });
+}
+
 /**
  * Run one administration task proposed by the management console.
  *
@@ -4336,6 +4365,26 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // listener claim the channel and respond.
   if ((message as { target?: string })?.target === OFFSCREEN_TARGET) return false;
 
+  // ── Who may send what: deny by default ─────────────────────────────────
+  //
+  // `sender.id` above admits every content script, because each carries this
+  // extension's id. Code running in one — a compromised renderer on any site
+  // the wallet is registered on, which `content.ts` names as a threat to
+  // survive — could otherwise send any internal type: release a vault secret,
+  // raise an approver prompt with words it chose and collect the passkey output,
+  // forge a wallet event, or settle a consent. So a sender that is not an
+  // extension page may send only the page-facing types (the content-script
+  // relay's whole table), and the messages one particular context sends are
+  // taken only from that context.
+  const senderType = (message as { type?: string })?.type;
+  const senderRefusal = internalSenderRefusal(senderType, sender);
+  if (senderRefusal) {
+    // eslint-disable-next-line no-console
+    console.warn(`[background] ${senderRefusal}`);
+    sendResponse({ ok: false, error: senderRefusal });
+    return false;
+  }
+
   // ── Origin provenance ──────────────────────────────────────────────────
   //
   // Every origin decision below — `isOriginTrusted`, `trustOrigin`,
@@ -4424,6 +4473,13 @@ function routeRuntimeMessage(
     // Fire-and-forget: the page must not learn what the wallet decided.
     void handleTriggerLink(message as RuntimeTriggerLinkRequest, sender.tab?.id).catch(() => undefined);
     return false;
+  }
+
+  if (msgType === RUNTIME_WALLET_READY) {
+    void readActiveConnectionRaw()
+      .then((conn) => sendResponse({ ok: true, result: { ready: conn !== null } }))
+      .catch(() => sendResponse({ ok: true, result: { ready: false } }));
+    return true; // async sendResponse
   }
 
   if (msgType === RUNTIME_SIGN_IN_STEP) {

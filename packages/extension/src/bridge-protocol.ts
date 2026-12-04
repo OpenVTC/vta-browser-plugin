@@ -2465,6 +2465,17 @@ export const RUNTIME_TRIGGER_LINK = "vta-wallet/trigger-link" as const;
  *  the person clicked the code of (contract C11). */
 export const RUNTIME_TRIGGER_LINK_NUMBER = "vta-wallet/trigger-link-number" as const;
 
+/** The content script asks whether a wallet is connected, to decide whether to
+ *  take a trigger-link click (VTI-LNK-056, C2). It used to read
+ *  `chrome.storage.local` itself; that area is now closed to content scripts
+ *  (`setAccessLevel`), so it asks. The answer stays in the content script and
+ *  never reaches the page. */
+export const RUNTIME_WALLET_READY = "vta-wallet/wallet-ready" as const;
+export interface RuntimeWalletReadyRequest {
+  type: typeof RUNTIME_WALLET_READY;
+}
+export type RuntimeWalletReadyResponse = { ok: true; result: { ready: boolean } };
+
 // ─── Data rooms for a page: `window.vtaWallet.rooms` (P7b) ──────────────────
 //
 // VTI `docs/05-design-notes/data-rooms-files.md` §8.5. A page never drives a
@@ -3274,6 +3285,9 @@ export const PAGE_FACING_RUNTIME_TYPES = [
   // Not a provider method either: the same listener, reporting the number the
   // portal shows after that click (C11). Its origin is the browser's too.
   RUNTIME_TRIGGER_LINK_NUMBER,
+  // Not a provider method: the trigger-link listener asking whether a wallet is
+  // connected. Listed so a content script may send it at all.
+  RUNTIME_WALLET_READY,
 ] as const;
 
 
