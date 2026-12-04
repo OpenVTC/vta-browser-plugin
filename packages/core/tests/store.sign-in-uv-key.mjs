@@ -17,6 +17,7 @@ import {
   SIGN_IN_UV_WRAP_ALGORITHM,
   buildUvConsentDecision,
   forgetSignInUvKey,
+  isSignInUvKeyUnopenable,
   signInUvKey,
   signInUvKeyDid,
   verifyTrustTaskProof,
@@ -44,8 +45,16 @@ test("the first approval mints the key; later ones unseal the same one", async (
 
 test("only the same passkey's PRF output opens it", async () => {
   const store = new InMemoryKVStore();
-  await signInUvKey(store, { vtaDid: VTA, prfOutput: prf(1) });
-  await assert.rejects(signInUvKey(store, { vtaDid: VTA, prfOutput: prf(2) }));
+  const { signing } = await signInUvKey(store, { vtaDid: VTA, prfOutput: prf(1) });
+  // Named, with a stable code, so the wallet can replace a key it can never
+  // open again (R3.7) — and still never opened.
+  await assert.rejects(signInUvKey(store, { vtaDid: VTA, prfOutput: prf(2) }), (e) => {
+    assert.equal(isSignInUvKeyUnopenable(e), true);
+    assert.equal(e.code, "E_UV_KEY_UNOPENABLE");
+    assert.equal(e.vtaDid, VTA);
+    return true;
+  });
+  assert.equal(await signInUvKeyDid(store, VTA), signing.did, "the record is left as it was");
 });
 
 test("a record sealed in another key domain, or not sealed at all, is refused", async () => {
