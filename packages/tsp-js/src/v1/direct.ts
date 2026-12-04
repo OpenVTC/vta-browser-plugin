@@ -55,20 +55,37 @@ const SIG_INDEX = 0;
 
 export type { ApplicationKind, ControlMessage, ControlType, MessageType };
 
-/** Raw key material needed to pack. All keys are raw 32-byte. */
+/** Keys needed to pack. Public keys are raw 32-byte; the private one may be
+ *  raw or held behind a capability. */
 export interface PackKeys {
-  /** Sender's Ed25519 private key (signing). */
-  senderSigningKey: Uint8Array;
+  /** Sender's Ed25519 signing key: the raw 32-byte private key (seed), or a
+   *  {@link sign.SigningKey} for custody that never exports it. A capability's
+   *  signature is verified against its own `publicKey` before it is attached. */
+  senderSigningKey: Uint8Array | sign.SigningKey;
   /** Receiver's X25519 public key (HPKE-Base recipient). */
   receiverEncryptionKey: Uint8Array;
 }
 
-/** Raw key material needed to unpack. All keys are raw 32-byte. */
+/** Keys needed to unpack. Public keys are raw 32-byte; the private one may be
+ *  raw or held behind a capability. */
 export interface UnpackKeys {
-  /** Receiver's X25519 private key (HPKE-Base recipient). */
-  receiverDecryptionKey: Uint8Array;
+  /** Receiver's X25519 decryption key: the raw 32-byte private key, or a
+   *  {@link noble.KeyAgreement} that performs the one HPKE-Base DH (against the
+   *  message's `enc`) without exposing it. */
+  receiverDecryptionKey: Uint8Array | noble.KeyAgreement;
   /** Sender's Ed25519 public key (outer signature verification). */
   senderSigningKey: Uint8Array;
+}
+
+// Raw or capability is decided by what the value can do, not by
+// `instanceof Uint8Array`, which is false for a byte array from another realm
+// (an iframe, a worker, a Node `vm` context).
+function isSigningKey(k: Uint8Array | sign.SigningKey): k is sign.SigningKey {
+  return typeof (k as sign.SigningKey).sign === "function";
+}
+
+function isKeyAgreement(k: Uint8Array | noble.KeyAgreement): k is noble.KeyAgreement {
+  return typeof (k as noble.KeyAgreement).agree === "function";
 }
 
 export interface PackedMessage {
@@ -173,7 +190,9 @@ async function sealFrame(
 
   // Close the `-E` frame over the fields and the body, then sign it.
   const wireBytes = finalizeFrame(fields, new Uint8Array(field));
-  const signature = sign.sign(wireBytes, keys.senderSigningKey);
+  const signature = isSigningKey(keys.senderSigningKey)
+    ? await sign.signWithSigningKey(wireBytes, keys.senderSigningKey)
+    : sign.sign(wireBytes, keys.senderSigningKey);
   const out = Array.from(wireBytes);
   encodeSignatureFrame(signature, out);
   return new Uint8Array(out);
@@ -342,13 +361,11 @@ export async function unpack(
 
   // 4. Open.
   const ciphertext = wireBytes.slice(ctRange.begin, ctRange.end);
-  const payloadFrame = await hpke.openBase(
-    ciphertext.slice(ENC_LEN),
-    aad,
-    ciphertext.slice(0, ENC_LEN),
-    keys.receiverDecryptionKey,
-    wire.TSP_INFO,
-  );
+  const ct = ciphertext.slice(ENC_LEN);
+  const encapsulated = ciphertext.slice(0, ENC_LEN);
+  const payloadFrame = isKeyAgreement(keys.receiverDecryptionKey)
+    ? await hpke.openBaseWithKeyAgreement(ct, aad, encapsulated, keys.receiverDecryptionKey, wire.TSP_INFO)
+    : await hpke.openBase(ct, aad, encapsulated, keys.receiverDecryptionKey, wire.TSP_INFO);
 
   const frame = decodePayloadFrame(payloadFrame, decoded.envelope.sender, aad);
   return {

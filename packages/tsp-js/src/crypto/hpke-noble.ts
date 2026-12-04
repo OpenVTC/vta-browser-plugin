@@ -332,6 +332,32 @@ export async function authDecapWithKeyAgreement(
   return extractAndExpand(cat(dhWithEnc, dhWithSender), kemContext);
 }
 
+/**
+ * `decap` (base mode), ported to a `KeyAgreement` capability. Base mode has one
+ * DH term — the recipient's static key against the sender's ephemeral `enc` —
+ * and it goes through the capability, with the same length and all-zero checks
+ * as the auth path. This is what TSP 1.0 (HPKE-Base) needs to open a message
+ * without the recipient's private key leaving custody.
+ */
+export async function decapWithKeyAgreement(enc: Uint8Array, recipientKeyAgreement: KeyAgreement): Promise<Uint8Array> {
+  const recipientPk = checkedPublicKey(recipientKeyAgreement);
+  const dhWithEnc = await checkedAgree(recipientKeyAgreement, enc);
+  return extractAndExpand(dhWithEnc, cat(enc, recipientPk));
+}
+
+/** `openBase`, ported. Same contract as `openBase`, minus the raw recipient key. */
+export async function openBaseWithKeyAgreement(
+  ciphertext: Uint8Array,
+  aad: Uint8Array,
+  enc: Uint8Array,
+  recipientKeyAgreement: KeyAgreement,
+  info: Uint8Array,
+): Promise<Uint8Array> {
+  const sharedSecret = await decapWithKeyAgreement(enc, recipientKeyAgreement);
+  const { key, baseNonce } = keySchedule(MODE_BASE, sharedSecret, info);
+  return chacha20poly1305(key, baseNonce, aad).decrypt(ciphertext);
+}
+
 /** `seal`, ported — same contract as `seal`, minus the raw sender key. */
 export async function sealWithKeyAgreement(
   plaintext: Uint8Array,
