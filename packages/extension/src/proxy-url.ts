@@ -13,11 +13,21 @@
 // offers to ask for a permission that can never be granted. Saying what is
 // actually wrong costs nothing and is far cheaper to debug.
 //
-// Loopback `http:` stays dialable: a locally run VTA and the demo RP are real
-// targets, and `content-registration.ts` keeps `http://localhost/*` grantable
-// for the same reason. Everything else must be TLS on a public host.
+// Loopback `http:` is dialable in a development build only, where a locally
+// run VTA and the demo RP are real targets. A packaged build gets no loopback:
+// a page that could make the wallet reach `http://localhost:<port>` with the
+// extension's permissions reads services that trust the local network.
+//
+// **And only toward the page's own relying party.** A host grant is per
+// origin, not per caller: with only the grant check, a page on origin A could
+// read (GET) or post JSON to any other granted origin B — the user's VTA, a
+// room host — and get past B's CORS allowlist, which exists precisely to stop
+// A doing that. So the target must be the page's own origin, or the origin of
+// the base URL its approved sign-in pinned (`origin-pin.ts`).
 
 import { assertPublicHttpsUrl } from "@openvtc/pnm-core";
+
+import { isDevBuild } from "./net-policy.js";
 
 /**
  * Return `url` parsed, or throw saying why the wallet will not fetch it.
@@ -26,6 +36,38 @@ import { assertPublicHttpsUrl } from "@openvtc/pnm-core";
  * `assertPublicHttpsUrl`, shared with the push-gateway check, so the wallet
  * has one answer to "may this be contacted" rather than one per call site.
  */
-export function vetEgressUrl(url: string): URL {
-  return assertPublicHttpsUrl(url, { allowLoopback: true, what: "request URL" });
+export function vetEgressUrl(url: string, opts: { dev?: boolean } = {}): URL {
+  return assertPublicHttpsUrl(url, {
+    allowLoopback: opts.dev ?? isDevBuild(),
+    what: "request URL",
+  });
+}
+
+/**
+ * Why the page at `pageOrigin` may not have the wallet fetch `url`, or `null`.
+ * `pinnedBaseUrl` is the base URL its approved sign-in pinned, if any.
+ */
+export function proxyTargetRefusal(
+  pageOrigin: string,
+  url: string,
+  pinnedBaseUrl: string | undefined,
+): string | null {
+  let target: string;
+  try {
+    target = new URL(url).origin;
+  } catch {
+    return `${url} is not a URL`;
+  }
+  if (target === pageOrigin) return null;
+  if (pinnedBaseUrl !== undefined) {
+    try {
+      if (new URL(pinnedBaseUrl).origin === target) return null;
+    } catch {
+      /* an unparseable pin admits nothing */
+    }
+  }
+  return (
+    `${pageOrigin} may only have the wallet fetch from its own origin or from the ` +
+    `relying party it signed in to, not ${target}.`
+  );
 }

@@ -66,20 +66,17 @@ export default defineConfig({
         options: resolve(import.meta.dirname, "options.html"),
         confirm: resolve(import.meta.dirname, "confirm.html"),
         offscreen: resolve(import.meta.dirname, "offscreen.html"),
-        provider: resolve(import.meta.dirname, "src/provider.ts"),
       },
       output: {
-        // Fixed names for the files the manifest references by path.
-        // `provider.js` is injected as a page-world script, so it must be
-        // self-contained (no shared-chunk `import`s). `content.js` is built
-        // on its own (vite.config.content.ts) for the same reason.
+        // `provider.js` and `content.js` are content scripts, which cannot
+        // import shared chunks, so each is built on its own
+        // (vite.config.provider.ts, vite.config.content.ts).
         //
         // `background.js` is built separately (vite.config.background.ts)
         // because an MV3 service worker forbids dynamic `import()`, so it
         // must be a single inlined bundle — incompatible with the
         // multi-entry build here.
-        entryFileNames: (chunk) =>
-          chunk.name === "provider" ? "provider.js" : "assets/[name]-[hash].js",
+        entryFileNames: "assets/[name]-[hash].js",
         manualChunks: undefined,
       },
     },

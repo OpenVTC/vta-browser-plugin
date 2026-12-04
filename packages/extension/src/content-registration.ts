@@ -27,6 +27,15 @@
  *  we look for when reconciling after a service-worker restart. */
 export const PROVIDER_SCRIPT_ID = "vta-wallet-provider";
 
+/** The page-world half: `provider.js`, which defines `window.vtaWallet`. It is
+ *  registered in the `MAIN` world beside the relay rather than injected as a
+ *  `<script src>` by it, so it is not a web-accessible resource — any site
+ *  could otherwise load `chrome-extension://<id>/provider.js` to learn this
+ *  wallet is installed. */
+export const PAGE_PROVIDER_SCRIPT_ID = "vta-wallet-page-provider";
+
+const SCRIPT_IDS = [PROVIDER_SCRIPT_ID, PAGE_PROVIDER_SCRIPT_ID];
+
 /**
  * Origins where the provider should run.
  *
@@ -45,15 +54,19 @@ export function providerMatches(granted: readonly string[]): string[] {
   return granted.filter((o) => /^https?:\/\//.test(o)).sort();
 }
 
-/** Currently-registered match patterns, or an empty list when none. */
-async function registeredMatches(): Promise<string[]> {
+/** The registered scripts' match patterns: `null` unless both halves are
+ *  registered with the same list (a partial registration is re-done). */
+async function registeredMatches(): Promise<{ matches: string[] | null; ids: string[] }> {
   try {
-    const existing = await chrome.scripting.getRegisteredContentScripts({
-      ids: [PROVIDER_SCRIPT_ID],
-    });
-    return existing[0]?.matches ?? [];
+    const existing = await chrome.scripting.getRegisteredContentScripts({ ids: SCRIPT_IDS });
+    const ids = existing.map((s) => s.id);
+    const [a, b] = existing;
+    const same =
+      existing.length === 2 &&
+      JSON.stringify(a?.matches ?? []) === JSON.stringify(b?.matches ?? []);
+    return { matches: same ? (a?.matches ?? []) : null, ids };
   } catch {
-    return [];
+    return { matches: null, ids: [] };
   }
 }
 
@@ -87,35 +100,32 @@ async function reconcileProvider(): Promise<string[]> {
   const current = await registeredMatches();
 
   const unchanged =
-    matches.length === current.length && matches.every((m, i) => m === current[i]);
+    current.matches !== null &&
+    matches.length === current.matches.length &&
+    matches.every((m, i) => m === current.matches![i]);
   if (unchanged) return matches;
 
-  // No granted origins: unregister entirely rather than registering an empty
-  // match list, which Chrome rejects.
-  if (matches.length === 0) {
-    if (current.length > 0) {
-      await chrome.scripting.unregisterContentScripts({ ids: [PROVIDER_SCRIPT_ID] });
-    }
-    return [];
+  // Replaced wholesale: unregister whatever is there, then register both.
+  // No granted origins means nothing registered — Chrome rejects an empty
+  // match list.
+  if (current.ids.length > 0) {
+    await chrome.scripting.unregisterContentScripts({ ids: current.ids });
   }
+  if (matches.length === 0) return [];
 
-  const script: chrome.scripting.RegisteredContentScript = {
-    id: PROVIDER_SCRIPT_ID,
-    js: ["content.js"],
+  const common = {
     matches,
-    runAt: "document_start",
+    runAt: "document_start" as const,
     // Survives browser restarts, so a page loaded before the service worker
     // wakes still gets its provider. The startup reconcile is the backstop for
     // when that record and the grants disagree.
     persistAcrossSessions: true,
     allFrames: false,
   };
-
-  if (current.length > 0) {
-    await chrome.scripting.updateContentScripts([script]);
-  } else {
-    await chrome.scripting.registerContentScripts([script]);
-  }
+  await chrome.scripting.registerContentScripts([
+    { id: PROVIDER_SCRIPT_ID, js: ["content.js"], ...common },
+    { id: PAGE_PROVIDER_SCRIPT_ID, js: ["provider.js"], world: "MAIN", ...common },
+  ]);
   return matches;
 }
 

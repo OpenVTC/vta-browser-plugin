@@ -31,7 +31,6 @@ import type {
   VaultListParams,
   VaultListResultView,
   VaultProxyLoginResultView,
-  WalletDefaultsResult,
   WalletProfileParams,
   WalletProfileResult,
   RoomsPageOp,
@@ -123,8 +122,6 @@ interface VtaWallet {
   apiPost(params: ApiPostParams): Promise<ApiGetResult>;
   /** Query the wallet's warm mediator-session status (connection indicator). */
   mediatorStatus(): Promise<MediatorStatusResult>;
-  /** Query operator-configured wallet defaults (e.g. step-up VTA) to prefill. */
-  walletDefaults(): Promise<WalletDefaultsResult>;
   /** Sign a Trust-Task envelope. Default signer is the wallet's holder
    *  did:key — adds an `eddsa-jcs-2022` Data Integrity proof and returns
    *  the resulting envelope. The caller sets `recipient` (audience
@@ -802,7 +799,6 @@ if (!window.vtaWallet) {
     apiGet: (params) => call<ApiGetResult>("apiGet", params),
     apiPost: (params) => call<ApiGetResult>("apiPost", params),
     mediatorStatus: () => call<MediatorStatusResult>("mediatorStatus", {}),
-    walletDefaults: () => call<WalletDefaultsResult>("walletDefaults", {}),
     signTrustTask: (params) => call<SignTrustTaskResult>("signTrustTask", params),
     proxyLogin: (params) => legacy("proxyLogin", () => call<VaultProxyLoginResultView>("proxyLogin", params)),
     walletProfile: (params) => call<WalletProfileResult>("walletProfile", params),

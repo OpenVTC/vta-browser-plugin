@@ -36,7 +36,6 @@ const RUNTIME_APPROVE_SESSION_STEP_UP = "vta-wallet/approve-session-step-up";
 const RUNTIME_API_GET = "vta-wallet/api-get";
 const RUNTIME_API_POST = "vta-wallet/api-post";
 const RUNTIME_MEDIATOR_STATUS = "vta-wallet/mediator-status";
-const RUNTIME_WALLET_DEFAULTS = "vta-wallet/wallet-defaults";
 const RUNTIME_SIGN_TRUST_TASK = "vta-wallet/sign-trust-task";
 const RUNTIME_VAULT_PROXY_LOGIN_PAGE = "vta-wallet/vault-proxy-login-page";
 const RUNTIME_WALLET_PROFILE = "vta-wallet/wallet-profile";
@@ -59,18 +58,11 @@ const ROOM_FILES_PAGE_PORT = "vta-wallet/room-files-page";
 /** `ROOM_WATCH_PAGE_PORT` in bridge-protocol.ts, inlined for the same reason. */
 const ROOM_WATCH_PAGE_PORT = "vta-wallet/room-watch-page";
 
-// ─── 1. Inject the provider into the page world. ───
-// The content script runs in an isolated world, so assigning
-// `window.vtaWallet` here would not be visible to the RP's own JS. We load
-// `provider.js` (a web_accessible_resource) as a page-world <script>.
-function injectProvider(): void {
-  const script = document.createElement("script");
-  script.src = chrome.runtime.getURL("provider.js");
-  script.type = "module";
-  script.onload = () => script.remove();
-  (document.head ?? document.documentElement).appendChild(script);
-}
-injectProvider();
+// ─── 1. The page-world provider ───
+// This script runs in an isolated world, so `window.vtaWallet` is defined by
+// `provider.js`, which `content-registration.ts` registers in the MAIN world
+// for the same origins. It is not injected from here: that needed it to be a
+// web-accessible resource, which any site could fetch to detect the wallet.
 
 // Page-facing provider method → runtime message type. Exhaustive by design: see
 // the note at the call site about why an unknown method must not fall through.
@@ -85,7 +77,6 @@ const RUNTIME_TYPE_BY_METHOD: Record<BridgeMethod, string> = {
   apiGet: RUNTIME_API_GET,
   apiPost: RUNTIME_API_POST,
   mediatorStatus: RUNTIME_MEDIATOR_STATUS,
-  walletDefaults: RUNTIME_WALLET_DEFAULTS,
   signTrustTask: RUNTIME_SIGN_TRUST_TASK,
   proxyLogin: RUNTIME_VAULT_PROXY_LOGIN_PAGE,
   walletProfile: RUNTIME_WALLET_PROFILE,

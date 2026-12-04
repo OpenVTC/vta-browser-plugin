@@ -81,15 +81,24 @@ jobs:
       # `codeSplitting: false`) so it can use the trigger-link parser from core;
       # a lost option would leave an `import` behind and a dead content script
       # — no provider, no trigger-link clicks — behind a green build.
-      - name: Assert the content script is one classic script
+      #
+      # `provider.js` likewise: it is a MAIN-world content script (registered,
+      # not injected, so it is not a web-accessible resource), built as an IIFE
+      # by vite.config.provider.ts so its names stay out of the page's globals.
+      - name: Assert the content scripts are classic scripts
         run: |
-          bundle=packages/extension/dist/content.js
-          test -f "$bundle" || { echo "::error::$bundle was not emitted"; exit 1; }
-          if grep -qE '(^|[;}])\s*import[\s{*"]|\bimport\s*\(|^export\b' "$bundle"; then
-            echo "::error::$bundle contains an import or export; a classic content script cannot load it"
+          for bundle in packages/extension/dist/content.js packages/extension/dist/provider.js; do
+            test -f "$bundle" || { echo "::error::$bundle was not emitted"; exit 1; }
+            if grep -qE '(^|[;}])\s*import[\s{*"]|\bimport\s*\(|^export\b' "$bundle"; then
+              echo "::error::$bundle contains an import or export; a classic content script cannot load it"
+              exit 1
+            fi
+            echo "OK: $bundle is self-contained"
+          done
+          if grep -q web_accessible_resources packages/extension/dist/manifest.json; then
+            echo "::error::the manifest exposes web-accessible resources; any site can fetch them to detect the wallet"
             exit 1
           fi
-          echo "OK: $bundle is self-contained"
 
       # `@openvtc/pnm-core/admin` is operator surface — granting authority at an
       # agent, revoking it, destroying contexts. The task URIs are the tell:

@@ -104,3 +104,21 @@ test("the body is read exactly once", async () => {
   await decodeTrustTaskHttpReply(res).catch(() => undefined);
   assert.equal(reads, 1, "exactly one read of the body");
 });
+
+test("RestChannel.send holds the reply to this request's thread and issuer", async () => {
+  // Without it a signed VTA reply to a different request — a replayed or
+  // misrouted one — decoded as this request's answer.
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/vta/rest-channel.ts", import.meta.url), "utf8");
+  const send = src.slice(src.indexOf("async send<Res>("), src.indexOf("async notify("));
+  assert.match(send, /inReplyTo: envelope/);
+});
+
+test("a reply threaded to another request is refused", async () => {
+  const err = await decodeTrustTaskHttpReply(
+    json({ type: RESPONSE_TYPE, threadId: "urn:uuid:other", recipient: "did:me", payload: {} }),
+    { expectedResponseType: RESPONSE_TYPE, inReplyTo: { id: "urn:uuid:mine", issuer: "did:me" } },
+  ).then(() => null, (e) => e);
+  assert.ok(err);
+  assert.match(err.message, /threaded to urn:uuid:other/);
+});
