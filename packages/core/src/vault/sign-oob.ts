@@ -224,6 +224,7 @@ export interface VtaPinUvKeyEnrolment {
 }
 
 /** The enrolment for a PIN whose derived key is `verifier` (`uv-pin.ts`). */
+/** `verifier` is the PIN key's public verifier (`pinVerifier(K)`), never K. */
 export function vtaPinUvKeyEnrolment(p: {
   salt: Uint8Array;
   iterations: number;

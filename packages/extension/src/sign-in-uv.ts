@@ -23,6 +23,7 @@ import {
   base64urlToBytes,
   clearUvPinParams,
   derivePinKey,
+  pinVerifier,
   enrolUvKey,
   listUvApprovers,
   newPinSalt,
@@ -231,7 +232,7 @@ export async function enrolPin(
       deps,
       vtaDid,
       restBaseUrl,
-      vtaPinUvKeyEnrolment({ salt, iterations, verifier: key }),
+      vtaPinUvKeyEnrolment({ salt, iterations, verifier: await pinVerifier(key) }),
       currentPin,
     );
     // Only once the agent took it: a refused change keeps the old PIN working.

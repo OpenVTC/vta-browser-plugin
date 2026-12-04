@@ -9,7 +9,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHash, createHmac, pbkdf2Sync } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, hkdfSync, pbkdf2Sync, verify } from "node:crypto";
 
 import {
   EXT_UV_CONSENT,
@@ -27,6 +27,7 @@ import {
   pinChangeProof,
   pinProof,
   pinProofMessage,
+  pinVerifier,
   remoteApproverUvKeyEnrolment,
   vaultOobRefusal,
   vaultOobRefusalDetail,
@@ -77,23 +78,53 @@ test("the PIN is NFC-normalised first: a decomposed é derives the composed one'
   assert.deepEqual(Buffer.from(composed), pbkdf2Sync(Buffer.from("café-pin", "utf8"), Buffer.from(salt), 1000, 32, "sha256"));
 });
 
-test("pinProof: base64url HMAC-SHA256(K, 'org.openvtc.uv-pin/v1|' + D)", async () => {
+// v2: the proof is an Ed25519 signature by a seed HKDF'd from K, and the
+// verifier its public key — so a copy of the agent's stored verifier cannot
+// make a proof (v1 stored K and proved with HMAC(K, …)). Checked against
+// Node's own HKDF and Ed25519, and pinned to the vector the VTA's tests pin
+// (`vta-service/src/operations/uv_pin.rs`).
+const pkcs8Ed25519 = (seed) =>
+  createPrivateKey({
+    key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.from(seed)]),
+    format: "der",
+    type: "pkcs8",
+  });
+const nodeSeed = (K) => Buffer.from(hkdfSync("sha256", Buffer.from(K), Buffer.alloc(0), "org.openvtc.uv-pin/v2/ed25519", 32));
+
+test("pinVerifier is the Ed25519 public key of HKDF-SHA256(K, 'org.openvtc.uv-pin/v2/ed25519'), never K", async () => {
   const K = new Uint8Array(32).fill(3);
-  assert.equal(pinProofMessage(D), "org.openvtc.uv-pin/v1|" + D);
-  const want = createHmac("sha256", Buffer.from(K)).update("org.openvtc.uv-pin/v1|" + D, "utf8").digest("base64url");
-  assert.equal(await pinProof(K, D), want);
+  const verifier = await pinVerifier(K);
+  const want = createPublicKey(pkcs8Ed25519(nodeSeed(K))).export({ format: "der", type: "spki" }).subarray(-32);
+  assert.deepEqual(Buffer.from(verifier), want);
+  assert.notDeepEqual(Buffer.from(verifier), Buffer.from(K));
+  // The cross-implementation vector.
+  assert.equal(b64u(verifier), "Bo7ay7uYjg122JZpcucIbdsUX9JljoLcFihVoMpyCpc");
 });
 
-test("pinChangeProof: HMAC over 'org.openvtc.uv-pin/v1|change|' + sha256hex(JCS(new enrolment))", async () => {
+test("pinProof: base64url Ed25519 signature over 'org.openvtc.uv-pin/v2|' + D, checkable with the verifier alone", async () => {
+  const K = new Uint8Array(32).fill(3);
+  assert.equal(pinProofMessage(D), "org.openvtc.uv-pin/v2|" + D);
+  const proof = await pinProof(K, D);
+  assert.equal(
+    proof,
+    "_IgJ8YBskrJwpO3pwntn1Y1fQ6TNVWZzn8GztTmCm1t7IQ9jbwqgOJga4Pzj3TM7Nn3-1SFAeVEiwVM22RPaAg",
+  );
+  const pub = createPublicKey(pkcs8Ed25519(nodeSeed(K)));
+  assert.ok(verify(null, Buffer.from("org.openvtc.uv-pin/v2|" + D), pub, Buffer.from(proof, "base64url")));
+  assert.ok(!verify(null, Buffer.from("org.openvtc.uv-pin/v2|zOther"), pub, Buffer.from(proof, "base64url")));
+});
+
+test("pinChangeProof: a signature over 'org.openvtc.uv-pin/v2|change|' + sha256hex(JCS(new enrolment))", async () => {
   const K = new Uint8Array(32).fill(4);
   const next = remoteApproverUvKeyEnrolment("did:key:z6MkPhone");
   const hex = createHash("sha256").update(jcsCanonicalize(next), "utf8").digest("hex");
-  assert.equal(await pinChangeMessage(next), "org.openvtc.uv-pin/v1|change|" + hex);
+  assert.equal(await pinChangeMessage(next), "org.openvtc.uv-pin/v2|change|" + hex);
   // Key order does not change it: JCS sorts.
   const reordered = { biometricGated: false, hardwareBacked: false, approver: "did:key:z6MkPhone", kind: "remoteApprover" };
-  assert.equal(await pinChangeMessage(reordered), "org.openvtc.uv-pin/v1|change|" + hex);
-  const want = createHmac("sha256", Buffer.from(K)).update("org.openvtc.uv-pin/v1|change|" + hex, "utf8").digest("base64url");
-  assert.equal(await pinChangeProof(K, next), want);
+  assert.equal(await pinChangeMessage(reordered), "org.openvtc.uv-pin/v2|change|" + hex);
+  const proof = await pinChangeProof(K, next);
+  const pub = createPublicKey(pkcs8Ed25519(nodeSeed(K)));
+  assert.ok(verify(null, Buffer.from("org.openvtc.uv-pin/v2|change|" + hex), pub, Buffer.from(proof, "base64url")));
 });
 
 test("the vtaPin and remoteApprover enrolments are the VTA's shapes, never claiming hardware", () => {
