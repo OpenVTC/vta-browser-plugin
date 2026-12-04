@@ -3,7 +3,7 @@ import { multibase } from "@openvtc/vti-didcomm-js";
 
 import type { Identity } from "../didcomm/index.js";
 import type { SigningIdentity } from "../siop/index.js";
-import { buildHolder } from "./holder-identity.js";
+import { assertSeedIsDid, buildHolder } from "./holder-identity.js";
 import type { KVStore } from "./kv-store.js";
 import {
   type SecretWrap,
@@ -124,7 +124,16 @@ export async function loadApproverIdentity(
 ): Promise<ApproverIdentityResult | null> {
   const record = await store.get<PersistedApproverV1>(approverKey(opts.vtaDid));
   if (!record) return null;
+  // An approver is always minted under its wrap. A plaintext record, offered to
+  // a caller holding the wrap, is one somebody wrote in its place — and would
+  // sign every decision with no gesture at all.
+  if (opts.secretWrap && record.wrappedSecret.algorithm !== opts.secretWrap.algorithm) {
+    throw new Error(
+      `approver record for ${opts.vtaDid} is '${record.wrappedSecret.algorithm}', not '${opts.secretWrap.algorithm}'; refusing to load it`,
+    );
+  }
   const edSecret = await unwrapSecret(record.wrappedSecret, opts.secretWrap);
+  assertSeedIsDid(edSecret, record.did);
   return {
     ...buildHolder(edSecret, record.did, record.signingKid, record.keyAgreementKid),
     did: record.did,

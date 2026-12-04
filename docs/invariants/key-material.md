@@ -96,3 +96,13 @@ pane "just for a type" (the import brings the URI, and the guard trips — impor
 types from `@openvtc/pnm-core/rooms` instead); returning the key, or anything
 derived from it, over the port; letting a pane read pieces before `got`; or
 widening the guard's exception to `manager.js`.
+
+## A stored seed must be its record's key
+
+Every agent's holder record is sealed under the one passkey key with no record
+binding, so a wrapped secret copied between records decrypts cleanly.
+`loadHolderStrict`, `rewrapHolderV4Secret` and `loadApproverIdentity` call
+`assertSeedIsDid`: the seed must expand to the `did:key` the record names. And
+`loadApproverIdentity` refuses a record whose algorithm is not the caller's
+wrap — an approver is always minted wrapped, so a plaintext one was written by
+someone else, and would sign decisions with no gesture.

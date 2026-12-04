@@ -2787,11 +2787,31 @@ async function doStepUpApprover(
 
 const ONBOARD_KEY = "onboard:pending";
 
+/** How long a prepared ephemeral lives. Its secret is stored in the clear, and
+ *  once the operator has run the grant command it holds that grant at the
+ *  agent; an onboarding nobody finished must not leave it behind for good.
+ *  Long enough to run the command and come back; a retry inside it reuses the
+ *  same ephemeral, which is what the grant was written for. */
+const ONBOARD_TTL_MS = 60 * 60 * 1000;
+
 interface PendingOnboard {
   ephemeralSecret: Uint8Array;
   vtaDid: string;
   mediatorDid?: string;
   restBaseUrl?: string;
+  /** ms since epoch; see {@link ONBOARD_TTL_MS}. */
+  createdAt: number;
+}
+
+/** The pending onboarding, if one is still live. An expired one is deleted. */
+async function readPendingOnboard(store: IndexedDBKVStore): Promise<PendingOnboard | undefined> {
+  const pending = await store.get<PendingOnboard>(ONBOARD_KEY);
+  if (!pending) return undefined;
+  if (!(Date.now() - pending.createdAt < ONBOARD_TTL_MS)) {
+    await store.delete(ONBOARD_KEY);
+    return undefined;
+  }
+  return pending;
 }
 
 async function doOnboardPrepare(
@@ -2814,6 +2834,7 @@ async function doOnboardPrepare(
     vtaDid,
     ...(services.didcomm ? { mediatorDid: services.didcomm.mediatorDid } : {}),
     ...(services.rest ? { restBaseUrl: services.rest.baseUrl } : {}),
+    createdAt: Date.now(),
   };
   await store.put(ONBOARD_KEY, pending);
   return {
@@ -2877,8 +2898,8 @@ function reportStage(stage: OnboardStage): void {
 
 async function doOnboardConnect(params: OnboardConnectParams): Promise<OnboardConnectResult> {
   const store = new IndexedDBKVStore();
-  const pending = await store.get<PendingOnboard>(ONBOARD_KEY);
-  if (!pending) throw new Error("no pending onboarding — prepare first");
+  const pending = await readPendingOnboard(store);
+  if (!pending) throw new Error("no pending onboarding (or it expired) — prepare first");
 
   // Prefer the mediator the VTA published: a discovered value is authoritative,
   // and letting a typed-in override win could silently redirect a connection
@@ -3065,8 +3086,8 @@ async function doOnboardConnect(params: OnboardConnectParams): Promise<OnboardCo
  */
 async function doOnboardContexts(): Promise<{ contexts: Array<{ id: string; name: string }> }> {
   const store = new IndexedDBKVStore();
-  const pending = await store.get<PendingOnboard>(ONBOARD_KEY);
-  if (!pending) throw new Error("no pending onboarding — prepare first");
+  const pending = await readPendingOnboard(store);
+  if (!pending) throw new Error("no pending onboarding (or it expired) — prepare first");
 
   const ephSigning = signingIdentityFromSecret(new Uint8Array(pending.ephemeralSecret));
   const ka = didcommKeyAgreementFromSigning(ephSigning);
@@ -4194,6 +4215,8 @@ async function reconcileInbound(vtaDids: readonly string[]): Promise<void> {
   // sessions are up, because finishing an interaction means sending a signed
   // decision back over one.
   void drainPendingInbound(vtaDids);
+  // And drop an onboarding ephemeral nobody finished (reading expires it).
+  void readPendingOnboard(new IndexedDBKVStore()).catch(() => undefined);
 
   // Close extras: any pool entry that is an INBOX session — its mediator is
   // the one its own agent's inbox names — whose vtaDid is no longer wanted

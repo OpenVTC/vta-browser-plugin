@@ -129,3 +129,10 @@ test("holderInputsFromAdminReply: rejects wrong-length seed", () => {
     /signing \(Ed25519\) key length 31 != 32 bytes/,
   );
 });
+
+test("a provisioning bundle for another agent is refused", async () => {
+  const { assertBundleForAgent } = await import("../dist/provision/run.js");
+  assertBundleForAgent("did:web:vta", "did:web:vta");
+  assertBundleForAgent(undefined, "did:web:vta");
+  assert.throws(() => assertBundleForAgent("did:web:other", "did:web:vta"), /not the agent being onboarded/);
+});

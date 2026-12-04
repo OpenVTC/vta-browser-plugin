@@ -120,3 +120,23 @@ test("the supplied SecretWrap is applied on mint and required on load", async ()
   // fall back to plaintext.
   await assert.rejects(() => loadApproverIdentity(store, { vtaDid: VTA_A }));
 });
+
+test("a plaintext record is refused to a caller holding the wrap", async () => {
+  const store = new InMemoryKVStore();
+  await mintApproverIdentity(store, { vtaDid: VTA_A }); // passthrough
+  const wrap = { algorithm: "test-prf", async wrap() { return null; }, async unwrap() { return null; } };
+  await assert.rejects(
+    () => loadApproverIdentity(store, { vtaDid: VTA_A, secretWrap: wrap }),
+    /is 'passthrough', not 'test-prf'/,
+  );
+});
+
+test("a record whose seed is another DID's key is refused (swapped ciphertext)", async () => {
+  const store = new InMemoryKVStore();
+  await mintApproverIdentity(store, { vtaDid: VTA_A });
+  await mintApproverIdentity(store, { vtaDid: VTA_B });
+  const a = await store.get(recordKey(VTA_A));
+  const b = await store.get(recordKey(VTA_B));
+  await store.put(recordKey(VTA_A), { ...a, wrappedSecret: b.wrappedSecret });
+  await assert.rejects(() => loadApproverIdentity(store, { vtaDid: VTA_A }), /different DID/);
+});

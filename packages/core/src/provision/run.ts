@@ -212,11 +212,17 @@ export async function runProvisionIntegration(
     );
   }
 
+  // The agent the bundle is for must be the agent the wallet asked. The
+  // result is stored under its `vtaDid`, so a bundle naming another agent would
+  // file this admin key — and the holder record keyed by it — under a VTA the
+  // operator never onboarded, or over one they already had.
+  assertBundleForAgent(opened.payload.vta_trust?.vta_did, opts.vtaDid);
+
   return {
     adminDid: admin.did,
     adminSigningPrivateMultibase: admin.signing_key.private_key_multibase,
     adminKaPrivateMultibase: admin.ka_key.private_key_multibase,
-    vtaDid: opened.payload.vta_trust?.vta_did ?? opts.vtaDid,
+    vtaDid: opts.vtaDid,
     ...(opened.payload.vta_url ? { vtaUrl: opened.payload.vta_url } : {}),
     summary: reply.summary,
     // The agent's account of what it did, preferred over ours. They agree on
@@ -228,6 +234,16 @@ export async function runProvisionIntegration(
     // outcome, which is the one mistake this member exists to prevent.
     adminScope: reply.summary.adminScope ?? "context",
   };
+}
+
+/** Refuse a provisioning bundle that names an agent other than the one being
+ *  onboarded. A bundle naming none is the asked agent's by construction. */
+export function assertBundleForAgent(bundleVta: string | undefined, vtaDid: string): void {
+  if (bundleVta !== undefined && bundleVta !== vtaDid) {
+    throw new Error(
+      `provision-integration: the bundle is for ${bundleVta}, not the agent being onboarded (${vtaDid})`,
+    );
+  }
 }
 
 function toLowerHex(bytes: Uint8Array): string {
