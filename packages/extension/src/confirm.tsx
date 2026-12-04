@@ -23,6 +23,7 @@ import {
   type ConsentEffect,
 } from "@openvtc/pnm-core";
 import { base64url } from "@openvtc/vti-didcomm-js";
+import { SIGN_DOCUMENT_PREFIX } from "./approver-policy.js";
 import { runApproverUnlockCeremony } from "./webauthn-prf-unlock.js";
 import { DisclosureConsent } from "./disclosure-consent.js";
 import { ApproverConsent } from "./approver-consent.js";
@@ -129,6 +130,10 @@ const pinnedBaseUrl = params.get("pinnedBase");
 // Set when this sign-in binds a session key (`auth/authenticate/0.3`). The
 // background validated it as a `did:key` before opening this window.
 const sessionKey = params.get("sessionKey");
+// Set by `signTrustTask`: the document the holder key will sign is in
+// `chrome.storage.session` under `SIGN_DOCUMENT_PREFIX + consentId`, and
+// Approve stays disabled until it has been shown.
+const hasSignDocument = params.get("doc") === "1";
 
 // Sends the decision, waits for the background to acknowledge it, and only then
 // closes the window. Closing in the same tick let the window's removal overtake
@@ -487,7 +492,18 @@ function Confirm() {
   const [personas, setPersonas] = useState<DidRecordView[] | null>(null);
   const [personasError, setPersonasError] = useState<string | null>(null);
   const [selectedDid, setSelectedDid] = useState("");
+  const [signDocument, setSignDocument] = useState<string | null>(null);
   const originHost = originHostname(origin);
+  const blocked = (isChooseProfile && !selectedDid) || (hasSignDocument && signDocument === null);
+
+  useEffect(() => {
+    if (!hasSignDocument) return;
+    const key = `${SIGN_DOCUMENT_PREFIX}${consentId}`;
+    void chrome.storage.session.get(key).then((v: Record<string, unknown>) => {
+      const doc = v[key];
+      if (typeof doc === "string") setSignDocument(doc);
+    });
+  }, []);
 
   // Names the RESOLVED DOCUMENT claims. Never inferred from the DID: the
   // name → DID link is a web redirect and is not derivable from DID
@@ -736,6 +752,52 @@ function Confirm() {
       )}
 
       {sessionKey && <SessionKeyNotice sessionKey={sessionKey} />}
+
+      {/* The whole document the holder key will sign, as the wallet will sign
+          it — every member, invisible characters spelled out. A prompt that
+          named only the type let a page have any payload signed under it. */}
+      {hasSignDocument && (
+        <div
+          style={{
+            background: colours.card,
+            border: `1px solid ${colours.border}`,
+            borderRadius: 10,
+            padding: 14,
+            marginBottom: 12,
+          }}
+        >
+          <div
+            style={{
+              color: colours.textMuted,
+              fontSize: 11,
+              fontWeight: 600,
+              letterSpacing: 0.3,
+              textTransform: "uppercase",
+              marginBottom: 6,
+            }}
+          >
+            What will be signed
+          </div>
+          {signDocument === null ? (
+            <div style={{ fontSize: 12, color: colours.textMuted }}>Loading the document…</div>
+          ) : (
+            <pre
+              style={{
+                margin: 0,
+                fontFamily: colours.mono,
+                fontSize: 11,
+                lineHeight: 1.45,
+                whiteSpace: "pre-wrap",
+                overflowWrap: "anywhere",
+                maxHeight: 220,
+                overflowY: "auto",
+              }}
+            >
+              {signDocument}
+            </pre>
+          )}
+        </div>
+      )}
 
       {/* Step-up reason — the RP's stated purpose for wanting elevation,
           pulled from INSIDE its signed approve-request (verified in the
@@ -1038,25 +1100,25 @@ function Confirm() {
           // A first-use approval that named no persona would leave the
           // background to pick one, which is the wallet deciding who this site
           // knows you as. Disabled until the operator has said.
-          disabled={isChooseProfile && !selectedDid}
+          disabled={blocked}
           onClick={() => decide(true, remember, undefined, selectedDid || undefined)}
           style={{
             flex: 1,
             padding: "10px 0",
             border: "none",
-            background: isChooseProfile && !selectedDid ? colours.border : colours.primary,
-            color: isChooseProfile && !selectedDid ? colours.textMuted : "var(--w-accent-ink)",
+            background: blocked ? colours.border : colours.primary,
+            color: blocked ? colours.textMuted : "var(--w-accent-ink)",
             borderRadius: 8,
             fontSize: 13,
             fontWeight: 600,
-            cursor: isChooseProfile && !selectedDid ? "not-allowed" : "pointer",
+            cursor: blocked ? "not-allowed" : "pointer",
           }}
           onMouseEnter={(e) => {
-            if (isChooseProfile && !selectedDid) return;
+            if (blocked) return;
             (e.currentTarget as HTMLButtonElement).style.background = colours.primaryHover;
           }}
           onMouseLeave={(e) => {
-            if (isChooseProfile && !selectedDid) return;
+            if (blocked) return;
             (e.currentTarget as HTMLButtonElement).style.background = colours.primary;
           }}
         >
