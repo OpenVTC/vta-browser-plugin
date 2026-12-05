@@ -541,10 +541,20 @@ you change it. Your agent replaces the way a browser approves only with the
 - from the **passkey** — the page runs a passkey prompt, and the passkey's
   sign-in key signs a `task-consent/decision/0.2` over
   `sha256("org.openvtc.uv-key-change/v1|" ‖ JCS(new key))`;
-- from **your phone** — the phone app cannot sign that approval yet, and a
-  passkey that is gone cannot either. Then the only way is the one the agent
-  documents for a lost key: an administrator disables this browser at the
-  agent, and you connect it again.
+- from **your phone** — the phone approves: the heartbeat carries
+  `ext["org.openvtc.uv-key-change"] = {"remote": true}`, the agent asks the
+  phone and refuses `device:uvKeyChangePending` with a match code, and the
+  page shows that code with a countdown ("Approve on your phone; check the
+  code matches") while it polls with the identical heartbeat (2 s growing to
+  10 s, never past the request's 180 s expiry plus a short grace). It ends on
+  the change applied, declined, expired, or **Stop waiting** (nothing is sent;
+  the request lapses at the agent). Too many requests waiting and an agent
+  busy with an identical request are said in their own words; busy is retried
+  three times at most.
+- a **phone that is gone**, or a **passkey that is gone**, cannot approve.
+  Then the only way is the one the agent documents for a lost key: an
+  administrator disables this browser at the agent, and you connect it again.
+  The page says so whenever the agent could not get the phone's approval.
 
 #### When a sign-in code isn't accepted
 

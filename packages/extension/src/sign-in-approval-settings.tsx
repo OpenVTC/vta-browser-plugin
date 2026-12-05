@@ -9,12 +9,15 @@
 // (the agent refuses a replacement the transport key alone asks for): away
 // from a PIN, the current PIN, counted against the same lock as a sign-in;
 // away from the passkey, a passkey ceremony run here whose PRF output opens
-// the passkey's key to sign the approval. The phone cannot approve its own
-// replacement yet, so for it the page says how to start over instead. Everything goes through the background to the offscreen
-// document (`RUNTIME_UV_SETTINGS`); a PIN is sent once per change and kept in
-// this page's state only until the change is sent.
+// the passkey's key to sign the approval; away from the phone, the phone
+// itself: the agent asks it, this page shows the match code and a countdown,
+// and polls until the phone answers, the request lapses, or the person
+// cancels (`uv-remote-change.ts`, bounded). If the phone cannot be asked, the
+// page says how to start over instead. Everything goes through the background
+// to the offscreen document (`RUNTIME_UV_SETTINGS`); a PIN is sent once per
+// change and kept in this page's state only until the change is sent.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   RUNTIME_UV_SETTINGS,
@@ -25,7 +28,13 @@ import {
   type UvSettingsOp,
 } from "./bridge-protocol.js";
 import { sendToBackground } from "./send-message.js";
-import { DEVICE_UV_REFUSAL_MESSAGES, UV_APPROVER_HELP, UV_CHANGE_FROM_PHONE_HELP } from "./sign-in-uv-messages.js";
+import {
+  DEVICE_UV_REFUSAL_MESSAGES,
+  UV_APPROVER_HELP,
+  UV_CHANGE_FROM_PHONE_HELP,
+  UV_REMOTE_CHANGE_FALLBACK,
+} from "./sign-in-uv-messages.js";
+import { runRemoteChange, type RemoteChangePending, type RemoteSleep } from "./uv-remote-change.js";
 import { runSignInApprovalCeremony, PrfUnlockError } from "./webauthn-prf-unlock.js";
 import { base64url } from "@openvtc/vti-didcomm-js";
 
@@ -98,6 +107,33 @@ export function refusalText(res: Extract<RuntimeUvSettingsResponse, { ok: false 
   return (res.code && DEVICE_UV_REFUSAL_MESSAGES[res.code]) ?? res.error;
 }
 
+/** Codes the phone-approved change says in its own words; anything else gets
+ *  the fallback (start over through an administrator). */
+const REMOTE_OWN_WORDS: ReadonlySet<string> = new Set([
+  "uvKeyChangeDeclined",
+  "uvKeyChangeExpired",
+  "uvKeyChangeTooMany",
+  "uvKeyChangeBusy",
+  "uvApproverNotPermitted",
+  "sign-in/pin-too-short",
+  "sign-in/uv-change-not-pending",
+]);
+
+/** A refused phone-approved change, in words, with the way out when the
+ *  phone could not be asked at all. */
+export function remoteRefusalText(res: Extract<RuntimeUvSettingsResponse, { ok: false }>): string {
+  if (res.code && REMOTE_OWN_WORDS.has(res.code)) return DEVICE_UV_REFUSAL_MESSAGES[res.code] ?? res.error;
+  return UV_REMOTE_CHANGE_FALLBACK;
+}
+
+/** `m:ss` left until `expiresAt` (epoch ms). */
+export function countdownText(expiresAt: number, now: number): string {
+  const s = Math.max(0, Math.ceil((expiresAt - now) / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+type Waiting = { vtaDid: string } & RemoteChangePending;
+
 type Editing =
   | { vtaDid: string; to: "vtaPin" }
   | { vtaDid: string; to: "remoteApprover"; approvers?: SignInUvApproverView[]; error?: string };
@@ -105,9 +141,12 @@ type Editing =
 export function SignInApprovalSettings({
   send = defaultSend,
   passkey = defaultPasskey,
+  sleep,
 }: {
   send?: UvSettingsSend;
   passkey?: UvSettingsPasskey;
+  /** The wait between polls of a phone-approved change. Injected for tests. */
+  sleep?: RemoteSleep;
 }) {
   const [agents, setAgents] = useState<UvSettingsAgent[] | undefined>();
   const [loadError, setLoadError] = useState<string | undefined>();
@@ -118,6 +157,21 @@ export function SignInApprovalSettings({
   const [approver, setApprover] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ tone: "ok" | "danger"; text: string } | undefined>();
+  const [waiting, setWaiting] = useState<Waiting | undefined>();
+  const [clock, setClock] = useState(() => Date.now());
+  const abort = useRef<AbortController | undefined>(undefined);
+
+  // Leaving the page stops waiting on the phone.
+  useEffect(() => () => abort.current?.abort(), []);
+
+  // The countdown beside the match code.
+  const ticking = waiting?.expiresAt !== undefined;
+  useEffect(() => {
+    if (!ticking) return;
+    setClock(Date.now());
+    const t = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [ticking]);
 
   useEffect(() => {
     void (async () => {
@@ -151,6 +205,53 @@ export function SignInApprovalSettings({
     setEditing({ ...e, approvers, ...(res.ok ? {} : { error: res.error }) });
   };
 
+  const changed = (next: UvSettingsAgent, to: Editing["to"], fromPin: boolean) => {
+    setAgents((list) => list?.map((a) => (a.vtaDid === next.vtaDid ? next : a)));
+    setStatus({
+      tone: "ok",
+      text: to === "vtaPin" ? (fromPin ? "PIN changed." : "PIN set.") : "Your phone approves sign-ins now.",
+    });
+    setEditing(undefined);
+  };
+
+  /** Away from the phone: the phone approves. Ask it and wait, bounded. */
+  const submitRemote = async (agent: UvSettingsAgent, to: Editing["to"], pinNow: string, approverNow: string) => {
+    const ctrl = new AbortController();
+    abort.current = ctrl;
+    setWaiting({ vtaDid: agent.vtaDid });
+    try {
+      const outcome = await runRemoteChange({
+        send,
+        start:
+          to === "vtaPin"
+            ? { op: "remote-change-start", vtaDid: agent.vtaDid, to, newPin: pinNow }
+            : { op: "remote-change-start", vtaDid: agent.vtaDid, to, approver: approverNow },
+        onPending: (p) => {
+          if (!ctrl.signal.aborted) setWaiting({ vtaDid: agent.vtaDid, ...p });
+        },
+        signal: ctrl.signal,
+        ...(sleep ? { sleep } : {}),
+      });
+      switch (outcome.kind) {
+        case "done":
+          changed(outcome.agent, to, false);
+          return;
+        case "cancelled":
+          setStatus({ tone: "danger", text: "Cancelled. Nothing was changed. If your phone still shows the request, decline it." });
+          return;
+        case "timeout":
+          setStatus({ tone: "danger", text: "Your phone didn't approve in time. Nothing was changed." });
+          return;
+        case "failed":
+          setStatus({ tone: "danger", text: remoteRefusalText(outcome.res) });
+          return;
+      }
+    } finally {
+      if (abort.current === ctrl) abort.current = undefined;
+      setWaiting(undefined);
+    }
+  };
+
   const submit = async (agent: UvSettingsAgent) => {
     if (!editing) return;
     const fromPin = agent.method === "vtaPin";
@@ -162,6 +263,10 @@ export function SignInApprovalSettings({
     setBusy(true);
     setStatus(undefined);
     try {
+      if (agent.method === "remoteApprover") {
+        await submitRemote(agent, editing.to, pinNow, approverNow);
+        return;
+      }
       // Away from the passkey: the passkey approves, here and now.
       let prfOutputB64u: string | undefined;
       if (fromPasskey) {
@@ -191,15 +296,7 @@ export function SignInApprovalSettings({
         setStatus({ tone: "danger", text: refusalText(res) });
         return;
       }
-      if (res.result.op === "use-pin" || res.result.op === "use-phone") {
-        const next = res.result.agent;
-        setAgents((list) => list?.map((a) => (a.vtaDid === next.vtaDid ? next : a)));
-        setStatus({
-          tone: "ok",
-          text: editing.to === "vtaPin" ? (fromPin ? "PIN changed." : "PIN set.") : "Your phone approves sign-ins now.",
-        });
-        setEditing(undefined);
-      }
+      if (res.result.op === "use-pin" || res.result.op === "use-phone") changed(res.result.agent, editing.to, fromPin);
     } catch (e) {
       setStatus({ tone: "danger", text: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -249,13 +346,14 @@ export function SignInApprovalSettings({
             </div>
             {!open && agent.method === "remoteApprover" && (
               <small
-                data-testid="uv-change-unavailable"
+                data-testid="uv-change-by-phone"
                 style={{ display: "block", marginTop: 8, color: "var(--w-muted)", lineHeight: 1.5 }}
               >
-                Only your phone can approve changing this, and it can't yet. {UV_CHANGE_FROM_PHONE_HELP}
+                Your phone approves any change to this. If you no longer have it,{" "}
+                {UV_CHANGE_FROM_PHONE_HELP.charAt(0).toLowerCase() + UV_CHANGE_FROM_PHONE_HELP.slice(1)}
               </small>
             )}
-            {!open && agent.method !== "remoteApprover" && (
+            {!open && (
               <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
                 <button
                   type="button"
@@ -271,7 +369,7 @@ export function SignInApprovalSettings({
                   style={smallButton}
                   onClick={() => void start({ vtaDid: agent.vtaDid, to: "remoteApprover" })}
                 >
-                  Switch to phone approval
+                  {agent.method === "remoteApprover" ? "Use a different phone" : "Switch to phone approval"}
                 </button>
               </div>
             )}
@@ -346,11 +444,18 @@ export function SignInApprovalSettings({
                   >
                     {busy
                       ? "Working…"
-                      : `${open.to === "vtaPin" ? "Save PIN" : "Use this phone"}${agent.method === "prfSealedKey" ? " (approve with passkey)" : ""}`}
+                      : `${open.to === "vtaPin" ? "Save PIN" : "Use this phone"}${
+                          agent.method === "prfSealedKey"
+                            ? " (approve with passkey)"
+                            : agent.method === "remoteApprover"
+                              ? " (approve on your phone)"
+                              : ""
+                        }`}
                   </button>
                   <button
                     type="button"
                     data-testid="uv-cancel"
+                    disabled={busy}
                     style={smallButton}
                     onClick={() => {
                       clear();
@@ -360,6 +465,40 @@ export function SignInApprovalSettings({
                     Cancel
                   </button>
                 </div>
+                {waiting?.vtaDid === agent.vtaDid && (
+                  <div
+                    data-testid="uv-remote-wait"
+                    role="status"
+                    style={{ marginTop: 6, padding: 10, border: "1px solid var(--w-line)", borderRadius: 6 }}
+                  >
+                    <div style={{ fontSize: 13, color: "var(--w-text)" }}>
+                      {waiting.matchCode !== undefined
+                        ? "Approve on your phone; check the code matches."
+                        : "Asking your phone…"}
+                    </div>
+                    {waiting.matchCode !== undefined && (
+                      <div
+                        data-testid="uv-match-code"
+                        style={{ marginTop: 6, fontSize: 22, fontWeight: 700, letterSpacing: 4, color: "var(--w-text)" }}
+                      >
+                        {waiting.matchCode}
+                      </div>
+                    )}
+                    {waiting.expiresAt !== undefined && (
+                      <small data-testid="uv-countdown" style={{ display: "block", color: "var(--w-muted)" }}>
+                        Expires in {countdownText(waiting.expiresAt, clock)}
+                      </small>
+                    )}
+                    <button
+                      type="button"
+                      data-testid="uv-remote-cancel"
+                      style={{ ...smallButton, marginTop: 6 }}
+                      onClick={() => abort.current?.abort()}
+                    >
+                      Stop waiting
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>

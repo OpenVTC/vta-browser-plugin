@@ -357,8 +357,12 @@ export async function buildUvKeyChangeDecision(opts: {
 }
 
 /** `ext["org.openvtc.uv-key-change"]`: the current key's approval of a
- *  replacement — a PIN's change proof, or a decision by the current key. */
-export type UvKeyChange = { pinProof: string } | { decision: TrustTaskEnvelope };
+ *  replacement — a PIN's change proof, a decision by the current key, or, for
+ *  a current `remoteApprover`, `{remote: true}`: the VTA asks the phone and
+ *  refuses {@link DEVICE_UV_KEY_CHANGE_PENDING} until it has answered. The
+ *  browser polls by sending the identical heartbeat (same enrolment) again
+ *  (`vta_service::operations::uv_key_change`). */
+export type UvKeyChange = { pinProof: string } | { decision: TrustTaskEnvelope } | { remote: true };
 
 // ── Why the VTA refused a sign-in document ─────────────────────────────────
 
@@ -440,18 +444,40 @@ export const DEVICE_UV_KEY_CHANGE_PROOF_INVALID = "uvKeyChangeProofInvalid";
  *  for this browser. The VTA says so only in the refusal's message. */
 export const DEVICE_UV_APPROVER_NOT_PERMITTED = "uvApproverNotPermitted";
 
+/** `{remote: true}`: the phone has been asked and has not answered yet
+ *  (`matchCode`, `expiresAt` — 180 s). Send the identical heartbeat to poll;
+ *  a poll never asks the phone again. */
+export const DEVICE_UV_KEY_CHANGE_PENDING = "uvKeyChangePending";
+/** `{remote: true}`: the phone declined this change. */
+export const DEVICE_UV_KEY_CHANGE_DECLINED = "uvKeyChangeDeclined";
+/** `{remote: true}`: the request lapsed, or the phone's decision was not
+ *  collected in time. The same change may be asked for again 60 s later. */
+export const DEVICE_UV_KEY_CHANGE_EXPIRED = "uvKeyChangeExpired";
+/** `{remote: true}`: two requests from this device already await the phone. */
+export const DEVICE_UV_KEY_CHANGE_TOO_MANY = "uvKeyChangeTooMany";
+/** `{remote: true}`: another device has a request for an identical enrolment
+ *  in flight; retry shortly. */
+export const DEVICE_UV_KEY_CHANGE_BUSY = "uvKeyChangeBusy";
+
 const DEVICE_UV_CODES: ReadonlySet<string> = new Set([
   DEVICE_UV_PIN_WRONG,
   DEVICE_UV_KEY_LOCKED,
   DEVICE_UV_KEY_CHANGE_PROOF_REQUIRED,
   DEVICE_UV_KEY_CHANGE_PROOF_INVALID,
+  DEVICE_UV_KEY_CHANGE_PENDING,
+  DEVICE_UV_KEY_CHANGE_DECLINED,
+  DEVICE_UV_KEY_CHANGE_EXPIRED,
+  DEVICE_UV_KEY_CHANGE_TOO_MANY,
+  DEVICE_UV_KEY_CHANGE_BUSY,
 ]);
 
 /**
  * Why `device/heartbeat` refused a UV key change, from the refusal's
  * `details.code` (`device:uvPinWrong` with `attemptsRemaining`,
  * `device:uvKeyLocked` with `lockedUntil`, `device:uvKeyChangeProofRequired`,
- * `device:uvKeyChangeProofInvalid`), or `uvApproverNotPermitted`, which the
+ * `device:uvKeyChangeProofInvalid`; for `{remote: true}`
+ * `device:uvKeyChangePending` with `matchCode` and `expiresAt`, `…Declined`,
+ * `…Expired`, `…TooMany`, `…Busy`), or `uvApproverNotPermitted`, which the
  * VTA puts only in the message.
  */
 export function deviceUvRefusal(err: unknown): VaultOobRefusalDetail | undefined {
