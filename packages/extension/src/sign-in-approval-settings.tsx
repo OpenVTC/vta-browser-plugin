@@ -5,9 +5,12 @@
 //
 // The kinds are the agent's UV key kinds for this device: a passkey
 // (`prfSealedKey`), a PIN the agent checks (`vtaPin`), or the person's phone
-// (`remoteApprover`). Changing away from a PIN needs the current PIN: the
-// agent will not replace it otherwise, and counts a wrong one against the same
-// lock as a sign-in. Everything goes through the background to the offscreen
+// (`remoteApprover`). Changing any of them needs the current one's approval
+// (the agent refuses a replacement the transport key alone asks for): away
+// from a PIN, the current PIN, counted against the same lock as a sign-in;
+// away from the passkey, a passkey ceremony run here whose PRF output opens
+// the passkey's key to sign the approval. The phone cannot approve its own
+// replacement yet, so for it the page says how to start over instead. Everything goes through the background to the offscreen
 // document (`RUNTIME_UV_SETTINGS`); a PIN is sent once per change and kept in
 // this page's state only until the change is sent.
 
@@ -22,7 +25,9 @@ import {
   type UvSettingsOp,
 } from "./bridge-protocol.js";
 import { sendToBackground } from "./send-message.js";
-import { DEVICE_UV_REFUSAL_MESSAGES, UV_APPROVER_HELP } from "./sign-in-uv-messages.js";
+import { DEVICE_UV_REFUSAL_MESSAGES, UV_APPROVER_HELP, UV_CHANGE_FROM_PHONE_HELP } from "./sign-in-uv-messages.js";
+import { runSignInApprovalCeremony, PrfUnlockError } from "./webauthn-prf-unlock.js";
+import { base64url } from "@openvtc/vti-didcomm-js";
 
 const PIN_MIN = 6;
 
@@ -30,6 +35,18 @@ export type UvSettingsSend = (op: UvSettingsOp) => Promise<RuntimeUvSettingsResp
 
 const defaultSend: UvSettingsSend = (op) =>
   sendToBackground<RuntimeUvSettingsResponse>({ type: RUNTIME_UV_SETTINGS, ...op });
+
+/** Run the wallet passkey's sign-in ceremony; its PRF output. Injected for
+ *  tests. */
+export type UvSettingsPasskey = () => Promise<Uint8Array>;
+
+// The key-change decision carries no passkey evidence, so the ceremony's
+// challenge binds nothing the agent checks: what matters is the PRF output,
+// which only a user-verified gesture on this passkey yields. A fresh random
+// challenge keeps the assertion from being replayable as anything else.
+const defaultPasskey: UvSettingsPasskey = async () =>
+  (await runSignInApprovalCeremony(chrome.runtime.id, base64url.encode(crypto.getRandomValues(new Uint8Array(32)))))
+    .prfOutput;
 
 export const METHOD_LABEL: Readonly<Record<SignInUvMethod, string>> = {
   prfSealedKey: "Passkey",
@@ -85,7 +102,13 @@ type Editing =
   | { vtaDid: string; to: "vtaPin" }
   | { vtaDid: string; to: "remoteApprover"; approvers?: SignInUvApproverView[]; error?: string };
 
-export function SignInApprovalSettings({ send = defaultSend }: { send?: UvSettingsSend }) {
+export function SignInApprovalSettings({
+  send = defaultSend,
+  passkey = defaultPasskey,
+}: {
+  send?: UvSettingsSend;
+  passkey?: UvSettingsPasskey;
+}) {
   const [agents, setAgents] = useState<UvSettingsAgent[] | undefined>();
   const [loadError, setLoadError] = useState<string | undefined>();
   const [editing, setEditing] = useState<Editing | undefined>();
@@ -131,14 +154,38 @@ export function SignInApprovalSettings({ send = defaultSend }: { send?: UvSettin
   const submit = async (agent: UvSettingsAgent) => {
     if (!editing) return;
     const fromPin = agent.method === "vtaPin";
-    const op: UvSettingsOp =
-      editing.to === "vtaPin"
-        ? { op: "use-pin", vtaDid: agent.vtaDid, newPin, ...(fromPin ? { currentPin } : {}) }
-        : { op: "use-phone", vtaDid: agent.vtaDid, approver, ...(fromPin ? { currentPin } : {}) };
+    const fromPasskey = agent.method === "prfSealedKey";
+    const pinNow = newPin;
+    const approverNow = approver;
+    const pinThen = currentPin;
     clear();
     setBusy(true);
     setStatus(undefined);
     try {
+      // Away from the passkey: the passkey approves, here and now.
+      let prfOutputB64u: string | undefined;
+      if (fromPasskey) {
+        try {
+          prfOutputB64u = base64url.encode(await passkey());
+        } catch (e) {
+          setStatus({
+            tone: "danger",
+            text:
+              e instanceof PrfUnlockError && e.reason === "cancelled"
+                ? "Your agent needs your current passkey to approve this change."
+                : `Your passkey couldn't approve this change here. ${UV_CHANGE_FROM_PHONE_HELP}`,
+          });
+          return;
+        }
+      }
+      const approval = {
+        ...(fromPin ? { currentPin: pinThen } : {}),
+        ...(prfOutputB64u ? { prfOutputB64u } : {}),
+      };
+      const op: UvSettingsOp =
+        editing.to === "vtaPin"
+          ? { op: "use-pin", vtaDid: agent.vtaDid, newPin: pinNow, ...approval }
+          : { op: "use-phone", vtaDid: agent.vtaDid, approver: approverNow, ...approval };
       const res = await send(op);
       if (!res.ok) {
         setStatus({ tone: "danger", text: refusalText(res) });
@@ -200,7 +247,15 @@ export function SignInApprovalSettings({ send = defaultSend }: { send?: UvSettin
                 </code>
               )}
             </div>
-            {!open && (
+            {!open && agent.method === "remoteApprover" && (
+              <small
+                data-testid="uv-change-unavailable"
+                style={{ display: "block", marginTop: 8, color: "var(--w-muted)", lineHeight: 1.5 }}
+              >
+                Only your phone can approve changing this, and it can't yet. {UV_CHANGE_FROM_PHONE_HELP}
+              </small>
+            )}
+            {!open && agent.method !== "remoteApprover" && (
               <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
                 <button
                   type="button"
@@ -210,16 +265,14 @@ export function SignInApprovalSettings({ send = defaultSend }: { send?: UvSettin
                 >
                   {fromPin ? "Change PIN" : "Switch to PIN"}
                 </button>
-                {agent.method !== "remoteApprover" && (
-                  <button
-                    type="button"
-                    data-testid="uv-to-phone"
-                    style={smallButton}
-                    onClick={() => void start({ vtaDid: agent.vtaDid, to: "remoteApprover" })}
-                  >
-                    Switch to phone approval
-                  </button>
-                )}
+                <button
+                  type="button"
+                  data-testid="uv-to-phone"
+                  style={smallButton}
+                  onClick={() => void start({ vtaDid: agent.vtaDid, to: "remoteApprover" })}
+                >
+                  Switch to phone approval
+                </button>
               </div>
             )}
             {open && (
@@ -291,7 +344,9 @@ export function SignInApprovalSettings({ send = defaultSend }: { send?: UvSettin
                     style={{ ...smallButton, opacity: ready ? 1 : 0.5 }}
                     onClick={() => void submit(agent)}
                   >
-                    {busy ? "Working…" : open.to === "vtaPin" ? "Save PIN" : "Use this phone"}
+                    {busy
+                      ? "Working…"
+                      : `${open.to === "vtaPin" ? "Save PIN" : "Use this phone"}${agent.method === "prfSealedKey" ? " (approve with passkey)" : ""}`}
                   </button>
                   <button
                     type="button"

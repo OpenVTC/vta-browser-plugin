@@ -27,7 +27,11 @@
 
 import { resolve as vtiResolve, scidSrc } from "@openvtc/vti-didcomm-js";
 
-import { assertResolvableScidHost, assertResolvableWebsHost, assertResolvableWebvhHost } from "./egress-guard.js";
+import {
+  guardScidHost,
+  guardWebsHost,
+  guardWebvhHost,
+} from "./egress-guard.js";
 
 export type DidMethod = "webvh" | "webs" | "scid" | "peer" | "key" | "unknown";
 
@@ -162,7 +166,8 @@ const defaultResolveDid = (did: string): Promise<unknown> => vtiResolve(did, {})
  * the error rather than crash.
  *
  * A did:webvh whose host is local-only or not a public address is refused
- * before anything is fetched ({@link assertResolvableWebvhHost}).
+ * before anything is fetched ({@link guardWebvhHost}; where the platform has a
+ * DNS API, a name resolving to a non-public address is refused too).
  */
 export async function verifyDid(
   did: string,
@@ -187,11 +192,11 @@ export async function verifyDid(
     return { ...base, error: "Unrecognised DID method" };
   }
   try {
-    if (method === "webvh") assertResolvableWebvhHost(did);
-    if (method === "webs") assertResolvableWebsHost(did);
+    if (method === "webvh") await guardWebvhHost(did);
+    if (method === "webs") await guardWebsHost(did);
     // A bare did:scid fetches from a source the resolver vetted when it
     // learned it; a DID URL names its host here.
-    if (method === "scid" && scidSrc(did)) assertResolvableScidHost(did);
+    if (method === "scid" && scidSrc(did)) await guardScidHost(did);
     const resolution = (await (opts.resolveDid ?? defaultResolveDid)(did)) as {
       didDocument?: { id?: string; alsoKnownAs?: unknown };
       didResolutionMetadata?: { error?: string };

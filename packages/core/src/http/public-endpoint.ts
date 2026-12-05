@@ -30,10 +30,16 @@
 //     (`intranet`, `metadata`) — none of which can name a host on the public
 //     internet.
 //
-// The ranges and names deliberately match the did:webvh host guard and the
-// `net-guard` module a coming `@openvtc/vti-didcomm-js` release carries. These
-// should end up as one module; keeping the tables identical is what makes that
-// a deletion rather than a reconciliation.
+// **Addresses are judged by the shared classifier.** Every IP literal goes
+// through `isBlockedIp` from `@openvtc/vti-didcomm-js/net-guard` — the same
+// table the did:webvh host guard and the library's own `assertSafeEndpoint`
+// use — so the ranges cannot drift. On IPv6 this module is deliberately
+// stricter than that table and keeps the extra rule layered ON TOP of it
+// (refused if either refuses): any IPv6 form that embeds an IPv4 address is
+// refused outright rather than judged by the embedded address. Nothing here is
+// looser than the shared classifier.
+
+import { isBlockedIp } from "@openvtc/vti-didcomm-js/net-guard";
 
 /** How strict to be about a particular endpoint. */
 export interface PublicEndpointOptions {
@@ -109,9 +115,10 @@ export function isLoopbackHost(hostname: string): boolean {
 export function isPublicHost(hostname: string): boolean {
   const host = canonicalHost(hostname);
   if (host === "") return false;
-  if (hostname.startsWith("[")) return isPublicIpv6(host);
-  const v4 = parseIpv4(host);
-  if (v4) return !v4Blocked(v4ToUint(v4));
+  // Block if either blocks: the shared table first, then this module's
+  // stricter IPv6 rule.
+  if (hostname.startsWith("[")) return !isBlockedIp(host) && !isStrictlyRefusedIpv6(host);
+  if (parseIpv4(host)) return !isBlockedIp(host);
   return !isLocalOnlyName(host);
 }
 
@@ -133,61 +140,31 @@ function canonicalHost(hostname: string): string {
 
 // ─── Addresses ─────────────────────────────────────────────────────────
 
-// [network, prefix length] — everything an endpoint must not be.
-const V4_BLOCKED: ReadonlyArray<readonly [string, number]> = [
-  ["0.0.0.0", 8], //        "this network"
-  ["10.0.0.0", 8], //       private (RFC 1918)
-  ["100.64.0.0", 10], //    shared address space / CGNAT
-  ["127.0.0.0", 8], //      loopback
-  ["169.254.0.0", 16], //   link-local, incl. cloud metadata
-  ["172.16.0.0", 12], //    private (RFC 1918)
-  ["192.0.0.0", 24], //     IETF protocol assignments
-  ["192.0.2.0", 24], //     documentation (TEST-NET-1)
-  ["192.168.0.0", 16], //   private (RFC 1918)
-  ["198.18.0.0", 15], //    benchmarking
-  ["198.51.100.0", 24], //  documentation (TEST-NET-2)
-  ["203.0.113.0", 24], //   documentation (TEST-NET-3)
-  ["224.0.0.0", 4], //      multicast
-  ["240.0.0.0", 4], //      reserved, incl. the 255.255.255.255 broadcast
-];
-
-function v4Blocked(n: number): boolean {
-  return V4_BLOCKED.some(([net, prefix]) => {
-    const parsed = parseIpv4(net);
-    if (!parsed) return false;
-    const shift = 32 - prefix;
-    return n >>> shift === v4ToUint(parsed) >>> shift;
-  });
-}
-
 /**
- * IPv6, judged on its first hextet and its shape rather than by a full parse.
+ * This module's IPv6 rule that is stricter than the shared `isBlockedIp`.
+ * Only ever consulted AFTER `isBlockedIp` has passed the address, so it can
+ * only refuse more, never admit anything the shared table refuses.
  *
- * Global unicast is `2000::/3` — first hextet `0x2000`-`0x3fff` — and
- * everything outside it is unspecified, loopback, ULA (`fc00::/7`), link-local
- * (`fe80::/10`), multicast or reserved. Any form that embeds an IPv4 address
- * (`::ffff:10.0.0.1`, `::1.2.3.4`, 6to4 `2002:…`) is refused outright: the
- * address actually dialled is the embedded one, and re-deriving it here would
- * be a second, subtly different copy of the table above. An endpoint reached
- * through a translation prefix can be spelled as the plain address instead.
+ * Any form that embeds an IPv4 address (`::ffff:8.8.8.8`, `::8.8.8.8`, 6to4
+ * `2002:…`, NAT64 `64:ff9b::…`) is refused outright, even when the embedded
+ * address is public: the address actually dialled is the embedded one, and an
+ * endpoint reached through a translation prefix can be spelled as the plain
+ * address instead.
+ *
+ * TODO(SEC-4254): drop this once `@openvtc/vti-didcomm-js` is bumped to the
+ * release carrying the affinidi-net-guard 0.1.4 port (vti-didcomm-js PR #49,
+ * `classifyIp`), after checking that classifier refuses the same embedded-IPv4
+ * forms; the published 0.16.1 predates it.
  */
-function isPublicIpv6(host: string): boolean {
-  if (host.includes(".")) return false; // embeds an IPv4 address
-  const hextet = (index: number): number => {
-    const piece = host.split(":")[index] ?? "";
-    const n = Number.parseInt(piece, 16);
-    return Number.isFinite(n) ? n : 0;
-  };
-  const first = host.startsWith("::") ? 0 : hextet(0);
-  if (first < 0x2000 || first > 0x3fff) return false;
-  if (first === 0x2002) return false; // 6to4 — carries an IPv4 address
-  if (first === 0x2001) {
-    const second = hextet(1);
-    if (second < 0x200) return false; // IETF assignments: Teredo, benchmarking
-    if (second === 0xdb8) return false; // documentation
-  }
-  if (first === 0x3fff && hextet(1) < 0x1000) return false; // documentation
-  return true;
+function isStrictlyRefusedIpv6(host: string): boolean {
+  if (host.includes(".")) return true; // dotted tail: embeds an IPv4 address
+  const first = host.startsWith("::") ? 0 : Number.parseInt(host.split(":")[0] ?? "", 16);
+  if (!Number.isFinite(first)) return true; // fail closed
+  if (first === 0x2002) return true; // 6to4: carries an IPv4 address
+  if (first === 0x64) return true; // NAT64 (64:ff9b::/96, 64:ff9b:1::/48)
+  // ::/96 and ::ffff:0:0/96 written in hex rather than with a dotted tail.
+  if (first === 0) return true;
+  return false;
 }
 
 /** Strict dotted quad. The URL parser has already rewritten every other IPv4
@@ -203,13 +180,4 @@ function parseIpv4(host: string): readonly number[] | null {
     out.push(n);
   }
   return out;
-}
-
-function v4ToUint(octets: readonly number[]): number {
-  return (
-    (((octets[0] ?? 0) << 24) >>> 0) +
-    ((octets[1] ?? 0) << 16) +
-    ((octets[2] ?? 0) << 8) +
-    (octets[3] ?? 0)
-  );
 }

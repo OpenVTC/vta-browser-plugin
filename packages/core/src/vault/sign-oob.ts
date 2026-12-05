@@ -28,8 +28,15 @@
 //                         `ext["org.openvtc.uv-consent"] = {remote: true}` and
 //                         no decision, and re-sends it while the VTA answers
 //                         `oobUvPending`.
-//     Replacing a `vtaPin` key needs `ext["org.openvtc.uv-key-change"]`, a
-//     proof made with the current PIN.
+//     Replacing a UV key of ANY kind needs `ext["org.openvtc.uv-key-change"]`,
+//     proof from the CURRENT key (enrolling where there is none needs
+//     nothing): `{pinProof}` made with the current PIN for a `vtaPin`;
+//     otherwise `{decision}`, a `task-consent/decision/0.2` signed as that
+//     kind approves a grant, over `uvKeyChangeDigest(new enrolment)` — SHA-256
+//     of `UV_KEY_CHANGE_DOMAIN` ‖ JCS(enrolment) — so no grant decision can
+//     ever authorise a key change (VTA `operations::device::
+//     uv_key_change_digest`, docs/02-vta/wallet-sign-in-uv-keys.md "Replacing
+//     a UV key").
 //
 // The `org.openvtc.*` extension members stand in for registry members that do
 // not exist yet. TODO: replace with generated trust-tasks types once
@@ -44,6 +51,7 @@ import { signTrustTask, type TrustTaskEnvelope } from "../trust-tasks/sign.js";
 import { vaultSignTrustTask } from "./sign-trust-task.js";
 import { TASK_REFUSAL_NOT_FOUND, taskRefusalReason } from "../vta/errors.js";
 import { bytesToBase64url } from "../util/base64url.js";
+import { base58btcEncode, jcsCanonicalize } from "../trust-tasks/canonical.js";
 
 import {
   TYPE_URI as TASK_VAULT_SIGN_TRUST_TASK,
@@ -70,9 +78,15 @@ import {
 export const EXT_UV_CONSENT = "org.openvtc.uv-consent";
 /** `payload.ext` member enrolling the device's UV key. */
 export const EXT_UV_KEY = "org.openvtc.uv-key";
-/** `payload.ext` member proving the current PIN when a `vtaPin` UV key is
- *  replaced. */
+/** `payload.ext` member carrying the current UV key's approval when the UV key
+ *  is replaced (any kind): `{pinProof}` for a `vtaPin`, `{decision}` for the
+ *  rest. See {@link UvKeyChange}. */
 export const EXT_UV_KEY_CHANGE = "org.openvtc.uv-key-change";
+/** Domain prefix hashed before the new enrolment in the digest a key-change
+ *  decision approves (`vta_sdk::protocols::device_management::
+ *  UV_KEY_CHANGE_DOMAIN`). Keeps a key-change decision from ever matching a
+ *  grant's. */
+export const UV_KEY_CHANGE_DOMAIN = "org.openvtc.uv-key-change/v1|";
 /** `payload.ext` member of a `device/heartbeat` asking which devices this one
  *  may name as its `remoteApprover`; the response carries
  *  `{approvers: [{did, displayName?, formFactor?}]}` under the same name. */
@@ -303,6 +317,49 @@ export function remoteApproverUvKeyEnrolment(approverDid: string): RemoteApprove
 export type UvKeyEnrolment = PrfSealedUvKeyEnrolment | VtaPinUvKeyEnrolment | RemoteApproverUvKeyEnrolment;
 export type UvKeyKind = UvKeyEnrolment["kind"];
 
+// ── Replacing the UV key: the current key's approval ──────────────────────
+
+/**
+ * The `payloadDigest` (and `challenge`) of a decision approving `enrolment` as
+ * the device's new UV key: `z` + base58btc(sha2-256 multihash of
+ * utf8({@link UV_KEY_CHANGE_DOMAIN}) ‖ utf8(JCS(enrolment)))`. `enrolment` is
+ * the `org.openvtc.uv-key` value exactly as it will be sent. Byte for byte
+ * `vta_service::operations::device::uv_key_change_digest`.
+ */
+export async function uvKeyChangeDigest(enrolment: UvKeyEnrolment): Promise<string> {
+  const preimage = new TextEncoder().encode(UV_KEY_CHANGE_DOMAIN + jcsCanonicalize(enrolment));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", preimage as BufferSource));
+  return "z" + base58btcEncode(Uint8Array.from([0x12, 0x20, ...digest]));
+}
+
+/**
+ * The current UV key's approval of replacing itself with `enrolment`: a
+ * `task-consent/decision/0.2` addressed to the VTA, `decision: approve`,
+ * `challenge = payloadDigest = uvKeyChangeDigest(enrolment)`, no evidence,
+ * issued and signed (`assertionMethod`) by `signer`.
+ *
+ * Who `signer` must be is the current kind's: the `prfSealedKey` (or
+ * `hardwareKey`) itself; for `remoteApprover` the phone, which this wallet
+ * cannot sign as; `vtaPin` uses a `pinProof` instead. A `webauthn` current key
+ * would also need a passkey assertion as evidence — this wallet never enrols
+ * that kind.
+ */
+export async function buildUvKeyChangeDecision(opts: {
+  signer: SigningIdentity;
+  vtaDid: string;
+  enrolment: UvKeyEnrolment;
+}): Promise<TrustTaskEnvelope> {
+  return buildUvConsentDecision({
+    uvKey: opts.signer,
+    vtaDid: opts.vtaDid,
+    payloadDigest: await uvKeyChangeDigest(opts.enrolment),
+  });
+}
+
+/** `ext["org.openvtc.uv-key-change"]`: the current key's approval of a
+ *  replacement — a PIN's change proof, or a decision by the current key. */
+export type UvKeyChange = { pinProof: string } | { decision: TrustTaskEnvelope };
+
 // ── Why the VTA refused a sign-in document ─────────────────────────────────
 
 /** The device has no binding at the VTA: register it, then try again. */
@@ -373,9 +430,11 @@ function uvRefusalFields(d: Record<string, unknown>): Omit<VaultOobRefusalDetail
 export const DEVICE_UV_PIN_WRONG = "uvPinWrong";
 /** `device/heartbeat` refused replacing a `vtaPin` UV key: locked. */
 export const DEVICE_UV_KEY_LOCKED = "uvKeyLocked";
-/** Replacing a `vtaPin` UV key without the current PIN's change proof. */
+/** Replacing a UV key without the current key's approval (a PIN proof, or a
+ *  decision by the current key). */
 export const DEVICE_UV_KEY_CHANGE_PROOF_REQUIRED = "uvKeyChangeProofRequired";
-/** A change proof that is not a well-formed HMAC (not counted). */
+/** The approval did not verify: a malformed PIN proof (not counted), or a
+ *  decision that is stale, for another key, or by the wrong signer. */
 export const DEVICE_UV_KEY_CHANGE_PROOF_INVALID = "uvKeyChangeProofInvalid";
 /** The phone named as `remoteApprover` is not one the operator designated
  *  for this browser. The VTA says so only in the refusal's message. */
@@ -427,14 +486,15 @@ export async function enrolUvKey(
     enrolment: UvKeyEnrolment;
     /** Shown to the operator if this enrolment has to register the device. */
     displayName: string;
-    /** Replacing a `vtaPin` UV key: {@link pinChangeProof} with the current
-     *  PIN, over this `enrolment`. */
-    changeProof?: string;
+    /** Replacing an existing UV key: the current key's approval of this
+     *  `enrolment` ({@link UvKeyChange}). The VTA refuses a replacement
+     *  without it; a device with no UV key needs none. */
+    change?: UvKeyChange;
   },
 ): Promise<void> {
   const ext = {
     [EXT_UV_KEY]: params.enrolment,
-    ...(params.changeProof ? { [EXT_UV_KEY_CHANGE]: { pinProof: params.changeProof } } : {}),
+    ...(params.change ? { [EXT_UV_KEY_CHANGE]: params.change } : {}),
   } as unknown as NonNullable<DeviceHeartbeatPayload["ext"]>;
   const parties = { issuer: params.holder.did, recipient: params.service.did };
   try {

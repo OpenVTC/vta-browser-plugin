@@ -1519,6 +1519,24 @@ test("a phone the agent will not let approve for this browser is said plainly", 
   });
 });
 
+test("a change the current way of approving cannot approve says how to start over", async () => {
+  const { UvKeyChangeUnavailableError } = await import("../src/sign-in-uv.ts");
+  const w = world({ enrolError: new UvKeyChangeUnavailableError("remoteApprover") });
+  await toReview(w);
+  await step(w, { step: "grant-digest" });
+  const r = (await step(w, { step: "respond", decision: "approve", pin: "123456", setPin: true })) as {
+    kind: string;
+    code?: string;
+    message?: string;
+    stage?: string;
+  };
+  assert.equal(r.kind, "failed");
+  assert.equal(r.code, "sign-in/uv-change-unavailable");
+  assert.match(r.message ?? "", /disable this browser, then connect it to your agent again/);
+  assert.equal(r.stage, "enrol-uv");
+  assert.equal(w.vtaCalls.some((c) => c.what === "grant"), false);
+});
+
 test("a PIN the agent will not enrol stops the approval at enrol-uv, before any grant", async () => {
   const w = world({ enrolError: new Error("refused") });
   await toReview(w);

@@ -38,7 +38,11 @@
 
 import { resolve as vtiResolve, scidSrc } from "@openvtc/vti-didcomm-js";
 
-import { assertResolvableScidHost, assertResolvableWebsHost, assertResolvableWebvhHost } from "./egress-guard.js";
+import {
+  guardScidHost,
+  guardWebsHost,
+  guardWebvhHost,
+} from "./egress-guard.js";
 import { didMethod, type ResolveDidOptions } from "./verify.js";
 
 export interface DeriveSigningKeyIdResult {
@@ -81,9 +85,9 @@ export async function deriveSigningKeyId(
   // offline; webvh and webs hit the network and verify the log — at a host
   // the DID's author chose, so the host is judged first.
   try {
-    if (method === "webvh") assertResolvableWebvhHost(did);
-    if (method === "webs") assertResolvableWebsHost(did);
-    if (method === "scid" && scidSrc(did)) assertResolvableScidHost(did);
+    if (method === "webvh") await guardWebvhHost(did);
+    if (method === "webs") await guardWebsHost(did);
+    if (method === "scid" && scidSrc(did)) await guardScidHost(did);
     const resolve = opts.resolveDid ?? ((d: string) => vtiResolve(d, {}));
     const resolution = (await resolve(did)) as {
       didDocument?: {

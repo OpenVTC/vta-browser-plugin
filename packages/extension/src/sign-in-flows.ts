@@ -1707,6 +1707,12 @@ export class SignInFlows {
     const deviceMessage = device ? DEVICE_UV_REFUSAL_MESSAGES[device.code] : undefined;
     if (device && deviceMessage)
       return { kind: "failed", code: device.code, message: deviceMessage, ...where, party: "vta" };
+    // Changing how this browser approves needs the current way's approval, and
+    // this browser could not give it (`sign-in-uv.ts`): say what to do — enter
+    // the PIN, use the passkey, or have the browser disabled and reconnected.
+    const uvChange = (err as { code?: unknown })?.code;
+    if (typeof uvChange === "string" && uvChange.startsWith("sign-in/uv-change-") && err instanceof Error)
+      return { kind: "failed", code: uvChange, message: err.message, ...where, party: "wallet" };
     const code =
       (err as { code?: unknown })?.code === OOB_REPLY_INVALID
         ? OOB_REPLY_INVALID

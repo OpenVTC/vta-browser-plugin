@@ -292,7 +292,12 @@ function failure(err: unknown): SignInStepResult {
   const own = (err as { code?: unknown })?.code;
   return {
     kind: "failed",
-    code: typeof own === "string" && own.startsWith("key-authorization/") ? own : "key-authorization/failed",
+    // `sign-in/uv-change-*`: changing how this browser approves needed the
+    // current way's approval (`sign-in-uv.ts`); its message says what to do.
+    code:
+      typeof own === "string" && (own.startsWith("key-authorization/") || own.startsWith("sign-in/uv-change-"))
+        ? own
+        : "key-authorization/failed",
     message: (err as Error)?.message ?? String(err),
   };
 }

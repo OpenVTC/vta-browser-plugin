@@ -35,9 +35,9 @@ import {
   type ContactRoute,
 } from "../links/trigger-link.js";
 import {
-  assertResolvableScidHost,
-  assertResolvableWebsHost,
-  assertResolvableWebvhHost,
+  guardScidHost,
+  guardWebsHost,
+  guardWebvhHost,
 } from "./egress-guard.js";
 import type { ResolveDidOptions } from "./verify.js";
 
@@ -88,7 +88,7 @@ export async function resolveThroughResolver(did: string, opts: ResolveDidOption
 export const WEBVH_CONTACT_METHOD: ContactMethod = {
   ...WEBVH_CONTACT_POLICY,
   resolve: async (did, opts) => {
-    assertResolvableWebvhHost(did);
+    await guardWebvhHost(did);
     return resolveThroughResolver(did, opts);
   },
 };
@@ -99,7 +99,7 @@ export const WEBVH_CONTACT_METHOD: ContactMethod = {
 export const SCID_CONTACT_METHOD: ContactMethod = {
   ...SCID_CONTACT_POLICY,
   resolve: async (did, opts) => {
-    assertResolvableScidHost(did);
+    await guardScidHost(did);
     return resolveThroughResolver(did, opts);
   },
 };
@@ -118,7 +118,7 @@ export function didIdentity(did: string): string {
 export const WEBS_CONTACT_METHOD: ContactMethod = {
   ...WEBS_CONTACT_POLICY,
   resolve: async (did, opts) => {
-    assertResolvableWebsHost(did);
+    await guardWebsHost(did);
     return resolveThroughResolver(did, opts);
   },
 };
