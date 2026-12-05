@@ -17,11 +17,19 @@
 //   - `vtaPin`        the current PIN's change proof;
 //   - `prfSealedKey`  a decision signed by the passkey-sealed UV key, which
 //                     needs this browser's passkey (its PRF output) in hand;
-//   - `remoteApprover` the phone would have to sign it, and the phone app has
-//                     no such flow yet — so the wallet does not try: it says to
-//                     have the browser disabled and connected again.
-// A key this browser cannot use to approve is reported as
-// `UvKeyChangeUnavailableError`, never sent to fail at the agent.
+//   - `remoteApprover` the phone approves: the heartbeat carries
+//                     `{remote: true}`, the agent asks the phone and refuses
+//                     `device:uvKeyChangePending` (with a match code) until it
+//                     answers, and the browser polls with the identical
+//                     heartbeat (`startRemoteChange` / `pollRemoteChange`). The
+//                     options page drives the polling, with its bounds; only
+//                     it starts one — a sign-in never asks the phone to
+//                     change its own key.
+// A key this browser cannot use to approve (a passkey key it cannot open; the
+// phone outside the settings page) is reported as
+// `UvKeyChangeUnavailableError`, never sent to fail at the agent. The agent's
+// documented way on for a lost key stays the fallback: have the browser
+// disabled and connected again.
 //
 // Both records are recoverable: every heartbeat response carries the device's
 // UV key summary (`kind`, `salt`, `iterations`, `approver`, never the
@@ -32,6 +40,8 @@ import {
   buildUvConsentDecision,
   buildUvKeyChangeDecision,
   deviceUvRefusal,
+  DEVICE_UV_KEY_CHANGE_BUSY,
+  DEVICE_UV_KEY_CHANGE_PENDING,
   DEVICE_UV_KEY_CHANGE_PROOF_REQUIRED,
   bytesToBase64url,
   base64urlToBytes,
@@ -143,21 +153,35 @@ export class UvKeyChangeNeedsPasskeyError extends Error {
 
 /**
  * The agent's current UV key for this browser cannot approve its own
- * replacement from here: the phone (no phone flow signs a key change yet), a
- * passkey key this browser can no longer open, or a kind this wallet never
- * enrols. The only way on is the one the agent documents for a lost key: a
- * manager disables or wipes this browser, and it connects again as a new
- * device.
+ * replacement from here: the phone outside Settings → Sign-in approval (only
+ * there does the wallet ask the phone and wait for it), a passkey key this
+ * browser can no longer open, or a kind this wallet never enrols. For a lost
+ * key the only way on is the one the agent documents: a manager disables or
+ * wipes this browser, and it connects again as a new device.
  */
 export class UvKeyChangeUnavailableError extends Error {
   readonly code = "sign-in/uv-change-unavailable";
   constructor(readonly currentKind: string | undefined) {
     super(
-      `${currentKind === "remoteApprover" ? "Your phone approves sign-ins for this browser, and" : "The way this browser approves now can't be used here, so"} ` +
-        "your agent won't accept a new way of approving from this browser alone. Ask your agent's administrator to " +
-        "disable this browser, then connect it to your agent again.",
+      currentKind === "remoteApprover"
+        ? "Your phone approves sign-ins for this browser. To change that, open Settings → Sign-in approval and " +
+            "approve the change on your phone. If you no longer have the phone, ask your agent's administrator to " +
+            "disable this browser, then connect it to your agent again."
+        : "The way this browser approves now can't be used here, so your agent won't accept a new way of approving " +
+            "from this browser alone. Ask your agent's administrator to disable this browser, then connect it to " +
+            "your agent again.",
     );
     this.name = "UvKeyChangeUnavailableError";
+  }
+}
+
+/** A poll for a phone-approved change this browser is not waiting on: never
+ *  started, cancelled, already settled, or lost with the offscreen document. */
+export class UvKeyChangeNotPendingError extends Error {
+  readonly code = "sign-in/uv-change-not-pending";
+  constructor() {
+    super("This browser isn't waiting for your phone to approve a change. Start the change again.");
+    this.name = "UvKeyChangeNotPendingError";
   }
 }
 
@@ -274,8 +298,9 @@ async function changeApproval(
       if (!current.uvKey) throw new UvKeyChangeNeedsPasskeyError();
       return { decision: await buildUvKeyChangeDecision({ signer: current.uvKey, vtaDid: serviceDid, enrolment }) };
     default:
-      // `remoteApprover`: only the phone can sign; `hardwareKey`/`webauthn`:
-      // never enrolled by this wallet, so nothing here holds them.
+      // `remoteApprover`: only the phone approves, and only the settings page
+      // asks it (`startRemoteChange`); `hardwareKey`/`webauthn`: never
+      // enrolled by this wallet, so nothing here holds them.
       throw new UvKeyChangeUnavailableError(kind);
   }
 }
@@ -373,6 +398,131 @@ export async function enrolPhone(
   );
   await clearUvPinParams(deps.store, vtaDid);
   return record(deps, vtaDid, { holderDid, kind: "remoteApprover", approver });
+}
+
+// ── Replacing a remoteApprover key: the phone approves ─────────────────────
+
+/** What a phone-approved change is changing to. */
+export type RemoteChangeTarget = { to: "vtaPin"; newPin: string } | { to: "remoteApprover"; approver: string };
+
+/** Where a phone-approved change stands after one heartbeat. */
+export type RemoteChangeStep =
+  /** The phone has been asked and has not answered. `expiresAt`: epoch s. */
+  | { state: "pending"; matchCode?: string; expiresAt?: number }
+  /** The agent applied the change. */
+  | { state: "done"; record: UvEnrolledRecord };
+
+/** How long a started change is kept to poll: the agent's 180 s request plus
+ *  the 120 s it keeps the phone's decision for collection. Past this every
+ *  poll would be refused, so the enrolment is dropped. */
+export const REMOTE_CHANGE_HOLD_MS = 300_000;
+
+interface PendingRemoteChange {
+  holderDid: string;
+  /** Sent byte-identical on every poll: a different enrolment is a different
+   *  request at the agent (and rings the phone again). */
+  enrolment: UvKeyEnrolment;
+  /** Epoch ms. */
+  until: number;
+}
+
+// In the offscreen document's memory only, per agent: the enrolment holds no
+// secret (a PIN's salt and public verifier at most), and a document that dies
+// mid-wait loses it — the next poll says to start again.
+const pendingRemote = new Map<string, PendingRemoteChange>();
+
+/**
+ * Ask the phone that approves for this browser at `vtaDid` to approve
+ * `target`: builds the new enrolment once, keeps it for the polls, and sends
+ * the first heartbeat. The agent raises the request on the phone and refuses
+ * `uvKeyChangePending` with the match code; an agent that applies the change
+ * at once (one that does not gate a phone's key on the phone) answers `done`.
+ */
+export async function startRemoteChange(
+  deps: SignInUvDeps,
+  vtaDid: string,
+  restBaseUrl: string | undefined,
+  target: RemoteChangeTarget,
+): Promise<RemoteChangeStep> {
+  let enrolment: UvKeyEnrolment;
+  if (target.to === "vtaPin") {
+    if (target.newPin.normalize("NFC").length < UV_PIN_MIN_LENGTH) throw new PinPolicyError();
+    const salt = newPinSalt();
+    const key = await derivePinKey(target.newPin, salt, UV_PIN_ITERATIONS);
+    try {
+      enrolment = vtaPinUvKeyEnrolment({ salt, iterations: UV_PIN_ITERATIONS, verifier: await pinVerifier(key) });
+    } finally {
+      key.fill(0);
+    }
+  } else {
+    enrolment = remoteApproverUvKeyEnrolment(target.approver);
+  }
+  const { did } = await deps.holder(vtaDid);
+  pendingRemote.set(vtaDid, { holderDid: did, enrolment, until: (deps.now ?? Date.now)() + REMOTE_CHANGE_HOLD_MS });
+  return pollRemoteChange(deps, vtaDid, restBaseUrl);
+}
+
+/**
+ * Send the started change's identical heartbeat once more. `pending` while the
+ * phone has not answered; `done` once the agent took the phone's approval and
+ * applied it. Every other refusal (declined, expired, too many, the approval
+ * invalid) settles the change and is thrown, except `uvKeyChangeBusy` —
+ * another device's identical request — which keeps it for the caller to retry.
+ */
+export async function pollRemoteChange(
+  deps: SignInUvDeps,
+  vtaDid: string,
+  restBaseUrl: string | undefined,
+): Promise<RemoteChangeStep> {
+  const p = pendingRemote.get(vtaDid);
+  if (!p || p.until < (deps.now ?? Date.now)()) {
+    pendingRemote.delete(vtaDid);
+    throw new UvKeyChangeNotPendingError();
+  }
+  let holderDid: string;
+  try {
+    const { sender, holder, service } = await deps.session(vtaDid, restBaseUrl);
+    // A holder rotated since the start is another device at the agent.
+    if (holder.did !== p.holderDid) throw new UvKeyChangeNotPendingError();
+    holderDid = holder.did;
+    await enrolUvKey(sender, {
+      holder,
+      service,
+      enrolment: p.enrolment,
+      displayName: deps.displayName(),
+      change: { remote: true },
+    });
+  } catch (err) {
+    const r = deviceUvRefusal(err);
+    if (r?.code === DEVICE_UV_KEY_CHANGE_PENDING) {
+      return {
+        state: "pending",
+        ...(r.matchCode !== undefined ? { matchCode: r.matchCode } : {}),
+        ...(r.expiresAt !== undefined ? { expiresAt: r.expiresAt } : {}),
+      };
+    }
+    if (r?.code !== DEVICE_UV_KEY_CHANGE_BUSY) pendingRemote.delete(vtaDid);
+    throw err;
+  }
+  pendingRemote.delete(vtaDid);
+  const e = p.enrolment;
+  if (e.kind === "vtaPin") {
+    await writeUvPinParams(deps.store, vtaDid, { salt: e.salt, iterations: e.iterations });
+    return { state: "done", record: await record(deps, vtaDid, { holderDid, kind: "vtaPin" }) };
+  }
+  await clearUvPinParams(deps.store, vtaDid);
+  const approver = e.kind === "remoteApprover" ? e.approver : undefined;
+  return {
+    state: "done",
+    record: await record(deps, vtaDid, { holderDid, kind: e.kind, ...(approver ? { approver } : {}) }),
+  };
+}
+
+/** Stop waiting on the phone at `vtaDid`. Nothing is sent: the agent's
+ *  request lapses on its own, and a late approval is never collected, because
+ *  only a poll with this enrolment would collect it. */
+export function cancelRemoteChange(vtaDid: string): void {
+  pendingRemote.delete(vtaDid);
 }
 
 function approval(pin: string | undefined, uvKey: SigningIdentity | undefined): CurrentUvApproval {

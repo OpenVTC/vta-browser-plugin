@@ -3751,7 +3751,18 @@ export type UvSettingsOp =
    *  output of a passkey ceremony the settings page ran for this change. */
   | { op: "use-pin"; vtaDid: string; newPin: string; currentPin?: string; prfOutputB64u?: string }
   /** Approve on `approver` from now on. Replacing needs approval as above. */
-  | { op: "use-phone"; vtaDid: string; approver: string; currentPin?: string; prfOutputB64u?: string };
+  | { op: "use-phone"; vtaDid: string; approver: string; currentPin?: string; prfOutputB64u?: string }
+  /** The phone approves this browser now, so it approves the change: ask it
+   *  (the agent rings it and answers with a match code). One heartbeat; the
+   *  page polls with `remote-change-poll`. */
+  | ({ op: "remote-change-start"; vtaDid: string } & (
+      | { to: "vtaPin"; newPin: string }
+      | { to: "remoteApprover"; approver: string }
+    ))
+  /** The started change's identical heartbeat, once more. */
+  | { op: "remote-change-poll"; vtaDid: string }
+  /** Stop waiting on the phone. Nothing is sent to the agent. */
+  | { op: "remote-change-cancel"; vtaDid: string };
 
 export interface UvSettingsAgent {
   vtaDid: string;
@@ -3764,7 +3775,12 @@ export interface UvSettingsAgent {
 export type UvSettingsResult =
   | { op: "status"; agents: UvSettingsAgent[] }
   | { op: "approvers"; approvers: SignInUvApproverView[] }
-  | { op: "use-pin" | "use-phone"; agent: UvSettingsAgent };
+  | { op: "use-pin" | "use-phone"; agent: UvSettingsAgent }
+  /** The phone has not answered. `matchCode`: what the phone shows beside
+   *  the request; `expiresAt`: when it lapses, epoch ms. */
+  | { op: "remote-change-pending"; matchCode?: string; expiresAt?: number }
+  | { op: "remote-change-done"; agent: UvSettingsAgent }
+  | { op: "remote-change-cancelled" };
 
 export type RuntimeUvSettingsRequest = { type: typeof RUNTIME_UV_SETTINGS } & UvSettingsOp;
 

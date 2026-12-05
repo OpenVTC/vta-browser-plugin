@@ -21,6 +21,11 @@ import {
   buildUvConsentDecision,
   derivePinKey,
   deviceUvRefusal,
+  DEVICE_UV_KEY_CHANGE_PENDING,
+  DEVICE_UV_KEY_CHANGE_DECLINED,
+  DEVICE_UV_KEY_CHANGE_EXPIRED,
+  DEVICE_UV_KEY_CHANGE_TOO_MANY,
+  DEVICE_UV_KEY_CHANGE_BUSY,
   enrolUvKey,
   listUvApprovers,
   pinChangeMessage,
@@ -209,6 +214,20 @@ test("device/heartbeat's UV key change refusals are read by their code's last se
   assert.deepEqual(deviceUvRefusal(e("device:uvKeyChangeProofRequired")), { code: "uvKeyChangeProofRequired" });
   assert.deepEqual(deviceUvRefusal(e("device:uvKeyChangeProofInvalid")), { code: "uvKeyChangeProofInvalid" });
   assert.equal(deviceUvRefusal(e("device:somethingElse")), undefined);
+  // The remote (phone-approved) change's refusals.
+  assert.deepEqual(deviceUvRefusal(e("device:uvKeyChangePending", { matchCode: "4821", expiresAt: 1_800_000_180 })), {
+    code: DEVICE_UV_KEY_CHANGE_PENDING,
+    matchCode: "4821",
+    expiresAt: 1_800_000_180,
+  });
+  assert.deepEqual(deviceUvRefusal(e("device:uvKeyChangeDeclined")), { code: DEVICE_UV_KEY_CHANGE_DECLINED });
+  assert.deepEqual(deviceUvRefusal(e("device:uvKeyChangeExpired", { expiresAt: 7 })), { code: DEVICE_UV_KEY_CHANGE_EXPIRED, expiresAt: 7 });
+  assert.deepEqual(deviceUvRefusal(e("device:uvKeyChangeTooMany")), { code: DEVICE_UV_KEY_CHANGE_TOO_MANY });
+  assert.deepEqual(deviceUvRefusal(e("device:uvKeyChangeBusy")), { code: DEVICE_UV_KEY_CHANGE_BUSY });
+  assert.deepEqual(
+    [DEVICE_UV_KEY_CHANGE_PENDING, DEVICE_UV_KEY_CHANGE_DECLINED, DEVICE_UV_KEY_CHANGE_EXPIRED, DEVICE_UV_KEY_CHANGE_TOO_MANY, DEVICE_UV_KEY_CHANGE_BUSY],
+    ["uvKeyChangePending", "uvKeyChangeDeclined", "uvKeyChangeExpired", "uvKeyChangeTooMany", "uvKeyChangeBusy"],
+  );
   // This one is only in the message.
   const notPermitted = Object.assign(new Error("device/heartbeat refused: uvApproverNotPermitted: not designated"), {
     details: { code: "taskFailed", details: {} },
@@ -231,6 +250,15 @@ test("enrolling over a vtaPin key carries the change proof; a register never doe
   });
   await enrolUvKey(unregistered, { holder, service, enrolment: next, displayName: "Chrome", change: { pinProof: "p" } });
   assert.deepEqual(unregistered.sent[1].envelope.payload.ext, { [EXT_UV_KEY]: next });
+});
+
+test("replacing a remoteApprover key asks the phone: ext[org.openvtc.uv-key-change] = {remote: true}", async () => {
+  const next = remoteApproverUvKeyEnrolment("did:key:z6MkOtherPhone");
+  const ch = recorder(() => ({}));
+  await enrolUvKey(ch, { holder, service, enrolment: next, displayName: "Chrome", change: { remote: true } });
+  assert.deepEqual(ch.sent[0].envelope.payload, {
+    ext: { [EXT_UV_KEY]: next, [EXT_UV_KEY_CHANGE]: { remote: true } },
+  });
 });
 
 test("the approver listing is a heartbeat with ext[org.openvtc.uv-approvers] = {}, read from the response's ext", async () => {

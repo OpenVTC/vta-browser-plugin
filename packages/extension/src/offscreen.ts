@@ -276,6 +276,10 @@ import {
   approvers as uvApproversAt,
   enrolPhone,
   enrolPin,
+  startRemoteChange,
+  pollRemoteChange,
+  cancelRemoteChange,
+  type RemoteChangeStep,
   enrolWithApproval,
   UvKeyChangeUnavailableError,
   pinConsent,
@@ -2218,7 +2222,33 @@ async function doUvSettings(req: OffscreenUvSettingsRequest): Promise<RuntimeUvS
       const rec = await enrolPhone(deps, agent.vtaDid, agent.restBaseUrl, req.approver, req.currentPin, uvKey);
       return { ok: true, result: { op: "use-phone", agent: agentView(agent.vtaDid, rec) } };
     }
+    case "remote-change-start": {
+      const target =
+        req.to === "vtaPin" ? { to: "vtaPin" as const, newPin: req.newPin } : { to: "remoteApprover" as const, approver: req.approver };
+      return remoteChangeResponse(agent.vtaDid, await startRemoteChange(deps, agent.vtaDid, agent.restBaseUrl, target));
+    }
+    case "remote-change-poll":
+      return remoteChangeResponse(agent.vtaDid, await pollRemoteChange(deps, agent.vtaDid, agent.restBaseUrl));
+    case "remote-change-cancel":
+      cancelRemoteChange(agent.vtaDid);
+      return { ok: true, result: { op: "remote-change-cancelled" } };
   }
+}
+
+/** A match code is shown to the person, and only ever as text; anything
+ *  that does not look like one is dropped rather than shown. */
+const MATCH_CODE = /^[0-9A-Za-z -]{1,16}$/;
+
+function remoteChangeResponse(vtaDid: string, step: RemoteChangeStep): RuntimeUvSettingsResponse {
+  if (step.state === "done") return { ok: true, result: { op: "remote-change-done", agent: agentView(vtaDid, step.record) } };
+  return {
+    ok: true,
+    result: {
+      op: "remote-change-pending",
+      ...(step.matchCode !== undefined && MATCH_CODE.test(step.matchCode) ? { matchCode: step.matchCode } : {}),
+      ...(step.expiresAt !== undefined ? { expiresAt: step.expiresAt * 1000 } : {}),
+    },
+  };
 }
 
 /**
