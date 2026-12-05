@@ -23,7 +23,7 @@
   },
   "devDependencies": {
     "@types/chrome": "^0.3.6",
-    "@types/react": "^19.0.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
     "esbuild": "^0.28.2",
