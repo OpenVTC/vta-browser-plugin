@@ -27,15 +27,34 @@
 // incomplete (it misses every numeric form above and all names), and it could
 // change on a dependency bump without anyone here noticing.
 //
-// What this cannot do: an extension has no DNS API, so a public name that
-// *resolves* to a private address (`127.0.0.1.nip.io`, a rebinding domain)
-// passes. Only a resolver that can see the address can stop that.
+// **DNS rebinding.** The checks above judge the host *text*. A public name
+// that resolves to a private address (`127.0.0.1.nip.io`, a rebinding domain)
+// passes them. What is done about that, by platform:
 //
-// The blocked ranges, names, error code and reasons deliberately match
-// `net-guard.js` in `@openvtc/vti-didcomm-js`, so this module can be replaced
-// by that one once it is released.
+//   - Firefox (`browser.dns.resolve`, with the `dns` permission): the async
+//     guards (`guardWebvhHost` and friends) resolve the name first and refuse
+//     it if ANY answer is non-public, by the same ranges. This narrows the gap
+//     but does not close it: `fetch` makes its own lookup afterwards, so a name
+//     with a near-zero TTL can still answer differently the second time.
+//   - Chrome / Chromium (the shipped build): an extension has no DNS API at
+//     all, so nothing here can see the address. **This residual is open on
+//     Chrome.** The remaining controls are that the resolver verifies the
+//     did:webvh log cryptographically (a rebound host cannot forge a log; it
+//     can only make the wallet send a GET to an internal address and read a
+//     response that will fail verification), that the request carries no
+//     credentials, and that redirects are refused by the resolver's fetch.
+//     Closing it needs resolution behind a guard that sees the address — a
+//     VTA-side resolver with `HostPolicy::PublicOnly` — which no VTA task
+//     offers today (see README, "Security notes").
+//
+// The blocked ranges are `isBlockedIp` from `@openvtc/vti-didcomm-js/net-guard`
+// itself. The name list here is a superset of the library's (it also refuses
+// the apex `home.arpa`), and the DID-specific messages and `invalid_url`
+// checks stay here; `tests/did.egress-guard-parity.mjs` pins that the two
+// guards agree on a shared vector table.
 
 import { didScid } from "@openvtc/vti-didcomm-js";
+import { isBlockedIp } from "@openvtc/vti-didcomm-js/net-guard";
 
 import { didWebsDomain, didWebvhDomain } from "./verify.js";
 
@@ -95,6 +114,30 @@ export function assertResolvableWebvhHost(did: string): void {
 }
 
 /**
+ * {@link assertResolvableWebvhHost}, then — where the platform can resolve
+ * names (Firefox's `browser.dns`) — refuse a name that resolves to a
+ * non-public address. Use this one before fetching; the synchronous form
+ * stays for callers that only need the text check.
+ *
+ * @throws {BlockedEndpointError}
+ */
+export async function guardWebvhHost(did: string): Promise<void> {
+  await assertResolvesPublic(assertResolvableHost(didWebvhDomain(did)));
+}
+
+/** {@link guardWebvhHost} for a did:webs. @throws {BlockedEndpointError} */
+export async function guardWebsHost(did: string): Promise<void> {
+  await assertResolvesPublic(assertResolvableHost(didWebsDomain(did)));
+}
+
+/** {@link guardWebvhHost} for a `did:scid:vh:1` DID URL's `src` host.
+ *  @throws {BlockedEndpointError} */
+export async function guardScidHost(did: string): Promise<void> {
+  assertResolvableScidHost(did);
+  await guardWebvhHost(didScid.scidToWebvhDid(did)!);
+}
+
+/**
  * {@link assertResolvableWebvhHost} for a `did:webs:<host>[:<path>]:<AID>`:
  * its `keri.cesr` and `did.json` are fetched from the host it names, so that
  * host is judged the same way (VTI-KEY-003).
@@ -105,7 +148,74 @@ export function assertResolvableWebsHost(did: string): void {
   assertResolvableHost(didWebsDomain(did));
 }
 
-function assertResolvableHost(raw: string | undefined): void {
+// ─── DNS (where the platform has it) ──────────────────────────────────
+
+/** `browser.dns.resolve`'s shape (Firefox, `dns` permission). */
+export type DnsResolve = (hostname: string, flags?: string[]) => Promise<{ addresses: string[] }>;
+
+let dnsOverride: DnsResolve | null | undefined;
+
+/**
+ * Replace the platform DNS lookup: a function to use one, `null` to act as a
+ * platform with none (Chrome), `undefined` to go back to detecting it. A test
+ * seam, and the hook a Firefox build with a different API shape would use.
+ */
+export function setDnsResolver(resolve: DnsResolve | null | undefined): void {
+  dnsOverride = resolve;
+}
+
+function platformDns(): DnsResolve | null {
+  if (dnsOverride !== undefined) return dnsOverride;
+  const dns = (globalThis as { browser?: { dns?: { resolve?: unknown } } }).browser?.dns;
+  return typeof dns?.resolve === "function" ? (dns.resolve as DnsResolve).bind(dns) : null;
+}
+
+/** Whether this platform lets the guard see what a name resolves to. False on
+ *  Chrome, where the rebinding residual stays open. */
+export function canResolveDns(): boolean {
+  return platformDns() !== null;
+}
+
+/**
+ * Where a DNS API exists, resolve `host` and refuse it unless every answer is
+ * a public address. Fails closed: a lookup that errors or answers nothing is
+ * refused, since the fetch that follows would reach no host this guard judged.
+ * An IP literal was judged already; with no DNS API this is a no-op.
+ */
+async function assertResolvesPublic({ host, literal }: { host: string; literal: boolean }): Promise<void> {
+  if (literal) return;
+  const resolve = platformDns();
+  if (!resolve) return;
+  let addresses: string[];
+  try {
+    // `bypass_cache` so a stale public answer cached earlier cannot vouch for
+    // a name that now resolves elsewhere.
+    ({ addresses } = await resolve(host, ["bypass_cache"]));
+  } catch {
+    throw new BlockedEndpointError(
+      `the DID's host ${host} could not be resolved, so it was not contacted`,
+      "invalid_url",
+      host,
+    );
+  }
+  if (!Array.isArray(addresses) || addresses.length === 0) {
+    throw new BlockedEndpointError(
+      `the DID's host ${host} resolved to no address, so it was not contacted`,
+      "invalid_url",
+      host,
+    );
+  }
+  const bad = addresses.find((a) => typeof a !== "string" || isBlockedIp(a));
+  if (bad !== undefined) {
+    throw new BlockedEndpointError(
+      `the DID's host ${host} resolves to ${String(bad)}, which is not a public internet address, so it was not contacted`,
+      "private_address",
+      host,
+    );
+  }
+}
+
+function assertResolvableHost(raw: string | undefined): { host: string; literal: boolean } {
   const invalid = () =>
     new BlockedEndpointError(
       `the DID's host ${JSON.stringify(raw ?? "")} is not a valid host name, so it was not contacted`,
@@ -139,7 +249,7 @@ function assertResolvableHost(raw: string | undefined): void {
   const host = canonicalHost(url.hostname);
   if (host === "") throw invalid();
 
-  if (bracketed || parseIpv4(host)) {
+  if (bracketed || isIpv4Literal(host)) {
     if (isBlockedIp(host)) {
       // Name the spelling when the parser rewrote it (`127.1`, `0x7f000001`),
       // so the person reading the prompt can see what it really was.
@@ -151,7 +261,7 @@ function assertResolvableHost(raw: string | undefined): void {
         host,
       );
     }
-    return;
+    return { host, literal: true };
   }
   if (isBlockedName(host)) {
     throw new BlockedEndpointError(
@@ -160,6 +270,7 @@ function assertResolvableHost(raw: string | undefined): void {
       host,
     );
   }
+  return { host, literal: false };
 }
 
 // ─── Names ─────────────────────────────────────────────────────────────
@@ -179,138 +290,19 @@ function canonicalHost(hostname: string): string {
 }
 
 // ─── IP classification ─────────────────────────────────────────────────
+//
+// The ranges are `@openvtc/vti-didcomm-js`'s `isBlockedIp` itself: one table
+// for every egress guard this wallet has (this one, the library's
+// `assertSafeEndpoint` / `guardedFetch` for mediator and VTA endpoints, and
+// its Node `guardedLookup`), so they cannot drift.
+// `tests/did.egress-guard-parity.mjs` pins the shared vector table.
 
-type Ipv4 = readonly [number, number, number, number];
-
-// [network, prefix length].
-const V4_BLOCKED: ReadonlyArray<readonly [number, number]> = (
-  [
-    ["0.0.0.0", 8], //        "this network"
-    ["10.0.0.0", 8], //       private (RFC 1918)
-    ["100.64.0.0", 10], //    shared address space / CGNAT
-    ["127.0.0.0", 8], //      loopback
-    ["169.254.0.0", 16], //   link-local, incl. cloud metadata
-    ["172.16.0.0", 12], //    private (RFC 1918)
-    ["192.0.0.0", 24], //     IETF protocol assignments
-    ["192.0.2.0", 24], //     documentation (TEST-NET-1)
-    ["192.168.0.0", 16], //   private (RFC 1918)
-    ["198.18.0.0", 15], //    benchmarking
-    ["198.51.100.0", 24], //  documentation (TEST-NET-2)
-    ["203.0.113.0", 24], //   documentation (TEST-NET-3)
-    ["224.0.0.0", 4], //      multicast
-    ["240.0.0.0", 4], //      reserved, incl. 255.255.255.255 broadcast
-  ] as const
-).map(([net, prefix]) => [v4ToUint(parseIpv4(net)!), prefix] as const);
-
-/**
- * True if `ip` (dotted-quad IPv4, or IPv6 with or without brackets) is not a
- * public address. Fails closed: anything that is not a well-formed literal
- * returns `true`.
- */
-function isBlockedIp(ip: string): boolean {
-  const v4 = parseIpv4(ip);
-  if (v4) return v4Blocked(v4ToUint(v4));
-  const v6 = parseIpv6(ip);
-  if (v6) return v6Blocked(v6);
-  return true;
-}
-
-function v4Blocked(n: number): boolean {
-  return V4_BLOCKED.some(([net, prefix]) => {
-    const shift = 32 - prefix;
-    return n >>> shift === net >>> shift;
-  });
-}
-
-function v6Blocked(groups: readonly number[]): boolean {
-  const g = (i: number): number => groups[i] ?? 0;
-  const zeros = (from: number, to: number) => groups.slice(from, to).every((x) => x === 0);
-  const embedded = (hi: number, lo: number) => v4Blocked(((hi << 16) >>> 0) + lo);
-
-  // ::/96: unspecified, loopback and IPv4-compatible (`::a.b.c.d`). `::` and
-  // `::1` land in 0.0.0.0/8 and are blocked.
-  if (zeros(0, 6)) return embedded(g(6), g(7));
-  // ::ffff:0:0/96 IPv4-mapped.
-  if (zeros(0, 5) && g(5) === 0xffff) return embedded(g(6), g(7));
-  // ::ffff:0:0:0/96 IPv4-translated (RFC 2765).
-  if (zeros(0, 4) && g(4) === 0xffff && g(5) === 0) return embedded(g(6), g(7));
-  // 64:ff9b::/96 well-known NAT64 prefix.
-  if (g(0) === 0x64 && g(1) === 0xff9b && zeros(2, 6)) return embedded(g(6), g(7));
-  // 64:ff9b:1::/48 local-use NAT64: can translate to anything.
-  if (g(0) === 0x64 && g(1) === 0xff9b && g(2) === 1) return true;
-  // 2002::/16 6to4: the IPv4 address sits in groups 1-2.
-  if (g(0) === 0x2002) return embedded(g(1), g(2));
-  // 2001::/23 IETF protocol assignments (Teredo, benchmarking, ORCHID).
-  if (g(0) === 0x2001 && g(1) < 0x200) return true;
-  // 2001:db8::/32 and 3fff::/20 documentation.
-  if (g(0) === 0x2001 && g(1) === 0xdb8) return true;
-  if (g(0) === 0x3fff && (g(1) & 0xf000) === 0) return true;
-  // Everything outside 2000::/3 global unicast is reserved or local
-  // (fc00::/7 ULA, fe80::/10 link-local, fec0::/10 site-local, ff00::/8
-  // multicast, 100::/64 discard).
-  return (g(0) & 0xe000) !== 0x2000;
-}
-
-// Strict dotted-quad: four decimal octets, no leading zeros. The URL parser
-// has already rewritten every other IPv4 spelling into this form.
-function parseIpv4(s: string): Ipv4 | null {
+/** True for a strict dotted quad: the form the URL parser rewrites every other
+ *  IPv4 spelling into. Only decides whether `host` is a literal; the address is
+ *  judged by {@link isBlockedIp}. */
+function isIpv4Literal(s: string): boolean {
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s);
-  if (!m) return null;
-  const out: number[] = [];
-  for (const octet of m.slice(1)) {
-    if (octet.length > 1 && octet.startsWith("0")) return null;
-    const n = Number(octet);
-    if (n > 255) return null;
-    out.push(n);
-  }
-  return out as unknown as Ipv4;
-}
-
-function v4ToUint([a, b, c, d]: Ipv4): number {
-  return ((a << 24) >>> 0) + (b << 16) + (c << 8) + d;
-}
-
-// RFC 4291 text form → eight 16-bit groups, or null. Zone IDs are refused.
-function parseIpv6(input: string): number[] | null {
-  let s = input;
-  if (s.startsWith("[") && s.endsWith("]")) s = s.slice(1, -1);
-  if (!/^[0-9A-Fa-f:.]+$/.test(s)) return null;
-  const lastColon = s.lastIndexOf(":");
-  if (lastColon === -1) return null;
-
-  let tail: number[] = [];
-  if (s.includes(".")) {
-    const v4 = parseIpv4(s.slice(lastColon + 1));
-    if (!v4) return null;
-    tail = [(v4[0] << 8) | v4[1], (v4[2] << 8) | v4[3]];
-    s = s.slice(0, lastColon + 1);
-    if (!s.endsWith("::")) s = s.slice(0, -1);
-  }
-
-  const want = 8 - tail.length;
-  const groups = (part: string): number[] | null => {
-    if (part === "") return [];
-    const out: number[] = [];
-    for (const piece of part.split(":")) {
-      if (!/^[0-9A-Fa-f]{1,4}$/.test(piece)) return null;
-      out.push(parseInt(piece, 16));
-    }
-    return out;
-  };
-
-  const gap = s.indexOf("::");
-  if (gap === -1) {
-    const all = groups(s);
-    if (!all || all.length !== want) return null;
-    return [...all, ...tail];
-  }
-  if (gap !== s.lastIndexOf("::")) return null;
-  const head = groups(s.slice(0, gap));
-  const rest = groups(s.slice(gap + 2));
-  if (!head || !rest) return null;
-  const fill = want - head.length - rest.length;
-  if (fill < 1) return null;
-  return [...head, ...new Array<number>(fill).fill(0), ...rest, ...tail];
+  return m !== null && m.slice(1).every((o) => !(o.length > 1 && o.startsWith("0")) && Number(o) <= 255);
 }
 
 /**

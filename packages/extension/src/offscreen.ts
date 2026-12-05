@@ -276,6 +276,8 @@ import {
   approvers as uvApproversAt,
   enrolPhone,
   enrolPin,
+  enrolWithApproval,
+  UvKeyChangeUnavailableError,
   pinConsent,
   recordPrfEnrolment,
   uvEnrolledKey,
@@ -287,13 +289,15 @@ import { bindProfile, profileLabelFor } from "./first-use-profile.js";
 import {
   buildUvConsentDecision,
   collectPages,
-  enrolUvKey,
   ensureDeviceRegistered,
   prfSealedUvKeyEnrolment,
   signInUvKey,
+  signInUvKeyDid,
   forgetSignInUvKey,
   isSignInUvKeyUnopenable,
   deviceUvRefusal,
+  DEVICE_UV_KEY_CHANGE_PROOF_INVALID,
+  base64urlToBytes,
   vaultOobRefusal,
   vaultSignIdentify,
   vaultSignGrant,
@@ -2154,14 +2158,25 @@ async function enrolUvKeyAt(
   const { identity } = await loadHolder(vtaDid);
   const rec = await store.get<UvEnrolledRecord>(uvEnrolledKey(vtaDid));
   if (!force && rec?.kind === "prfSealedKey" && rec.holderDid === identity.did && rec.uvDid === signing.did) return;
-  const { session, holder, service } = await getVtaSession(vtaDid, restBaseUrl);
-  await enrolUvKey(session, {
-    holder,
-    service,
-    enrolment: prfSealedUvKeyEnrolment(signing.did),
-    displayName: describeThisDevice().displayName,
-  });
-  await recordPrfEnrolment(signInUvDeps(), vtaDid, holder.did, signing.did);
+  // Replacing a UV key the agent holds needs that key's approval. The key
+  // just opened signs it: when it is the one the agent holds (a record lost,
+  // a forced re-enrol) that is the approval, and when the agent holds none
+  // the agent ignores it. A key minted because the old one could not be
+  // opened is not the agent's key, so the agent refuses its decision — the
+  // old key is gone, and only disabling and re-registering this browser
+  // replaces it.
+  let holderDid: string;
+  try {
+    holderDid = await enrolWithApproval(signInUvDeps(), vtaDid, restBaseUrl, prfSealedUvKeyEnrolment(signing.did), {
+      uvKey: signing,
+    });
+  } catch (e) {
+    if (deviceUvRefusal(e)?.code === DEVICE_UV_KEY_CHANGE_PROOF_INVALID) {
+      throw new UvKeyChangeUnavailableError("prfSealedKey");
+    }
+    throw e;
+  }
+  await recordPrfEnrolment(signInUvDeps(), vtaDid, holderDid, signing.did);
 }
 
 // ─── Sign-in approval settings (options page) ───
@@ -2193,14 +2208,34 @@ async function doUvSettings(req: OffscreenUvSettingsRequest): Promise<RuntimeUvS
     case "approvers":
       return { ok: true, result: { op: "approvers", approvers: await uvApproversAt(deps, agent.vtaDid, agent.restBaseUrl) } };
     case "use-pin": {
-      const { record: rec, key } = await enrolPin(deps, agent.vtaDid, agent.restBaseUrl, req.newPin, req.currentPin);
+      const uvKey = await currentPasskeyUvKey(agent.vtaDid, req.prfOutputB64u);
+      const { record: rec, key } = await enrolPin(deps, agent.vtaDid, agent.restBaseUrl, req.newPin, req.currentPin, uvKey);
       key.fill(0);
       return { ok: true, result: { op: "use-pin", agent: agentView(agent.vtaDid, rec) } };
     }
     case "use-phone": {
-      const rec = await enrolPhone(deps, agent.vtaDid, agent.restBaseUrl, req.approver, req.currentPin);
+      const uvKey = await currentPasskeyUvKey(agent.vtaDid, req.prfOutputB64u);
+      const rec = await enrolPhone(deps, agent.vtaDid, agent.restBaseUrl, req.approver, req.currentPin, uvKey);
       return { ok: true, result: { op: "use-phone", agent: agentView(agent.vtaDid, rec) } };
     }
+  }
+}
+
+/**
+ * The passkey-sealed UV key, opened with the PRF output of the ceremony the
+ * settings page ran for this change: the current key's approval of replacing
+ * it. Never mints one — a key this output cannot open is not the agent's key,
+ * so nothing here can approve the change.
+ */
+async function currentPasskeyUvKey(vtaDid: string, prfOutputB64u: string | undefined): Promise<SigningIdentity | undefined> {
+  if (!prfOutputB64u) return undefined;
+  const store = new IndexedDBKVStore();
+  if (!(await signInUvKeyDid(store, vtaDid))) throw new UvKeyChangeUnavailableError("prfSealedKey");
+  try {
+    return (await signInUvKey(store, { vtaDid, prfOutput: base64urlToBytes(prfOutputB64u) })).signing;
+  } catch (e) {
+    if (isSignInUvKeyUnopenable(e)) throw new UvKeyChangeUnavailableError("prfSealedKey");
+    throw e;
   }
 }
 

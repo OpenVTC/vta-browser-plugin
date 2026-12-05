@@ -3746,10 +3746,12 @@ export type UvSettingsOp =
   | { op: "status" }
   /** The phones that may approve for this browser at `vtaDid`. */
   | { op: "approvers"; vtaDid: string }
-  /** Set a new PIN. Replacing a PIN needs the current one. */
-  | { op: "use-pin"; vtaDid: string; newPin: string; currentPin?: string }
-  /** Approve on `approver` from now on. Replacing a PIN needs it. */
-  | { op: "use-phone"; vtaDid: string; approver: string; currentPin?: string };
+  /** Set a new PIN. Replacing a UV key needs the current one's approval: the
+   *  current PIN, or — replacing the passkey's key — `prfOutputB64u`, the PRF
+   *  output of a passkey ceremony the settings page ran for this change. */
+  | { op: "use-pin"; vtaDid: string; newPin: string; currentPin?: string; prfOutputB64u?: string }
+  /** Approve on `approver` from now on. Replacing needs approval as above. */
+  | { op: "use-phone"; vtaDid: string; approver: string; currentPin?: string; prfOutputB64u?: string };
 
 export interface UvSettingsAgent {
   vtaDid: string;

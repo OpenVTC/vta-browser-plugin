@@ -14,7 +14,10 @@
 
 import { DID_VERSION_NOT_FOUND, resolve as vtiResolve, scidSrc } from "@openvtc/vti-didcomm-js";
 
-import { assertResolvableScidHost, assertResolvableWebvhHost } from "./egress-guard.js";
+import {
+  guardScidHost,
+  guardWebvhHost,
+} from "./egress-guard.js";
 
 /**
  * Resolve `did` as it stood at `at` (an RFC 3339 date-time).
@@ -45,11 +48,11 @@ export async function resolveDidDocumentAt(
   opts: ResolveDidDocumentAtOptions = {},
 ): Promise<DidDocumentAt> {
   if (did.startsWith("did:webvh:")) {
-    assertResolvableWebvhHost(did);
+    await guardWebvhHost(did);
   } else if (did.startsWith("did:scid:vh:")) {
     // A bare did:scid fetches from a source the resolver vetted when it
     // learned it; a DID URL names its host here.
-    if (scidSrc(did)) assertResolvableScidHost(did);
+    if (scidSrc(did)) await guardScidHost(did);
   } else {
     return undefined;
   }

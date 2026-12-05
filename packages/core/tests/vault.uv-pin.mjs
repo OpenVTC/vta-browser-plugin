@@ -219,7 +219,7 @@ test("device/heartbeat's UV key change refusals are read by their code's last se
 test("enrolling over a vtaPin key carries the change proof; a register never does", async () => {
   const next = remoteApproverUvKeyEnrolment("did:key:z6MkPhone");
   const ch = recorder(() => ({}));
-  await enrolUvKey(ch, { holder, service, enrolment: next, displayName: "Chrome", changeProof: "p" });
+  await enrolUvKey(ch, { holder, service, enrolment: next, displayName: "Chrome", change: { pinProof: "p" } });
   assert.deepEqual(ch.sent[0].envelope.payload, {
     ext: { [EXT_UV_KEY]: next, [EXT_UV_KEY_CHANGE]: { pinProof: "p" } },
   });
@@ -229,7 +229,7 @@ test("enrolling over a vtaPin key carries the change proof; a register never doe
     }
     return {};
   });
-  await enrolUvKey(unregistered, { holder, service, enrolment: next, displayName: "Chrome", changeProof: "p" });
+  await enrolUvKey(unregistered, { holder, service, enrolment: next, displayName: "Chrome", change: { pinProof: "p" } });
   assert.deepEqual(unregistered.sent[1].envelope.payload.ext, { [EXT_UV_KEY]: next });
 });
 

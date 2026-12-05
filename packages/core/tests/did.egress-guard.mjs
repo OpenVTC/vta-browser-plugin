@@ -244,9 +244,9 @@ test("deriveSigningKeyId still resolves public did:webvh and did:peer through th
 // hosts" — for a dotted quad and for anything spelled only from `[0-9a-f:]`. So
 // for `BLOCKED_LITERALS`, and for a few of the numeric forms (`2130706433`,
 // `0`, `017700000001`, `0177.0.0.1`, `%31%32%37.0.0.1`), an empty `requested`
-// below is true whether or not the guard runs at all. Removing the CGNAT row
-// from `V4_BLOCKED` fails the literals test and both stub tests above, and
-// leaves THIS one green.
+// below is true whether or not the guard runs at all. Bypassing the guard's
+// address check (it is `isBlockedIp` from `@openvtc/vti-didcomm-js/net-guard`)
+// fails the literals test and both stub tests above, and leaves THIS one green.
 //
 // That is a division of labour rather than a hole, and it is worth saying out
 // loud:

@@ -22,6 +22,11 @@ import {
   enrolUvKey,
   prfSealedUvKeyEnrolment,
   uvChallengeBytes,
+  EXT_UV_KEY_CHANGE,
+  UV_KEY_CHANGE_DOMAIN,
+  uvKeyChangeDigest,
+  buildUvKeyChangeDecision,
+  remoteApproverUvKeyEnrolment,
 } from "../dist/vault/index.js";
 import { generateSigningIdentity, verifyTrustTaskProof } from "../dist/index.js";
 import {
@@ -246,4 +251,95 @@ test("the schemas refuse what grant 0.3 rules out", async () => {
   bad({ ...grant.payload, contextDigest: "a".repeat(64) });
   const id = buildIdentify(MEMBER, VTC, { requestId: REQ, approverKey: newApproverKey().did, enteredNumber: "47" });
   assert.equal(validateAgainstSchema(await schemaFor("identify"), { ...id.payload, enteredNumber: 47 }).valid, false);
+});
+
+// ── Replacing the UV key: the current key's approval ─────────────────────
+//
+// Known answers computed by the VTA's own construction
+// (`vta_service::operations::device::uv_key_change_digest`:
+// serde_json_canonicalizer 0.4.1 + sha2 0.10.9 + multibase 0.9.3 base58btc of
+// the 0x12 0x20 multihash), run over these exact enrolments. If the wallet's
+// JCS or framing drifts from the VTA's, every replacement is refused as
+// `uvKeyChangeProofInvalid`; these vectors catch it here first.
+const UV_KEY_CHANGE_VECTORS = [
+  [
+    {
+      kind: "prfSealedKey",
+      did: "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+      hardwareBacked: false,
+      biometricGated: false,
+    },
+    "zQmTCFBpXKvr3vJpbc11jXnHgXsCbZvXNAeXH2qAuwWGbfS",
+  ],
+  [
+    {
+      kind: "vtaPin",
+      salt: "AAECAwQFBgcICQoLDA0ODw",
+      iterations: 600000,
+      verifier: "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+      hardwareBacked: false,
+      biometricGated: false,
+    },
+    "zQmRkik1KoXXmn1p4DaywUs69xmVxRoptLvpUKFN7pfPSUh",
+  ],
+  [
+    {
+      kind: "remoteApprover",
+      approver: "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
+      hardwareBacked: false,
+      biometricGated: false,
+    },
+    "zQmQZFNF4YmbXeJaS4EzoyZRcDyaQAo1WQkt87ruwxXmoo9",
+  ],
+];
+
+test("the UV key change digest matches the VTA's construction byte for byte", async () => {
+  assert.equal(UV_KEY_CHANGE_DOMAIN, "org.openvtc.uv-key-change/v1|");
+  for (const [enrolment, expected] of UV_KEY_CHANGE_VECTORS) {
+    assert.equal(await uvKeyChangeDigest(enrolment), expected, enrolment.kind);
+  }
+  // Member order does not matter (JCS); a different key does.
+  const [prf] = UV_KEY_CHANGE_VECTORS[0];
+  const reordered = { biometricGated: false, hardwareBacked: false, did: prf.did, kind: "prfSealedKey" };
+  assert.equal(await uvKeyChangeDigest(reordered), UV_KEY_CHANGE_VECTORS[0][1]);
+  assert.notEqual(
+    await uvKeyChangeDigest(prfSealedUvKeyEnrolment("did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH")),
+    UV_KEY_CHANGE_VECTORS[0][1],
+  );
+});
+
+test("the domain prefix keeps a key-change digest apart from a grant-style digest of the same value", async () => {
+  const [enrolment, expected] = UV_KEY_CHANGE_VECTORS[0];
+  // What an undomained digest of the enrolment would be — the shape a grant
+  // decision approves — is not the key-change digest.
+  assert.notEqual(await grantDigest(enrolment), expected);
+});
+
+test("the change decision: task-consent/decision/0.2 to the VTA, by the current key, over the change digest, no evidence", async () => {
+  const current = generateSigningIdentity();
+  const next = remoteApproverUvKeyEnrolment("did:key:z6MkPhone");
+  const D = await uvKeyChangeDigest(next);
+  const decision = await buildUvKeyChangeDecision({ signer: current, vtaDid: VTA, enrolment: next });
+  assert.equal(decision.type, "https://trusttasks.org/spec/task-consent/decision/0.2");
+  assert.equal(decision.issuer, current.did);
+  assert.equal(decision.recipient, VTA);
+  assert.ok(typeof decision.id === "string" && decision.id.length > 0);
+  assert.ok(Math.abs(Date.parse(decision.issuedAt) - Date.now()) < 300_000);
+  assert.deepEqual(decision.payload, { challenge: D, payloadDigest: D, decision: "approve" });
+  const v = await verifyTrustTaskProof(decision, { expectedProofPurpose: "assertionMethod" });
+  assert.equal(v.verified, true);
+  assert.equal(v.signer, current.did);
+});
+
+test("a replacement heartbeat carries ext[org.openvtc.uv-key-change].decision beside the new key", async () => {
+  assert.equal(EXT_UV_KEY_CHANGE, "org.openvtc.uv-key-change");
+  const next = prfSealedUvKeyEnrolment("did:key:z6MkNew");
+  const decision = { type: "https://trusttasks.org/spec/task-consent/decision/0.2" };
+  const ch = recorder(() => ({}));
+  await enrolUvKey(ch, { holder, service, enrolment: next, displayName: "Chrome", change: { decision } });
+  assert.deepEqual(ch.sent[0].payload, { ext: { [EXT_UV_KEY]: next, [EXT_UV_KEY_CHANGE]: { decision } } });
+  // A first enrolment carries no change member.
+  const first = recorder(() => ({}));
+  await enrolUvKey(first, { holder, service, enrolment: next, displayName: "Chrome" });
+  assert.deepEqual(first.sent[0].payload, { ext: { [EXT_UV_KEY]: next } });
 });

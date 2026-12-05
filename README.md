@@ -353,6 +353,34 @@ resolution with `Access-Control-Allow-Origin: *`. A did:webvh host behind a
 restrictive CORS policy is the known gap — it surfaces in the consent prompt
 as an unresolved DID, which fails closed.
 
+#### Security note: DID hosts and DNS rebinding
+
+A did:webvh / did:webs names the host its log is fetched from, and the consent
+prompt resolves DIDs a page chose. Before anything is fetched the host is
+judged (`packages/core/src/did/egress-guard.ts`): IP literals in non-public
+ranges (the ranges are `isBlockedIp` from `@openvtc/vti-didcomm-js/net-guard`,
+shared with the mediator/VTA endpoint guard) and local-only names are refused.
+
+What that cannot see is what a **public name resolves to**
+(`127.0.0.1.nip.io`, a rebinding domain):
+
+- **Firefox**: where `browser.dns.resolve` exists (a Firefox build with the
+  `dns` permission), the name is resolved first and refused if any answer is
+  non-public. `fetch` still makes its own lookup afterwards, so a name with a
+  near-zero TTL can in principle answer differently the second time.
+- **Chrome (the shipped build): open.** Chrome gives extensions no DNS API.
+  What bounds it: the request is a credential-less GET, redirects are refused,
+  and a response from an internal host fails did:webvh log verification, so
+  the prompt shows the DID as unresolved. What it does not stop is the GET
+  itself reaching an internal address.
+
+Closing it on Chrome needs resolution behind a guard that sees the address —
+the VTA's resolver already runs with `HostPolicy::PublicOnly`, but no VTA
+Trust Task resolves a DID for a client today. A `did/resolve` task (input: the
+DID, optional `versionTime`; output: the verified document and metadata,
+resolved under `PublicOnly`) would let the wallet resolve through its own
+agent and keep local resolution only as the guarded fallback.
+
 ### Signing in to a community: trigger links, and the legacy methods
 
 A community portal signs a member in by showing a **sign-in code**: a QR code
@@ -505,8 +533,18 @@ turns out not to support it.
   created. See the VTA's `docs/02-vta/wallet-sign-in-uv-keys.md`.
 
 Settings → Advanced → **Sign-in approval** shows each agent's method and lets
-you change the PIN or switch between a PIN and your phone. Replacing a PIN needs
-the current one.
+you change it. Your agent replaces the way a browser approves only with the
+**current** way's approval (`ext["org.openvtc.uv-key-change"]`, see the VTA's
+"Replacing a UV key"), so a copied browser profile cannot swap it:
+
+- from a **PIN** — enter the current PIN;
+- from the **passkey** — the page runs a passkey prompt, and the passkey's
+  sign-in key signs a `task-consent/decision/0.2` over
+  `sha256("org.openvtc.uv-key-change/v1|" ‖ JCS(new key))`;
+- from **your phone** — the phone app cannot sign that approval yet, and a
+  passkey that is gone cannot either. Then the only way is the one the agent
+  documents for a lost key: an administrator disables this browser at the
+  agent, and you connect it again.
 
 #### When a sign-in code isn't accepted
 

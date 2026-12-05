@@ -12,6 +12,17 @@
 // Never the PIN, and never K (the key derived from it): K is derived for one
 // enrolment or proof and its bytes wiped once it is used.
 //
+// Replacing a UV key the agent already holds needs the CURRENT key's approval
+// of the new one (`org.openvtc.uv-key-change`), whatever the two kinds:
+//   - `vtaPin`        the current PIN's change proof;
+//   - `prfSealedKey`  a decision signed by the passkey-sealed UV key, which
+//                     needs this browser's passkey (its PRF output) in hand;
+//   - `remoteApprover` the phone would have to sign it, and the phone app has
+//                     no such flow yet — so the wallet does not try: it says to
+//                     have the browser disabled and connected again.
+// A key this browser cannot use to approve is reported as
+// `UvKeyChangeUnavailableError`, never sent to fail at the agent.
+//
 // Both records are recoverable: every heartbeat response carries the device's
 // UV key summary (`kind`, `salt`, `iterations`, `approver`, never the
 // verifier), so a browser whose storage was cleared asks the agent and writes
@@ -19,6 +30,9 @@
 
 import {
   buildUvConsentDecision,
+  buildUvKeyChangeDecision,
+  deviceUvRefusal,
+  DEVICE_UV_KEY_CHANGE_PROOF_REQUIRED,
   bytesToBase64url,
   base64urlToBytes,
   clearUvPinParams,
@@ -43,6 +57,7 @@ import {
   type UvApprover,
   type UvConsent,
   type UvKeyEnrolment,
+  type UvKeyChange,
   type UvKeyKind,
 } from "@openvtc/pnm-core";
 
@@ -100,6 +115,59 @@ export class PinParamsMissingError extends Error {
     super("Your agent holds no PIN for this browser. Set one up again.");
     this.name = "PinParamsMissingError";
   }
+}
+
+/** Replacing the PIN: the agent needs the current PIN, and none was given.
+ *  Raised before anything is sent, so no guess is spent. */
+export class UvKeyChangeNeedsPinError extends Error {
+  readonly code = "sign-in/uv-change-needs-pin";
+  constructor() {
+    super("Enter your current PIN to change how this browser approves.");
+    this.name = "UvKeyChangeNeedsPinError";
+  }
+}
+
+/** Replacing the passkey's UV key: the agent needs that key's approval, which
+ *  only a passkey ceremony on this browser opens. */
+export class UvKeyChangeNeedsPasskeyError extends Error {
+  readonly code = "sign-in/uv-change-needs-passkey";
+  constructor() {
+    super(
+      "Your agent needs your current passkey to approve this change. Use the passkey, or change how this browser " +
+        "approves in Settings → Sign-in approval. If the passkey is gone, ask your agent's administrator to disable " +
+        "this browser, then connect it to your agent again.",
+    );
+    this.name = "UvKeyChangeNeedsPasskeyError";
+  }
+}
+
+/**
+ * The agent's current UV key for this browser cannot approve its own
+ * replacement from here: the phone (no phone flow signs a key change yet), a
+ * passkey key this browser can no longer open, or a kind this wallet never
+ * enrols. The only way on is the one the agent documents for a lost key: a
+ * manager disables or wipes this browser, and it connects again as a new
+ * device.
+ */
+export class UvKeyChangeUnavailableError extends Error {
+  readonly code = "sign-in/uv-change-unavailable";
+  constructor(readonly currentKind: string | undefined) {
+    super(
+      `${currentKind === "remoteApprover" ? "Your phone approves sign-ins for this browser, and" : "The way this browser approves now can't be used here, so"} ` +
+        "your agent won't accept a new way of approving from this browser alone. Ask your agent's administrator to " +
+        "disable this browser, then connect it to your agent again.",
+    );
+    this.name = "UvKeyChangeUnavailableError";
+  }
+}
+
+/** What this browser has in hand to approve replacing the current UV key. */
+export interface CurrentUvApproval {
+  /** The current PIN (`vtaPin`). */
+  pin?: string;
+  /** The passkey-sealed UV key, opened with this approval's PRF output
+   *  (`prfSealedKey`). */
+  uvKey?: SigningIdentity;
 }
 
 /** The record, if it is for the holder this device is now. */
@@ -182,29 +250,71 @@ async function withStoredPinKey<T>(
 }
 
 /**
- * Send `enrolment` to the agent. Replacing a `vtaPin` key needs the current
- * PIN's proof over the new enrolment; anything else needs nothing extra.
+ * The current key's approval of `enrolment` (`org.openvtc.uv-key-change`), by
+ * the kind the agent holds now. `undefined` kind: nothing to replace.
  */
-async function enrol(
+async function changeApproval(
+  deps: SignInUvDeps,
+  vtaDid: string,
+  restBaseUrl: string | undefined,
+  serviceDid: string,
+  kind: string | undefined,
+  enrolment: UvKeyEnrolment,
+  current: CurrentUvApproval,
+): Promise<UvKeyChange | undefined> {
+  switch (kind) {
+    case undefined:
+      return undefined;
+    case "vtaPin": {
+      if (!current.pin) throw new UvKeyChangeNeedsPinError();
+      const pinProof = await withStoredPinKey(deps, vtaDid, restBaseUrl, current.pin, (k) => pinChangeProof(k, enrolment));
+      return { pinProof };
+    }
+    case "prfSealedKey":
+      if (!current.uvKey) throw new UvKeyChangeNeedsPasskeyError();
+      return { decision: await buildUvKeyChangeDecision({ signer: current.uvKey, vtaDid: serviceDid, enrolment }) };
+    default:
+      // `remoteApprover`: only the phone can sign; `hardwareKey`/`webauthn`:
+      // never enrolled by this wallet, so nothing here holds them.
+      throw new UvKeyChangeUnavailableError(kind);
+  }
+}
+
+/**
+ * Send `enrolment` to the agent, with the current key's approval when the
+ * agent already holds one. The kind is read from this browser's record; if
+ * the agent says a proof was needed after all (a record lost or stale), its
+ * own account of the device is fetched and the enrolment tried once more with
+ * the approval that kind needs.
+ */
+export async function enrolWithApproval(
   deps: SignInUvDeps,
   vtaDid: string,
   restBaseUrl: string | undefined,
   enrolment: UvKeyEnrolment,
-  currentPin: string | undefined,
+  current: CurrentUvApproval = {},
 ): Promise<string> {
-  const current = await uvEnrolment(deps, vtaDid);
-  const changeProof =
-    current?.kind === "vtaPin"
-      ? await withStoredPinKey(deps, vtaDid, restBaseUrl, currentPin ?? "", (k) => pinChangeProof(k, enrolment))
-      : undefined;
   const { sender, holder, service } = await deps.session(vtaDid, restBaseUrl);
-  await enrolUvKey(sender, {
-    holder,
-    service,
-    enrolment,
-    displayName: deps.displayName(),
-    ...(changeProof ? { changeProof } : {}),
-  });
+  const send = async (kind: string | undefined) => {
+    const change = await changeApproval(deps, vtaDid, restBaseUrl, service.did, kind, enrolment, current);
+    await enrolUvKey(sender, {
+      holder,
+      service,
+      enrolment,
+      displayName: deps.displayName(),
+      ...(change ? { change } : {}),
+    });
+  };
+  const recorded = (await uvEnrolment(deps, vtaDid))?.kind;
+  try {
+    await send(recorded);
+  } catch (err) {
+    if (deviceUvRefusal(err)?.code !== DEVICE_UV_KEY_CHANGE_PROOF_REQUIRED) throw err;
+    const summary = await readUvKeySummary(sender, { holder, service });
+    if (!summary || summary.kind === recorded) throw err;
+    if (KINDS.has(summary.kind)) await recoverEnrolment(deps, vtaDid, restBaseUrl);
+    await send(summary.kind);
+  }
   return holder.did;
 }
 
@@ -222,18 +332,19 @@ export async function enrolPin(
   restBaseUrl: string | undefined,
   newPin: string,
   currentPin?: string,
+  currentUvKey?: SigningIdentity,
 ): Promise<{ record: UvEnrolledRecord; key: Uint8Array }> {
   if (newPin.normalize("NFC").length < UV_PIN_MIN_LENGTH) throw new PinPolicyError();
   const salt = newPinSalt();
   const iterations = UV_PIN_ITERATIONS;
   const key = await derivePinKey(newPin, salt, iterations);
   try {
-    const holderDid = await enrol(
+    const holderDid = await enrolWithApproval(
       deps,
       vtaDid,
       restBaseUrl,
       vtaPinUvKeyEnrolment({ salt, iterations, verifier: await pinVerifier(key) }),
-      currentPin,
+      approval(currentPin, currentUvKey),
     );
     // Only once the agent took it: a refused change keeps the old PIN working.
     await writeUvPinParams(deps.store, vtaDid, { salt: bytesToBase64url(salt), iterations });
@@ -251,10 +362,21 @@ export async function enrolPhone(
   restBaseUrl: string | undefined,
   approver: string,
   currentPin?: string,
+  currentUvKey?: SigningIdentity,
 ): Promise<UvEnrolledRecord> {
-  const holderDid = await enrol(deps, vtaDid, restBaseUrl, remoteApproverUvKeyEnrolment(approver), currentPin);
+  const holderDid = await enrolWithApproval(
+    deps,
+    vtaDid,
+    restBaseUrl,
+    remoteApproverUvKeyEnrolment(approver),
+    approval(currentPin, currentUvKey),
+  );
   await clearUvPinParams(deps.store, vtaDid);
   return record(deps, vtaDid, { holderDid, kind: "remoteApprover", approver });
+}
+
+function approval(pin: string | undefined, uvKey: SigningIdentity | undefined): CurrentUvApproval {
+  return { ...(pin ? { pin } : {}), ...(uvKey ? { uvKey } : {}) };
 }
 
 /**

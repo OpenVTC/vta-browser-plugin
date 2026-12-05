@@ -9,6 +9,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+import { isBlockedIp } from "@openvtc/vti-didcomm-js/net-guard";
+
 import { assertPublicHttpsUrl, isLoopbackHost, isPublicHost } from "../dist/http/index.js";
 
 /** A URL the wallet is expected to be willing to dial, so every refusal test
@@ -178,5 +180,63 @@ test("isLoopbackHost knows the spellings of this machine", () => {
   }
   for (const host of ["gateway.example.com", "10.0.0.1", "128.0.0.1", "[2606:4700::1111]"]) {
     assert.equal(isLoopbackHost(host), false, host);
+  }
+});
+
+// ── One classifier, with this module's stricter IPv6 rule on top ─────────────
+//
+// Addresses are judged by `@openvtc/vti-didcomm-js/net-guard`'s `isBlockedIp`
+// (shared with the did:webvh host guard), and this module additionally
+// refuses every IPv6 form that embeds an IPv4 address. The two together must
+// never be looser than either alone.
+
+const SHARED_VECTORS = [
+  "0.0.0.0", "1.0.0.1", "9.255.255.255", "10.0.0.1", "11.0.0.1", "100.63.255.255",
+  "100.64.0.1", "100.128.0.0", "127.0.0.1", "128.0.0.1", "169.254.169.254",
+  "172.16.0.1", "172.32.0.1", "192.0.0.1", "192.0.1.1", "192.0.2.1", "192.168.1.1",
+  "198.18.0.1", "198.20.0.1", "198.51.100.1", "203.0.113.1", "224.0.0.1",
+  "240.0.0.1", "255.255.255.255", "8.8.8.8",
+  "[::]", "[::1]", "[fc00::1]", "[fd00:ec2::254]", "[fe80::1]", "[fec0::1]", "[ff02::1]",
+  "[100::1]", "[2001::1]", "[2001:db8::1]", "[3fff::1]", "[64:ff9b:1::1]",
+  "[2606:4700::1111]", "[2a00:1450:4001::1]",
+];
+
+test("nothing the shared isBlockedIp refuses is public here", () => {
+  for (const host of SHARED_VECTORS) {
+    const bare = host.replace(/^\[|\]$/g, "");
+    if (isBlockedIp(bare)) {
+      assert.equal(isPublicHost(host), false, `${host} is refused by the shared classifier`);
+    }
+  }
+});
+
+test("IPv4 literals are judged exactly as the shared classifier judges them", () => {
+  for (const host of SHARED_VECTORS.filter((h) => !h.startsWith("["))) {
+    assert.equal(isPublicHost(host), !isBlockedIp(host), host);
+  }
+});
+
+test("IPv6 forms that embed an IPv4 address are refused even when it is public", () => {
+  // Each of these passes the shared classifier (the embedded 8.8.8.8 is
+  // public); the stricter local rule is what refuses them.
+  for (const host of [
+    "::ffff:8.8.8.8", // IPv4-mapped
+    "::8.8.8.8", // IPv4-compatible
+    "64:ff9b::8.8.8.8", // NAT64 well-known prefix
+    "2002:808:808::1", // 6to4
+  ]) {
+    assert.equal(isBlockedIp(host), false, `${host}: the shared table admits it`);
+    // As the URL parser hands it over (it rewrites the dotted tail to hex).
+    const parsed = new URL(`https://[${host}]/`).hostname;
+    assert.equal(isPublicHost(parsed), false, `${host} (${parsed}) must be refused here`);
+    assert.throws(
+      () => assertPublicHttpsUrl(`https://[${host}]/x`),
+      /not a public internet host/,
+      host,
+    );
+  }
+  // Paired positive: ordinary global unicast still passes both layers.
+  for (const host of ["[2606:4700::1111]", "[2a00:1450:4001::1]", "[2001:4860::8888]"]) {
+    assert.equal(isPublicHost(host), true, host);
   }
 });

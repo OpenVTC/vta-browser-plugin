@@ -7,7 +7,10 @@
 // decision by this device with the PIN's proof over D; replacing a PIN (with
 // another PIN or the phone) carries the current PIN's change proof over the
 // new enrolment, and a refused change keeps the old PIN; switching from a
-// passkey needs nothing; the record names the kind (and the phone).
+// passkey carries a decision by the passkey's UV key over the change digest
+// (and is refused locally without the key); the phone cannot approve its own
+// replacement, so that is refused locally with the re-register path; the
+// record names the kind (and the phone).
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -31,8 +34,13 @@ import {
   PinParamsMissingError,
   uvEnrolledKey,
   PinPolicyError,
+  UvKeyChangeNeedsPasskeyError,
+  UvKeyChangeNeedsPinError,
+  UvKeyChangeUnavailableError,
+  enrolWithApproval,
   type SignInUvDeps,
 } from "../src/sign-in-uv.ts";
+import { prfSealedUvKeyEnrolment, uvKeyChangeDigest } from "@openvtc/pnm-core";
 
 const VTA = "did:webvh:QmVta:vta.example.org";
 const device = generateSigningIdentity();
@@ -172,13 +180,76 @@ test("from a PIN to the phone: the change proof, then the PIN's salt is forgotte
   assert.equal(await store.get(uvPinParamsKey(VTA)), undefined);
 });
 
-test("from a passkey to the phone or a PIN needs nothing extra", async () => {
+test("from a passkey: refused here without the passkey's key, nothing sent", async () => {
   const { deps, sent } = fake();
   await recordPrfEnrolment(deps, VTA, device.did, "did:key:z6MkUv");
+  await assert.rejects(enrolPhone(deps, VTA, undefined, "did:key:z6MkPhone"), UvKeyChangeNeedsPasskeyError);
+  await assert.rejects(enrolPin(deps, VTA, undefined, "246810"), UvKeyChangeNeedsPasskeyError);
+  assert.equal(sent.length, 0);
+});
+
+test("from a passkey to the phone: a decision by the passkey's UV key over the change digest", async () => {
+  const { deps, sent } = fake();
+  const uvKey = generateSigningIdentity();
+  await recordPrfEnrolment(deps, VTA, device.did, uvKey.did);
+  await enrolPhone(deps, VTA, undefined, "did:key:z6MkPhone", undefined, uvKey);
+  const next = ext(sent[0]!)["org.openvtc.uv-key"]!;
+  const change = ext(sent[0]!)["org.openvtc.uv-key-change"] as { decision: Record<string, unknown> };
+  assert.deepEqual(Object.keys(change), ["decision"]);
+  const d = change.decision as { type: string; issuer: string; recipient: string; payload: Record<string, unknown> };
+  const D = await uvKeyChangeDigest(next as never);
+  assert.equal(d.type, "https://trusttasks.org/spec/task-consent/decision/0.2");
+  assert.equal(d.issuer, uvKey.did, "the current UV key, not the transport key");
+  assert.equal(d.recipient, VTA);
+  assert.deepEqual(d.payload, { challenge: D, payloadDigest: D, decision: "approve" });
+  const v = await verifyTrustTaskProof(d as never, { expectedProofPurpose: "assertionMethod" });
+  assert.equal(v.verified, true);
+  assert.equal(v.signer, uvKey.did);
+});
+
+test("from the phone: refused here with the re-register path, nothing sent", async () => {
+  const { deps, sent } = fake();
   await enrolPhone(deps, VTA, undefined, "did:key:z6MkPhone");
-  assert.equal("org.openvtc.uv-key-change" in ext(sent[0]!), false);
+  const err = await enrolPin(deps, VTA, undefined, "246810").catch((e: unknown) => e);
+  assert.ok(err instanceof UvKeyChangeUnavailableError);
+  assert.equal(err.code, "sign-in/uv-change-unavailable");
+  assert.match(err.message, /disable this browser, then connect it to your agent again/);
+  assert.equal(sent.length, 1, "only the first enrolment");
+});
+
+test("replacing a PIN without the current PIN is refused here, so no guess is spent", async () => {
+  const { deps, sent } = fake();
   await enrolPin(deps, VTA, undefined, "246810");
-  assert.equal("org.openvtc.uv-key-change" in ext(sent[1]!), false, "the phone is not a PIN");
+  await assert.rejects(enrolPin(deps, VTA, undefined, "999999"), UvKeyChangeNeedsPinError);
+  assert.equal(sent.length, 1);
+});
+
+test("re-enrolling the passkey's key the agent holds approves itself", async () => {
+  const { deps, sent } = fake();
+  const uvKey = generateSigningIdentity();
+  await recordPrfEnrolment(deps, VTA, device.did, uvKey.did);
+  await enrolWithApproval(deps, VTA, undefined, prfSealedUvKeyEnrolment(uvKey.did), { uvKey });
+  const d = (ext(sent[0]!)["org.openvtc.uv-key-change"] as { decision: { issuer: string } }).decision;
+  assert.equal(d.issuer, uvKey.did);
+});
+
+test("no record here but the agent holds a key: its refusal reads the agent's kind and retries with that approval", async () => {
+  const uvKey = generateSigningIdentity();
+  const { deps, sent } = fake((e) => {
+    const x = e.payload.ext as Record<string, unknown> | undefined;
+    if (!x?.["org.openvtc.uv-key"]) return { ext: { "org.openvtc.uv-key": { kind: "prfSealedKey" } } };
+    if (!x["org.openvtc.uv-key-change"]) {
+      throw Object.assign(new Error("device:uvKeyChangeProofRequired"), {
+        details: { code: "taskFailed", details: { code: "device:uvKeyChangeProofRequired" } },
+      });
+    }
+    return {};
+  });
+  await enrolPhone(deps, VTA, undefined, "did:key:z6MkPhone", undefined, uvKey);
+  const replacements = sent.filter((e) => (e.payload.ext as Record<string, unknown> | undefined)?.["org.openvtc.uv-key"]);
+  assert.equal(replacements.length, 2, "refused once, then sent with the approval");
+  assert.ok(ext(replacements[1]!)["org.openvtc.uv-key-change"]!.decision);
+  assert.equal((await uvEnrolment(deps, VTA))!.kind, "remoteApprover");
 });
 
 test("a record made for another holder (onboarded again) is not this device's", async () => {

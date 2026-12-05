@@ -78,9 +78,12 @@ test("a wrong current PIN says how many tries are left", async () => {
   await screen.unmount();
 });
 
-test("from a passkey to the phone: no PIN asked, the phone picked", async () => {
+const PRF = new Uint8Array(32).fill(7);
+const passkey = async () => PRF;
+
+test("from a passkey to the phone: no PIN asked, the phone picked, the passkey approves", async () => {
   const { ops, send } = agent([{ vtaDid: A, method: "prfSealedKey" }]);
-  const screen = await render(h(SignInApprovalSettings, { send }));
+  const screen = await render(h(SignInApprovalSettings, { send, passkey }));
   await screen.settle();
   assert.equal(within(screen, 0, "uv-method")!.textContent, "Passkey");
   await screen.click(within(screen, 0, "uv-to-phone")!);
@@ -89,9 +92,34 @@ test("from a passkey to the phone: no PIN asked, the phone picked", async () => 
   assert.match(screen.text(), /Alice's iPhone/);
   await screen.click($(screen, "uv-save")!);
   await screen.settle();
-  assert.deepEqual(ops.at(-1), { op: "use-phone", vtaDid: A, approver: "did:key:z6MkPhone" });
+  assert.deepEqual(ops.at(-1), {
+    op: "use-phone",
+    vtaDid: A,
+    approver: "did:key:z6MkPhone",
+    prfOutputB64u: Buffer.from(PRF).toString("base64url"),
+  });
   assert.match(within(screen, 0, "uv-method")!.textContent!, /Your phone/);
   assert.equal(within(screen, 0, "uv-to-phone"), null, "already the phone");
+  // The phone cannot approve its own replacement: no switch, the way out instead.
+  assert.equal(within(screen, 0, "uv-to-pin"), null);
+  assert.match(within(screen, 0, "uv-change-unavailable")!.textContent!, /disable this browser, then connect/);
+  await screen.unmount();
+});
+
+test("a cancelled passkey sends nothing and says the passkey is needed", async () => {
+  const { ops, send } = agent([{ vtaDid: A, method: "prfSealedKey" }]);
+  const { PrfUnlockError } = await import("../src/webauthn-prf-unlock.js");
+  const cancelled = async (): Promise<Uint8Array> => {
+    throw new PrfUnlockError("cancelled", "Authenticator prompt cancelled.");
+  };
+  const screen = await render(h(SignInApprovalSettings, { send, passkey: cancelled }));
+  await screen.settle();
+  await screen.click(within(screen, 0, "uv-to-phone")!);
+  await screen.settle();
+  await screen.click($(screen, "uv-save")!);
+  await screen.settle();
+  assert.equal(ops.some((o) => o.op === "use-phone"), false);
+  assert.match($(screen, "uv-status")!.textContent!, /needs your current passkey/);
   await screen.unmount();
 });
 
@@ -112,7 +140,7 @@ test("a phone the agent will not let approve, and a change without the PIN, are 
   const { send } = agent([{ vtaDid: A, method: "prfSealedKey" }], (op) =>
     op.op === "use-phone" ? { ok: false, error: "device/heartbeat refused: uvApproverNotPermitted", code: "uvApproverNotPermitted" } : undefined,
   );
-  const screen = await render(h(SignInApprovalSettings, { send }));
+  const screen = await render(h(SignInApprovalSettings, { send, passkey }));
   await screen.settle();
   await screen.click(within(screen, 0, "uv-to-phone")!);
   await screen.settle();
