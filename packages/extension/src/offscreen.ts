@@ -91,6 +91,8 @@ import {
   signStepUpApproval,
   stepUpApproverDid,
   setRemoteDidResolver,
+  setLocalDidGuard,
+  guardDidHost,
   vtaDidResolver,
 } from "@openvtc/pnm-core";
 import {
@@ -204,6 +206,7 @@ import {
   type OffscreenVerifyDidRequest,
   type OffscreenStartInboundRequest,
   type OffscreenSetDidResolverRequest,
+  type DidResolverVta,
   type OnboardConnectResult,
   type OnboardPrepareResult,
   type RuntimeLoginResponse,
@@ -2330,7 +2333,10 @@ async function getVtaSession(
   return buildVtaSession(
     vtaDid,
     { holder, signing },
-    (mediatorDid) => getWarmSession(mediatorDid, vtaDid),
+    (mediatorDid) => {
+      reachedMediatorDids.add(mediatorDid);
+      return getWarmSession(mediatorDid, vtaDid);
+    },
     { ...(restBaseUrl ? { restBaseUrl } : {}) },
   );
 }
@@ -2534,26 +2540,58 @@ let knownVtaDids: string[] = [];
 // or an agent that predates the task, `did/remote-resolver.ts` falls back to
 // the guarded local resolver — on Chrome that path still has the residual,
 // and the README says so.
-let resolverVta: { vtaDid: string; restBaseUrl?: string } | null = null;
+let resolverVta: DidResolverVta | null = null;
 
-function setResolverVta(vta: { vtaDid?: unknown; restBaseUrl?: unknown } | null | undefined): void {
+function setResolverVta(
+  vta: { vtaDid?: unknown; restBaseUrl?: unknown; mediatorDids?: unknown } | null | undefined,
+): void {
   if (vta === undefined) return;
+  const mediatorDids = Array.isArray(vta?.mediatorDids)
+    ? vta.mediatorDids.filter((d): d is string => typeof d === "string" && d.length > 0)
+    : [];
   resolverVta =
     vta && typeof vta.vtaDid === "string" && vta.vtaDid
       ? {
           vtaDid: vta.vtaDid,
           ...(typeof vta.restBaseUrl === "string" && vta.restBaseUrl ? { restBaseUrl: vta.restBaseUrl } : {}),
+          ...(mediatorDids.length ? { mediatorDids } : {}),
         }
       : null;
 }
+
+// What the agent is never asked to resolve (SEC-4254): its own DID — the
+// document that verifies it, its replies and its proofs — every other agent
+// this wallet onboarded, and every mediator an agent is reached through (the
+// connection record's, and each one a session actually dialed). Resolving
+// those at the agent would let it vouch for itself, or need the connection the
+// document describes. They resolve locally behind the host guard instead.
+const reachedMediatorDids = new Set<string>();
+
+function didsResolvedLocally(): string[] {
+  const vta = resolverVta;
+  return [
+    ...(vta ? [vta.vtaDid, ...(vta.mediatorDids ?? [])] : []),
+    ...knownVtaDids,
+    ...reachedMediatorDids,
+  ];
+}
+
+// Every DID resolved to reach an agent (`didcomm`'s resolveKeyAgreement,
+// resolveVtaServices, resolveMediatorEndpoint, the mediator handshake) goes
+// through the egress guard first, with the DNS check where the platform has
+// one. Those never go through the agent. A development build skips it for the
+// same reason `walletNetPolicy` admits private hosts there: a local VTA and
+// mediator. Every packaged build gets the guard, with no opt-out.
+if (!isDevBuild()) setLocalDidGuard(guardDidHost);
 
 setRemoteDidResolver(
   vtaDidResolver(async () => {
     const vta = resolverVta;
     if (!vta) return null;
     const { session, holder, service } = await getVtaSession(vta.vtaDid, vta.restBaseUrl);
-    return { sender: session, holder, service };
+    return { sender: session, holder, service, localOnly: didsResolvedLocally() };
   }),
+  { localOnly: didsResolvedLocally },
 );
 
 /** The enrolled-executor set, always including `vtaDid` when given. */

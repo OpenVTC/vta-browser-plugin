@@ -23,6 +23,7 @@ import { isStandardCode, normalizeCode } from "@openvtc/trust-tasks/runtime";
 
 import {
   DidResolutionError,
+  isLocalOnlyDid,
   RemoteResolverUnavailableError,
   type DidResolutionReason,
   type DidResolutionResult,
@@ -252,7 +253,13 @@ export function mapDidsResolveError(err: unknown, nowMs: number = Date.now()): E
 }
 
 /** A sender bound to the agent to ask, or `null` when there is none. */
-export type DidResolverSession = DidsCall & { sender: TrustTaskSender };
+export type DidResolverSession = DidsCall & {
+  sender: TrustTaskSender;
+  /** DIDs this agent must not be asked to resolve beside its own — the
+   *  mediator it is reached through. The agent's own DID (`service.did`) is
+   *  always refused. */
+  localOnly?: readonly string[];
+};
 
 /**
  * Adapt `vta/dids/resolve` to `did/remote-resolver.ts`'s
@@ -283,6 +290,11 @@ export function vtaDidResolver(
     }
     if (!s) throw new RemoteResolverUnavailableError("no connected agent");
     const agent = s.service.did;
+    // Circular: the agent's document is what verifies the agent, and the
+    // mediator's is what reaches it. Resolved locally, guarded, instead.
+    if (isLocalOnlyDid(did, [agent, ...(s.localOnly ?? [])])) {
+      throw new RemoteResolverUnavailableError("the agent is not asked to resolve its own DID or its mediator's");
+    }
     const until = unsupportedUntil.get(agent);
     if (until !== undefined && until > now()) {
       throw new RemoteResolverUnavailableError("the agent does not serve vta/dids/resolve/0.1");

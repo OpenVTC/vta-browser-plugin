@@ -56,10 +56,10 @@
 // checks stay here; `tests/did.egress-guard-parity.mjs` pins that the two
 // guards agree on a shared vector table.
 
-import { didScid } from "@openvtc/vti-didcomm-js";
+import { didScid, scidSrc } from "@openvtc/vti-didcomm-js";
 import { isBlockedIp } from "@openvtc/vti-didcomm-js/net-guard";
 
-import { didWebsDomain, didWebvhDomain } from "./verify.js";
+import { didMethod, didWebsDomain, didWebvhDomain } from "./verify.js";
 
 /** Stable `code` carried by every {@link BlockedEndpointError}. Match on this,
  *  never on the message (R3.7). */
@@ -138,6 +138,22 @@ export async function guardWebsHost(did: string): Promise<void> {
 export async function guardScidHost(did: string): Promise<void> {
   assertResolvableScidHost(did);
   await guardWebvhHost(didScid.scidToWebvhDid(did)!);
+}
+
+/**
+ * The host guard for whatever `did` is, before it is resolved locally: a
+ * did:webvh or did:webs host, or a `did:scid:vh:1` DID URL's `src` host. A
+ * self-certifying DID (`did:key`, `did:peer`) and a bare `did:scid` (whose
+ * source the resolver vetted when it learned it) fetch from no host they name,
+ * so there is nothing to judge.
+ *
+ * @throws {BlockedEndpointError}
+ */
+export async function guardDidHost(did: string): Promise<void> {
+  const method = didMethod(did);
+  if (method === "webvh") await guardWebvhHost(did);
+  else if (method === "webs") await guardWebsHost(did);
+  else if (method === "scid" && scidSrc(did)) await guardScidHost(did);
 }
 
 /**

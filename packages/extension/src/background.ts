@@ -131,6 +131,7 @@ import {
   OFFSCREEN_SIGN_TRUST_TASK,
   OFFSCREEN_START_INBOUND,
   OFFSCREEN_SET_DID_RESOLVER,
+  type DidResolverVta,
   OFFSCREEN_APPROVE_SESSION_STEP_UP,
   OFFSCREEN_TARGET,
   OFFSCREEN_VAULT_DELETE,
@@ -777,10 +778,18 @@ void startInboundListener();
  * (`vta/dids/resolve`, SEC-4045): the active one, or `null` with none — then
  * the offscreen falls back to its guarded local resolver.
  */
-async function didResolverVta(): Promise<{ vtaDid: string; restBaseUrl?: string } | null> {
+async function didResolverVta(): Promise<DidResolverVta | null> {
   const conn = await readActiveConnectionRaw();
   if (!conn) return null;
-  return { vtaDid: conn.vtaDid, ...(conn.restBaseUrl ? { restBaseUrl: conn.restBaseUrl } : {}) };
+  // The mediators this agent is reached through: never resolved by it.
+  const mediatorDids = [conn.mediatorDid, conn.tspMediatorDid].filter(
+    (d): d is string => typeof d === "string" && d.length > 0,
+  );
+  return {
+    vtaDid: conn.vtaDid,
+    ...(conn.restBaseUrl ? { restBaseUrl: conn.restBaseUrl } : {}),
+    ...(mediatorDids.length ? { mediatorDids } : {}),
+  };
 }
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "local") return;

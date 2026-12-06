@@ -1679,6 +1679,15 @@ export const OFFSCREEN_LOCK_WALLET = "offscreen/lock-wallet" as const;
 export const OFFSCREEN_START_INBOUND = "offscreen/start-inbound" as const;
 /** Which agent the offscreen resolves host-named DIDs through (SEC-4045). */
 export const OFFSCREEN_SET_DID_RESOLVER = "offscreen/set-did-resolver" as const;
+
+/** The agent host-named DIDs are resolved through (`vta/dids/resolve`,
+ *  SEC-4045), and what it must never be asked to resolve beside its own DID:
+ *  the mediators it is reached through, from the connection record. */
+export interface DidResolverVta {
+  vtaDid: string;
+  restBaseUrl?: string;
+  mediatorDids?: string[];
+}
 /** background → offscreen: report the warm mediator-session status. Reply is
  *  a [`MediatorStatusResult`] via `sendResponse`. */
 export const OFFSCREEN_GET_STATUS = "offscreen/get-status" as const;
@@ -1929,14 +1938,14 @@ export interface OffscreenVerifyDidRequest {
   /** The active agent, which resolves a host-named DID over
    *  `vta/dids/resolve` so the browser never contacts its host (SEC-4045).
    *  `null` when there is none; absent leaves the last one known. */
-  vta?: { vtaDid: string; restBaseUrl?: string } | null;
+  vta?: DidResolverVta | null;
 }
 
 export interface OffscreenSetDidResolverRequest {
   target: typeof OFFSCREEN_TARGET;
   type: typeof OFFSCREEN_SET_DID_RESOLVER;
   /** The active agent, or `null` when there is none. */
-  activeVta: { vtaDid: string; restBaseUrl?: string } | null;
+  activeVta: DidResolverVta | null;
 }
 
 export interface OffscreenStartInboundRequest {
@@ -1951,7 +1960,7 @@ export interface OffscreenStartInboundRequest {
   vtaDids: string[];
   /** The active agent — the one DID resolution goes through
    *  (`vta/dids/resolve`, SEC-4045). `null` when there is none. */
-  activeVta?: { vtaDid: string; restBaseUrl?: string } | null;
+  activeVta?: DidResolverVta | null;
 }
 
 export interface OffscreenGetStatusRequest {

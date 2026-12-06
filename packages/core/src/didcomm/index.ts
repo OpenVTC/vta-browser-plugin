@@ -47,6 +47,31 @@ import type { NetPolicy } from "@openvtc/vti-didcomm-js/net-guard";
  */
 export type { NetPolicy } from "@openvtc/vti-didcomm-js/net-guard";
 
+/**
+ * The host guard run before this module resolves a DID locally.
+ *
+ * Everything here resolves with the local `@openvtc/vti-didcomm-js` resolver
+ * and never through the user's VTA (`did/remote-resolver.ts`): these are the
+ * DIDs the wallet resolves to *reach* the agent — the VTA's own document (its
+ * key agreement, its advertised services) and the mediator's — and asking the
+ * VTA for them would be circular. So the host each names is judged locally
+ * first. `did` sits beside this module and cannot be imported here, so the
+ * guard is injected: the extension registers `did`'s `guardDidHost` (the
+ * egress guard, plus the DNS check where the platform has one).
+ */
+export type LocalDidGuard = (did: string) => Promise<void>;
+
+let localDidGuard: LocalDidGuard | null = null;
+
+/** Register the guard run before every local resolution here, or `null`. */
+export function setLocalDidGuard(guard: LocalDidGuard | null): void {
+  localDidGuard = guard;
+}
+
+async function guardLocal(did: string): Promise<void> {
+  if (localDidGuard) await localDidGuard(did);
+}
+
 /** A DID resolver, in the shape the library's `resolve` option takes.
  *  Injectable so a test can prove a refused endpoint is never dialed. */
 type DidDocumentResolver = (did: string) => Promise<{ didDocument?: unknown }>;
@@ -389,6 +414,7 @@ export interface ResolvedKeyAgreement {
  * key-agreement entry.
  */
 export async function resolveKeyAgreement(did: string): Promise<ResolvedKeyAgreement> {
+  await guardLocal(did);
   const { kid, x25519Pub } = await vtiResolveKeyAgreement(did);
   return {
     did,
@@ -424,6 +450,7 @@ export async function resolveMediatorEndpoint(
   mediatorDid: string,
   options: { netPolicy?: NetPolicy; resolve?: DidDocumentResolver } = {},
 ): Promise<ResolvedMediatorEndpoint> {
+  await guardLocal(mediatorDid);
   const m = await vtiResolveMediator(mediatorDid, {
     ...(options.netPolicy ? { netPolicy: options.netPolicy } : {}),
     ...(options.resolve ? { resolve: options.resolve } : {}),
@@ -490,9 +517,13 @@ function mediatorDidFromEndpoint(ep: unknown): string | undefined {
  * one).
  */
 /** Resolve a DID to its raw DID document (the `didDocument` field of the
- *  resolution result). Used by TSP VID resolution to read the peer's
- *  verification methods. Throws if the DID does not resolve. */
+ *  resolution result), locally and guarded ({@link setLocalDidGuard}). Used by
+ *  TSP VID resolution to read the VTA's verification methods, which is why it
+ *  never goes through the VTA. A signer's document is resolved with
+ *  `did`'s `resolveDidDocumentPreferRemote` instead. Throws if the DID does
+ *  not resolve. */
 export async function resolveDidDocument(did: string): Promise<Record<string, unknown>> {
+  await guardLocal(did);
   const resolution = (await vtiResolve(did, {})) as unknown as {
     didDocument?: Record<string, unknown>;
   };
@@ -503,6 +534,7 @@ export async function resolveDidDocument(did: string): Promise<Record<string, un
 }
 
 export async function resolveVtaServices(did: string): Promise<VtaServices> {
+  await guardLocal(did);
   const resolution = (await vtiResolve(did, {})) as {
     didDocument?: { service?: Array<{ id?: string; type?: string | string[]; serviceEndpoint?: unknown }> };
   };
@@ -760,6 +792,7 @@ export async function connectMediatorSession(
   const clientPrivate = vtiJwk.rawPrivate(okp);
   const clientPublic = vtiJwk.rawPublic(okp);
 
+  await guardLocal(opts.mediatorDid);
   const auth = await authenticateToMediator({
     mediatorDid: opts.mediatorDid,
     clientDid: opts.holder.did,
@@ -814,6 +847,7 @@ export async function connectMediatorSession(
     // Called with the frame's `skid`; returns that exact keyAgreement key of
     // the DID, or throws.
     resolveSender: async (did: string, skid: string) => {
+      await guardLocal(did);
       const r = await vtiResolveKeyAgreementKey(did, skid);
       return { kid: r.kid, publicJwk: x25519PublicJwk(r.x25519Pub) };
     },
