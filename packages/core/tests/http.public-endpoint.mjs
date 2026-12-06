@@ -118,6 +118,10 @@ const NON_PUBLIC_ADDRESSES = [
   ["[::ffff:127.0.0.1]", "IPv4-mapped loopback"],
   ["[2001:db8::1]", "documentation"],
   ["[2002:a00:1::1]", "6to4, carries an IPv4 address"],
+  ["192.88.99.1", "6to4 relay anycast (RFC 7526)"],
+  ["[::ffff:192.88.99.1]", "IPv4-mapped 6to4 relay anycast"],
+  ["[100:0:0:1::1]", "dummy prefix (RFC 9780)"],
+  ["[4000::1]", "IPv6 outside 2000::/3"],
 ];
 
 test("a non-public address is refused, however it is spelled", () => {
@@ -224,6 +228,10 @@ test("IPv6 forms that embed an IPv4 address are refused even when it is public",
     "::8.8.8.8", // IPv4-compatible
     "64:ff9b::8.8.8.8", // NAT64 well-known prefix
     "2002:808:808::1", // 6to4
+    "64:ff9b::808:808", // NAT64, hex tail
+    "64:ff9b:1::808:808", // NAT64 local-use
+    "2001:0:4136:e378:8000:63bf:f7f7:f7f7", // Teredo, client 8.8.8.8
+    "2001::63bf:f7f7:f7f7", // Teredo, second group elided
   ]) {
     assert.equal(isBlockedIp(host), false, `${host}: the shared table admits it`);
     // As the URL parser hands it over (it rewrites the dotted tail to hex).
@@ -235,8 +243,14 @@ test("IPv6 forms that embed an IPv4 address are refused even when it is public",
       host,
     );
   }
-  // Paired positive: ordinary global unicast still passes both layers.
-  for (const host of ["[2606:4700::1111]", "[2a00:1450:4001::1]", "[2001:4860::8888]"]) {
+  // Paired positive: ordinary global unicast still passes both layers,
+  // including 2001: addresses outside Teredo's 2001:0::/32.
+  for (const host of [
+    "[2606:4700::1111]",
+    "[2a00:1450:4001::1]",
+    "[2001:4860::8888]",
+    "[2001:4860:4860::8888]",
+  ]) {
     assert.equal(isPublicHost(host), true, host);
   }
 });

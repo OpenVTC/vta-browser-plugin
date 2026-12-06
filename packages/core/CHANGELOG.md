@@ -29,6 +29,14 @@ For history before this file, see `git log` on `packages/core`.
 
 ### Changed
 
+- **`@openvtc/vti-didcomm-js` 0.17.0** (SEC-4254). Its `net-guard` is now a
+  port of `affinidi-net-guard` 0.1.4: `192.88.99.0/24`, `100:0:0:1::/64` and
+  IPv6 outside `2000::/3` are refused. `isPublicHost` keeps its stricter IPv6
+  rule, which refuses every IPv4-embedding form outright: 0.17.0 judges those
+  by the embedded address and admits them when it is public, so the rule is
+  not redundant. Teredo (`2001:0::/32`) joins it, because 0.17.0 no longer
+  refuses Teredo with a public client.
+
 - **BREAKING: a relying-party session step-up no longer takes the session's
   tokens.** `stepUpVtaStart`, `stepUpVtaFinish` and `performStepUpVta`, which
   took the session's access and refresh tokens, sent `auth/step-up/start`,
