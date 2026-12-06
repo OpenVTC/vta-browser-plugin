@@ -146,24 +146,34 @@ function canonicalHost(hostname: string): string {
  * only refuse more, never admit anything the shared table refuses.
  *
  * Any form that embeds an IPv4 address (`::ffff:8.8.8.8`, `::8.8.8.8`, 6to4
- * `2002:…`, NAT64 `64:ff9b::…`) is refused outright, even when the embedded
- * address is public: the address actually dialled is the embedded one, and an
- * endpoint reached through a translation prefix can be spelled as the plain
- * address instead.
+ * `2002:…`, NAT64 `64:ff9b::…`, Teredo `2001:0::/32`) is refused outright,
+ * even when the embedded address is public: the address actually dialled is
+ * the embedded one, and an endpoint reached through a translation prefix can
+ * be spelled as the plain address instead.
  *
- * TODO(SEC-4254): drop this once `@openvtc/vti-didcomm-js` is bumped to the
- * release carrying the affinidi-net-guard 0.1.4 port (vti-didcomm-js PR #49,
- * `classifyIp`), after checking that classifier refuses the same embedded-IPv4
- * forms; the published 0.16.1 predates it.
+ * This rule is deliberate policy, not a stop-gap (SEC-4254). It was marked for
+ * removal once `@openvtc/vti-didcomm-js` carried the affinidi-net-guard 0.1.4
+ * port, but that classifier (0.17.0, `classifyIp`) judges every embedding form
+ * by the embedded address, as the Rust crate does: `::ffff:8.8.8.8`,
+ * `::8.8.8.8`, `2002:808:808::1`, `64:ff9b::808:808`, `64:ff9b:1::808:808`
+ * and a Teredo address with a public client are all `global via …` there and
+ * pass `isBlockedIp`. Dropping this would admit them. Teredo is listed here
+ * since 0.17.0, which stopped refusing all of `2001::/23` and now judges
+ * Teredo by its embedded client address.
  */
 function isStrictlyRefusedIpv6(host: string): boolean {
   if (host.includes(".")) return true; // dotted tail: embeds an IPv4 address
-  const first = host.startsWith("::") ? 0 : Number.parseInt(host.split(":")[0] ?? "", 16);
+  const groups = host.split(":");
+  const first = host.startsWith("::") ? 0 : Number.parseInt(groups[0] ?? "", 16);
   if (!Number.isFinite(first)) return true; // fail closed
   if (first === 0x2002) return true; // 6to4: carries an IPv4 address
   if (first === 0x64) return true; // NAT64 (64:ff9b::/96, 64:ff9b:1::/48)
   // ::/96 and ::ffff:0:0/96 written in hex rather than with a dotted tail.
   if (first === 0) return true;
+  // Teredo 2001:0::/32: the second group is 0, whether written `0` or elided.
+  if (first === 0x2001 && (host.startsWith("2001::") || Number.parseInt(groups[1] ?? "", 16) === 0)) {
+    return true;
+  }
   return false;
 }
 
