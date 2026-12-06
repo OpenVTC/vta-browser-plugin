@@ -130,6 +130,7 @@ import {
   OFFSCREEN_ONBOARD_PREPARE,
   OFFSCREEN_SIGN_TRUST_TASK,
   OFFSCREEN_START_INBOUND,
+  OFFSCREEN_SET_DID_RESOLVER,
   OFFSCREEN_APPROVE_SESSION_STEP_UP,
   OFFSCREEN_TARGET,
   OFFSCREEN_VAULT_DELETE,
@@ -766,9 +767,21 @@ async function startInboundListener(): Promise<void> {
     target: OFFSCREEN_TARGET,
     type: OFFSCREEN_START_INBOUND,
     vtaDids,
+    activeVta: await didResolverVta(),
   });
 }
 void startInboundListener();
+
+/**
+ * The agent the offscreen document resolves host-named DIDs through
+ * (`vta/dids/resolve`, SEC-4045): the active one, or `null` with none — then
+ * the offscreen falls back to its guarded local resolver.
+ */
+async function didResolverVta(): Promise<{ vtaDid: string; restBaseUrl?: string } | null> {
+  const conn = await readActiveConnectionRaw();
+  if (!conn) return null;
+  return { vtaDid: conn.vtaDid, ...(conn.restBaseUrl ? { restBaseUrl: conn.restBaseUrl } : {}) };
+}
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "local") return;
   const change = changes["pnm-connection/v3"];
@@ -788,7 +801,21 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     _lastActiveVtaDid = nextActive;
     void broadcastWalletEvent("connectionchanged");
   }
-  if (sameList) return;
+  if (sameList) {
+    // The set is unchanged but the active agent may not be: tell the offscreen
+    // which agent resolves DIDs now, without re-running the inbound reconcile.
+    if (!sameActive) {
+      void (async () => {
+        await ensureOffscreenDocument();
+        await chrome.runtime.sendMessage({
+          target: OFFSCREEN_TARGET,
+          type: OFFSCREEN_SET_DID_RESOLVER,
+          activeVta: await didResolverVta(),
+        });
+      })();
+    }
+    return;
+  }
   _lastInboundVtaDids = next;
   if (sameActive) {
     // List changed but active didn't — still fire connectionchanged
@@ -801,6 +828,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
       target: OFFSCREEN_TARGET,
       type: OFFSCREEN_START_INBOUND,
       vtaDids: next,
+      activeVta: await didResolverVta(),
     });
   })();
 });
@@ -3531,6 +3559,7 @@ async function handleVerifyRpDid(
     target: OFFSCREEN_TARGET,
     type: OFFSCREEN_VERIFY_DID,
     did: req.did,
+    vta: await didResolverVta(),
   })) as { ok: true; result: VerifyRpDidResult } | { ok: false; error: string };
   if (reply.ok) return { ok: true, result: reply.result };
   return { ok: false, error: reply.error };

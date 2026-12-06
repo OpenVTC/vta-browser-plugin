@@ -250,6 +250,7 @@ export * as VtaDidTemplatesUpdate_v3_1 from "./vta/did-templates/update/3.1/payl
 export * as VtaDidsGet_v0_1 from "./vta/dids/get/0.1/payload.js";
 export * as VtaDidsList_v0_1 from "./vta/dids/list/0.1/payload.js";
 export * as VtaDidsMethodsList_v0_1 from "./vta/dids/methods/list/0.1/payload.js";
+export * as VtaDidsResolve_v0_1 from "./vta/dids/resolve/0.1/payload.js";
 export * as VtaEventsCancel_v0_1 from "./vta/events/cancel/0.1/payload.js";
 export * as VtaEventsCreate_v0_1 from "./vta/events/create/0.1/payload.js";
 export * as VtaEventsDelete_v0_1 from "./vta/events/delete/0.1/payload.js";

@@ -43,9 +43,12 @@
 //     can only make the wallet send a GET to an internal address and read a
 //     response that will fail verification), that the request carries no
 //     credentials, and that redirects are refused by the resolver's fetch.
-//     Closing it needs resolution behind a guard that sees the address — a
-//     VTA-side resolver with `HostPolicy::PublicOnly` — which no VTA task
-//     offers today (see README, "Security notes").
+//     It is closed by not resolving here at all: with a connected VTA that
+//     serves `vta/dids/resolve/0.1`, a host-named DID is resolved by the VTA
+//     under `HostPolicy::PublicOnly` (`remote-resolver.ts`). This guard still
+//     runs first on that path, and is the whole defence on the fallback (no
+//     agent, a locked wallet, an older agent), where the residual stays open
+//     on Chrome (see README, "Security note: DID hosts and DNS rebinding").
 //
 // The blocked ranges are `isBlockedIp` from `@openvtc/vti-didcomm-js/net-guard`
 // itself. The name list here is a superset of the library's (it also refuses

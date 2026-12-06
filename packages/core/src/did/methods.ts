@@ -20,7 +20,7 @@
 // identity, and its document's `id`, is the bare DID (VTI-KEY-160, 161): the
 // document checks below compare against the identity, not the text.
 
-import { resolve as vtiResolve, stripScidSrc } from "@openvtc/vti-didcomm-js";
+import { stripScidSrc } from "@openvtc/vti-didcomm-js";
 
 import {
   BUILTIN_CONTACT_POLICIES,
@@ -39,7 +39,7 @@ import {
   guardWebsHost,
   guardWebvhHost,
 } from "./egress-guard.js";
-import type { ResolveDidOptions } from "./verify.js";
+import { defaultResolveDid, type ResolveDidOptions } from "./verify.js";
 
 /** A verified DID document, or why there is none. */
 export type ContactDocumentResult =
@@ -73,7 +73,7 @@ export function contactKindOf(did: string): ContactKind | undefined {
  * hash chain and every entry's proof.
  */
 export async function resolveThroughResolver(did: string, opts: ResolveDidOptions): Promise<ContactDocumentResult> {
-  const res = (await (opts.resolveDid ?? ((d: string) => vtiResolve(d, {})))(did)) as {
+  const res = (await (opts.resolveDid ?? defaultResolveDid)(did)) as {
     didDocument?: Record<string, unknown>;
     didResolutionMetadata?: { error?: string };
   };

@@ -36,14 +36,14 @@
 // path; this file is a parallel surface focused on extracting the
 // VM id rather than just validating resolution.
 
-import { resolve as vtiResolve, scidSrc } from "@openvtc/vti-didcomm-js";
+import { scidSrc } from "@openvtc/vti-didcomm-js";
 
 import {
   guardScidHost,
   guardWebsHost,
   guardWebvhHost,
 } from "./egress-guard.js";
-import { didMethod, type ResolveDidOptions } from "./verify.js";
+import { defaultResolveDid, didMethod, type ResolveDidOptions } from "./verify.js";
 
 export interface DeriveSigningKeyIdResult {
   /** The DID the caller asked us to derive for. Echoed for symmetry. */
@@ -88,7 +88,7 @@ export async function deriveSigningKeyId(
     if (method === "webvh") await guardWebvhHost(did);
     if (method === "webs") await guardWebsHost(did);
     if (method === "scid" && scidSrc(did)) await guardScidHost(did);
-    const resolve = opts.resolveDid ?? ((d: string) => vtiResolve(d, {}));
+    const resolve = opts.resolveDid ?? defaultResolveDid;
     const resolution = (await resolve(did)) as {
       didDocument?: {
         id?: string;

@@ -18,6 +18,7 @@ import {
   guardScidHost,
   guardWebvhHost,
 } from "./egress-guard.js";
+import { isDidResolutionError, resolveDidPreferRemote } from "./remote-resolver.js";
 
 /**
  * Resolve `did` as it stood at `at` (an RFC 3339 date-time).
@@ -37,7 +38,10 @@ export type DidDocumentAt = Record<string, unknown> | null | undefined;
 
 /** What {@link resolveDidDocumentAt} may be given. A test seam. */
 export interface ResolveDidDocumentAtOptions {
-  /** Resolve with `{ versionTime }`. Defaults to `@openvtc/vti-didcomm-js`'s `resolve`. The host guard runs first either way. */
+  /** Resolve with `{ versionTime }`. Defaults to the user's VTA
+   *  (`vta/dids/resolve` with `versionTime`, see `remote-resolver.ts`) where one
+   *  is registered, else `@openvtc/vti-didcomm-js`'s `resolve`. The host guard
+   *  runs first either way. */
   resolve?: (did: string, options: { versionTime: string }) => Promise<{ didDocument?: unknown }>;
 }
 
@@ -56,12 +60,18 @@ export async function resolveDidDocumentAt(
   } else {
     return undefined;
   }
-  const resolve = opts.resolve ?? ((d: string, o: { versionTime: string }) => vtiResolve(d, o));
+  const resolve =
+    opts.resolve ??
+    ((d: string, o: { versionTime: string }) =>
+      resolveDidPreferRemote(d, o, () => vtiResolve(d, o)) as Promise<{ didDocument?: unknown }>);
   let resolution: { didDocument?: unknown };
   try {
     resolution = await resolve(did, { versionTime: at });
   } catch (e) {
     if (isDidVersionNotFound(e)) return null;
+    // The VTA's authoritative "that DID or version does not exist" — its log
+    // verified there, as the local resolver's does here.
+    if (isDidResolutionError(e) && e.reason === "notFound") return null;
     throw e;
   }
   const doc = resolution.didDocument;
