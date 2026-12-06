@@ -90,6 +90,8 @@ import {
   signEnrolAttestation,
   signStepUpApproval,
   stepUpApproverDid,
+  setRemoteDidResolver,
+  vtaDidResolver,
 } from "@openvtc/pnm-core";
 import {
   verifyDisclosureStepUp,
@@ -157,6 +159,7 @@ import {
   OFFSCREEN_STEP_UP_APPROVER,
   type OffscreenStepUpApproverRequest,
   OFFSCREEN_START_INBOUND,
+  OFFSCREEN_SET_DID_RESOLVER,
   OFFSCREEN_APPROVE_SESSION_STEP_UP,
   OFFSCREEN_DISCLOSURE_STEP_UP,
   RUNTIME_DISCLOSURE_STEP_UP_CONSENT,
@@ -199,6 +202,8 @@ import {
   type OffscreenVaultReleaseRequest,
   type OffscreenVaultUpsertRequest,
   type OffscreenVerifyDidRequest,
+  type OffscreenStartInboundRequest,
+  type OffscreenSetDidResolverRequest,
   type OnboardConnectResult,
   type OnboardPrepareResult,
   type RuntimeLoginResponse,
@@ -503,8 +508,13 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       );
     return true; // async sendResponse
   }
+  if (msg.type === OFFSCREEN_SET_DID_RESOLVER) {
+    setResolverVta((message as OffscreenSetDidResolverRequest).activeVta);
+    return false; // fire-and-forget
+  }
   if (msg.type === OFFSCREEN_START_INBOUND) {
-    const req = message as { vtaDids: string[] };
+    const req = message as OffscreenStartInboundRequest;
+    setResolverVta(req.activeVta);
     // Background sends the full onboarded-VTA set on boot and on every
     // connection change; it doubles as the base of the enrolled-executor set
     // (offscreen has no chrome.storage, so the list is threaded in here).
@@ -752,6 +762,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     return true; // async sendResponse
   }
   if (msg.type === OFFSCREEN_VERIFY_DID) {
+    setResolverVta((message as OffscreenVerifyDidRequest).vta);
     doVerifyDid((message as OffscreenVerifyDidRequest).did)
       .then((result) => sendResponse({ ok: true, result }))
       .catch((e: unknown) =>
@@ -2508,6 +2519,42 @@ async function handleTaskConsentOutcome(
 // non-VTA executors. Unknown signer → reject("untrusted_issuer"), log, and
 // never prompt.
 let knownVtaDids: string[] = [];
+
+// ─── DID resolution through the active agent (SEC-4045) ───
+//
+// A host-named DID (did:webvh / did:webs / did:web) is resolved by the active
+// agent over `vta/dids/resolve/0.1`, under its public-hosts-only egress
+// policy, so this document never contacts the DID's host. That is what closes
+// the DNS-rebinding residual on Chrome, where the extension has no DNS API and
+// `egress-guard.ts` can only judge the host's text.
+//
+// The agent is the one background threads in (OFFSCREEN_START_INBOUND's
+// `activeVta`, and each OFFSCREEN_VERIFY_DID's `vta`): this document has no
+// chrome.storage. With no agent, a locked wallet (opening the session throws),
+// or an agent that predates the task, `did/remote-resolver.ts` falls back to
+// the guarded local resolver — on Chrome that path still has the residual,
+// and the README says so.
+let resolverVta: { vtaDid: string; restBaseUrl?: string } | null = null;
+
+function setResolverVta(vta: { vtaDid?: unknown; restBaseUrl?: unknown } | null | undefined): void {
+  if (vta === undefined) return;
+  resolverVta =
+    vta && typeof vta.vtaDid === "string" && vta.vtaDid
+      ? {
+          vtaDid: vta.vtaDid,
+          ...(typeof vta.restBaseUrl === "string" && vta.restBaseUrl ? { restBaseUrl: vta.restBaseUrl } : {}),
+        }
+      : null;
+}
+
+setRemoteDidResolver(
+  vtaDidResolver(async () => {
+    const vta = resolverVta;
+    if (!vta) return null;
+    const { session, holder, service } = await getVtaSession(vta.vtaDid, vta.restBaseUrl);
+    return { sender: session, holder, service };
+  }),
+);
 
 /** The enrolled-executor set, always including `vtaDid` when given. */
 async function enrolledExecutorDids(vtaDid?: string): Promise<string[]> {

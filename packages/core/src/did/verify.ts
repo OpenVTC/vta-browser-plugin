@@ -32,6 +32,7 @@ import {
   guardWebsHost,
   guardWebvhHost,
 } from "./egress-guard.js";
+import { resolveDidPreferRemote } from "./remote-resolver.js";
 
 export type DidMethod = "webvh" | "webs" | "scid" | "peer" | "key" | "unknown";
 
@@ -152,13 +153,22 @@ export function didScidDomain(did: string): string | undefined {
 
 /** Options shared by the functions here that resolve a DID. */
 export interface ResolveDidOptions {
-  /** Resolve a DID to its resolution result. Defaults to the
-   *  `@openvtc/vti-didcomm-js` resolver. The did:webvh host guard runs before
-   *  this is called, whichever resolver is in use. */
+  /** Resolve a DID to its resolution result. Defaults to
+   *  {@link defaultResolveDid}: the user's VTA where one is registered and
+   *  serves the method, else the `@openvtc/vti-didcomm-js` resolver. The
+   *  did:webvh host guard runs before this is called, whichever resolver is in
+   *  use. */
   resolveDid?: (did: string) => Promise<unknown>;
 }
 
-const defaultResolveDid = (did: string): Promise<unknown> => vtiResolve(did, {});
+/**
+ * The wallet's resolver: a host-named DID goes to the user's VTA
+ * (`vta/dids/resolve`, see `remote-resolver.ts`) so the browser never contacts
+ * the DID's host; with no VTA to ask, the local `@openvtc/vti-didcomm-js`
+ * resolver. Callers run the host guard first either way.
+ */
+export const defaultResolveDid = (did: string): Promise<unknown> =>
+  resolveDidPreferRemote(did, {}, () => vtiResolve(did, {}));
 
 /**
  * Resolve and validate an RP DID. Never throws — failures are returned via

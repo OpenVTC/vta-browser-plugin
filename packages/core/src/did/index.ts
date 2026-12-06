@@ -6,3 +6,4 @@ export * from "./peer.js";
 export * from "./verify.js";
 export * from "./methods.js";
 export * from "./resolve-at.js";
+export * from "./remote-resolver.js";

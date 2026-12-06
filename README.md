@@ -362,24 +362,42 @@ ranges (the ranges are `isBlockedIp` from `@openvtc/vti-didcomm-js/net-guard`,
 shared with the mediator/VTA endpoint guard) and local-only names are refused.
 
 What that cannot see is what a **public name resolves to**
-(`127.0.0.1.nip.io`, a rebinding domain):
+(`127.0.0.1.nip.io`, a rebinding domain). So the browser does not resolve
+those DIDs itself when it does not have to (SEC-4045):
 
-- **Firefox**: where `browser.dns.resolve` exists (a Firefox build with the
-  `dns` permission), the name is resolved first and refused if any answer is
-  non-public. `fetch` still makes its own lookup afterwards, so a name with a
-  near-zero TTL can in principle answer differently the second time.
-- **Chrome (the shipped build): open.** Chrome gives extensions no DNS API.
-  What bounds it: the request is a credential-less GET, redirects are refused,
-  and a response from an internal host fails did:webvh log verification, so
-  the prompt shows the DID as unresolved. What it does not stop is the GET
-  itself reaching an internal address.
+- **Through your agent (the default).** When the wallet has a connected VTA,
+  a did:webvh / did:webs / did:web is resolved by that VTA over
+  `vta/dids/resolve/0.1`, under its `HostPolicy::PublicOnly` egress policy,
+  which sees the address. The extension contacts no DID host at all. The VTA's
+  reply is signed by the agent this wallet onboarded to and checked like every
+  reply; the VTA returns the document rather than the did:webvh log or did:webs
+  key event stream, so the log walk happens at the VTA, and the wallet checks
+  what it can offline — the document's `id` is the DID asked for, and a
+  did:webvh's `scid` matches the DID (`did/remote-resolver.ts`). `did:key` /
+  `did:peer` are self-certifying and resolve locally; a `did:scid` DID URL
+  (`?src=`) resolves locally, guarded, because the task takes no DID URLs.
+  `resolutionFailed` and `rateLimited` are retried with backoff and then
+  reported as unresolved; they **never** fall back to fetching the host from
+  the browser, because the VTA may have refused precisely because the host is
+  not public.
+- **Fallback — no connected agent, a locked wallet, or an agent that predates
+  the task** (`unsupportedType`, remembered for ten minutes so an older agent
+  costs one round trip): the guarded local resolver, as before.
+  - **Firefox**: where `browser.dns.resolve` exists (a Firefox build with the
+    `dns` permission), the name is resolved first and refused if any answer is
+    non-public. `fetch` still makes its own lookup afterwards, so a name with a
+    near-zero TTL can in principle answer differently the second time.
+  - **Chrome: still open on this path.** Chrome gives extensions no DNS API.
+    What bounds it: the request is a credential-less GET, redirects are
+    refused, and a response from an internal host fails did:webvh log
+    verification, so the prompt shows the DID as unresolved. What it does not
+    stop is the GET itself reaching an internal address.
 
-Closing it on Chrome needs resolution behind a guard that sees the address —
-the VTA's resolver already runs with `HostPolicy::PublicOnly`, but no VTA
-Trust Task resolves a DID for a client today. A `did/resolve` task (input: the
-DID, optional `versionTime`; output: the verified document and metadata,
-resolved under `PublicOnly`) would let the wallet resolve through its own
-agent and keep local resolution only as the guarded fallback.
+Also outside the VTA path: DIDs the wallet resolves to *reach* its agent and
+mediator (the VTA's and mediator's own documents, vetted by `netPolicy`),
+signer documents resolved to verify a Trust-Task proof (`didcomm`'s
+`resolveDidDocument`), and the management console page, which has no agent
+session of its own and resolves locally.
 
 ### Signing in to a community: trigger links, and the legacy methods
 

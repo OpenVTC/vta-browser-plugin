@@ -1677,6 +1677,8 @@ export const OFFSCREEN_LOCK_WALLET = "offscreen/lock-wallet" as const;
 /** background → offscreen: open the persistent inbound mediator session that
  *  listens for RP-initiated confirm requests. Fire-and-forget. */
 export const OFFSCREEN_START_INBOUND = "offscreen/start-inbound" as const;
+/** Which agent the offscreen resolves host-named DIDs through (SEC-4045). */
+export const OFFSCREEN_SET_DID_RESOLVER = "offscreen/set-did-resolver" as const;
 /** background → offscreen: report the warm mediator-session status. Reply is
  *  a [`MediatorStatusResult`] via `sendResponse`. */
 export const OFFSCREEN_GET_STATUS = "offscreen/get-status" as const;
@@ -1924,6 +1926,17 @@ export interface OffscreenVerifyDidRequest {
   target: typeof OFFSCREEN_TARGET;
   type: typeof OFFSCREEN_VERIFY_DID;
   did: string;
+  /** The active agent, which resolves a host-named DID over
+   *  `vta/dids/resolve` so the browser never contacts its host (SEC-4045).
+   *  `null` when there is none; absent leaves the last one known. */
+  vta?: { vtaDid: string; restBaseUrl?: string } | null;
+}
+
+export interface OffscreenSetDidResolverRequest {
+  target: typeof OFFSCREEN_TARGET;
+  type: typeof OFFSCREEN_SET_DID_RESOLVER;
+  /** The active agent, or `null` when there is none. */
+  activeVta: { vtaDid: string; restBaseUrl?: string } | null;
 }
 
 export interface OffscreenStartInboundRequest {
@@ -1936,6 +1949,9 @@ export interface OffscreenStartInboundRequest {
    *  forgot them). Empty list closes all inbound listeners — used on
    *  fresh-wipe / no-VTA state. */
   vtaDids: string[];
+  /** The active agent — the one DID resolution goes through
+   *  (`vta/dids/resolve`, SEC-4045). `null` when there is none. */
+  activeVta?: { vtaDid: string; restBaseUrl?: string } | null;
 }
 
 export interface OffscreenGetStatusRequest {
