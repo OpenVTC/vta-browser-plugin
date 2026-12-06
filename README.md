@@ -393,11 +393,38 @@ those DIDs itself when it does not have to (SEC-4045):
     verification, so the prompt shows the DID as unresolved. What it does not
     stop is the GET itself reaching an internal address.
 
-Also outside the VTA path: DIDs the wallet resolves to *reach* its agent and
-mediator (the VTA's and mediator's own documents, vetted by `netPolicy`),
-signer documents resolved to verify a Trust-Task proof (`didcomm`'s
-`resolveDidDocument`), and the management console page, which has no agent
-session of its own and resolves locally.
+The signer of a Trust-Task proof and of a room record take the same path
+(`resolveDidDocumentPreferRemote`, SEC-4254), and so does everything the
+management console resolves: the console is its own bundle, so it registers the
+same resolver over its own relay to the agent it administers
+(`manager/did-resolver.ts`).
+
+**Deliberately local, because asking the VTA would be circular.** These are
+resolved by the browser, behind the host guard (and, on Firefox, the DNS
+check), and are never sent to an agent:
+
+- **the VTA's own DID** — its key agreement, its advertised services, and any
+  proof it signed. Its document is what verifies the VTA, so a copy the VTA
+  supplied would let it vouch for itself; a proof whose signer is the connected
+  VTA is verified against a locally resolved document, never one the VTA
+  returned. Every other onboarded agent's DID is kept local too.
+- **the mediator DID the VTA is reached through** (DIDComm's and TSP's, from
+  the connection record and from each session actually dialed): resolving it
+  at the VTA would need the connection it describes. Its endpoints are then
+  vetted by `netPolicy` as before.
+
+`did/remote-resolver.ts` checks this list before the resolver is called (no
+session is opened for them), and `vtaDidResolver` refuses the agent's own DID
+again once it has one. A development build skips the host guard on these, as
+`walletNetPolicy` admits private hosts there.
+
+**Residual.** On Chrome the circular set above is still the open DNS-rebinding
+path described for the fallback, bounded the same way (credential-less GET, no
+redirects, did:webvh log verification) — and these DIDs come from onboarding,
+not from a page. Also still local and guarded: the authcrypt sender key of an
+inbound DIDComm message (resolved inside the mediator session), a room host's
+and a ballot box's endpoint document (`didcomm`'s `resolveDidDocument`), and
+every resolution on the fallback path.
 
 ### Signing in to a community: trigger links, and the legacy methods
 

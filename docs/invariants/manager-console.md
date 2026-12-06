@@ -53,6 +53,15 @@ consent. What stands in its place: the agent's ACL, its policy engine (a
 ceremony, never as a red string), and preview-then-confirm on every irreversible
 action, showing the agent's own account of what would be destroyed.
 
+**The console resolves DIDs through the agent it administers** (SEC-4254).
+Module state is per bundle, so the resolver the offscreen document registers
+does not exist in `manager.js`; `manager.tsx` registers `vtaDidResolver` over
+`managerSender` (`manager/did-resolver.ts`, which maps relay refusals back to
+`VtaClientError` codes so the fallback rules are core's, unchanged). Every
+onboarded agent and every mediator in the connection record is `localOnly`:
+never asked of an agent, because a document the agent supplied cannot verify
+the agent. `tests/manager-did-resolver.test.mts` pins both.
+
 **What breaks it:** importing `admin` from the package root instead of the
 subpath; folding `manager.html` into `vite.config.ts` (a shared chunk then
 carries admin into wallet surfaces); losing `codeSplitting: false`; adding

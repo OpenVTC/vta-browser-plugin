@@ -30,7 +30,13 @@
 //
 // ## When the local resolver is used instead
 //
-// Only when there is nothing to ask: no resolver registered, no connected VTA,
+// When asking would be circular: the VTA's own DID and the mediator DID it is
+// reached through are never resolved by that VTA
+// ({@link RemoteDidResolverOptions}'s `localOnly`, and `vtaDidResolver`
+// refuses the agent's own DID itself), so a proof the VTA signed is never
+// verified against a document the VTA supplied.
+//
+// Otherwise only when there is nothing to ask: no resolver registered, no connected VTA,
 // or a VTA that does not know the task or this method / version selection
 // ({@link RemoteResolverUnavailableError}, `unsupportedMethod`). Every other
 // failure is final. In particular `resolutionFailed` and `rateLimited` never
@@ -127,10 +133,48 @@ function isUnavailable(err: unknown): boolean {
 }
 
 let remote: RemoteDidResolver | null = null;
+let localOnly: () => Iterable<string> = () => [];
+
+/** What {@link setRemoteDidResolver} may be told beside the resolver. */
+export interface RemoteDidResolverOptions {
+  /**
+   * DIDs that must never be resolved by the resolver — checked before it is
+   * called, so nothing is sent for them (and no session is opened):
+   *
+   * - **the VTA's own DID.** Its document is what verifies the VTA — its
+   *   replies, its proofs, its key agreement — so a copy the VTA supplied
+   *   would let it vouch for itself. A proof whose signer is the VTA is
+   *   verified against a locally resolved document.
+   * - **the mediator DID the VTA is reached through.** Resolving it at the
+   *   VTA would need the very connection it describes.
+   *
+   * These resolve with the guarded local resolver instead (the host guard,
+   * plus the DNS check where the platform has one). Compared case-blind:
+   * over-matching only means a local resolution.
+   */
+  localOnly?: () => Iterable<string>;
+}
 
 /** Register the resolver host-named DIDs go to, or `null` to resolve locally. */
-export function setRemoteDidResolver(resolver: RemoteDidResolver | null): void {
+export function setRemoteDidResolver(
+  resolver: RemoteDidResolver | null,
+  opts: RemoteDidResolverOptions = {},
+): void {
   remote = resolver;
+  localOnly = resolver && opts.localOnly ? opts.localOnly : () => [];
+}
+
+/**
+ * Whether `did` is one of `dids` — the test {@link RemoteDidResolverOptions}'s
+ * `localOnly` uses, case-blind so that a spelling variant of the agent's DID is
+ * still kept away from the agent.
+ */
+export function isLocalOnlyDid(did: string, dids: Iterable<string>): boolean {
+  const want = did.toLowerCase();
+  for (const d of dids) {
+    if (typeof d === "string" && d.toLowerCase() === want) return true;
+  }
+  return false;
 }
 
 /** Whether a resolver is registered. */
@@ -211,6 +255,9 @@ export async function resolveDidPreferRemote<T>(
 ): Promise<T | DidResolutionResult> {
   const resolver = remote;
   if (!resolver || !isRemoteResolvable(did)) return local();
+  // The agent's own DID and the mediator it is reached through: never asked
+  // of the agent (see RemoteDidResolverOptions.localOnly).
+  if (isLocalOnlyDid(did, localOnly())) return local();
   const p = policy;
   for (let attempt = 0; ; attempt++) {
     try {

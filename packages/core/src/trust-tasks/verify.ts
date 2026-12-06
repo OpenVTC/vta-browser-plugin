@@ -15,7 +15,7 @@
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { didKey, sameReference, stripScidSrc } from "@openvtc/vti-didcomm-js";
 import { ED25519, isVerificationRelationship, selectKey, type VerificationRelationship } from "../did/vm-key.js";
-import { resolveDidDocument } from "../didcomm/index.js";
+import { resolveDidDocumentPreferRemote } from "../did/verify.js";
 import { base58btcDecode, jcsCanonicalize, sha256 } from "./canonical.js";
 
 /** A Data Integrity proof as produced by {@link signTrustTask}. */
@@ -50,8 +50,12 @@ export interface VerifyTrustTaskProofOptions {
    *  authentication by the DID only when its controller put the key there — and
    *  a did:webs with key roles puts different keys under each relationship. */
   expectedProofPurpose?: "assertionMethod" | "authentication";
-  /** Resolve a DID to its DID document. Defaults to the wallet's built-in
-   *  resolver ({@link resolveDidDocument}, covers did:key / did:peer / did:webvh).
+  /** Resolve a DID to its DID document. Defaults to
+   *  {@link resolveDidDocumentPreferRemote}: host guard first, then the user's
+   *  VTA (`vta/dids/resolve`) for a did:webvh / did:webs / did:web, else the
+   *  guarded local resolver. A signer that is the VTA itself is never resolved
+   *  by that VTA (`vtaDidResolver`'s `localOnly`), so a proof by the agent is
+   *  not verified against a document the agent supplied.
    *  `did:key` is always resolved locally regardless of this. */
   resolveDid?: (did: string) => Promise<Record<string, unknown>>;
 }
@@ -102,7 +106,7 @@ export async function verifyTrustTaskProof(
   try {
     didDocument = controller.startsWith("did:key:")
       ? (didKey.resolve(controller).didDocument as Record<string, unknown>)
-      : await (opts.resolveDid ?? resolveDidDocument)(controller);
+      : await (opts.resolveDid ?? resolveDidDocumentPreferRemote)(controller);
   } catch (e) {
     return { verified: false, signer, reason: `verificationMethod resolution failed: ${e instanceof Error ? e.message : String(e)}` };
   }

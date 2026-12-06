@@ -38,7 +38,7 @@ import type { RoomProfile } from "../specs/rooms/keys/profile/read/0.1/payload.j
 import type { SigningIdentity } from "../siop/self-issued.js";
 import { signTrustTask } from "../trust-tasks/sign.js";
 import { verifyTrustTaskProof } from "../trust-tasks/verify.js";
-import { resolveDidDocument } from "../didcomm/index.js";
+import { resolveDidDocumentPreferRemote } from "../did/verify.js";
 import { isDidVersionNotFound } from "../did/resolve-at.js";
 import { stripScidSrc } from "@openvtc/vti-didcomm-js";
 
@@ -557,7 +557,7 @@ export async function verifyRecordBody(
           asOf = true;
         }
       }
-      if (!notYet) doc ??= await (opts.resolveDid ?? resolveDidDocument)(controller);
+      if (!notYet) doc ??= await (opts.resolveDid ?? resolveDidDocumentPreferRemote)(controller);
     } catch (e) {
       throw new RecordBodyError(
         "authorUnresolvable",

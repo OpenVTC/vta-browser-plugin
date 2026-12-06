@@ -28,6 +28,7 @@
 import { resolve as vtiResolve, scidSrc } from "@openvtc/vti-didcomm-js";
 
 import {
+  guardDidHost,
   guardScidHost,
   guardWebsHost,
   guardWebvhHost,
@@ -169,6 +170,38 @@ export interface ResolveDidOptions {
  */
 export const defaultResolveDid = (did: string): Promise<unknown> =>
   resolveDidPreferRemote(did, {}, () => vtiResolve(did, {}));
+
+/**
+ * Resolve `did` to its DID document the way the wallet resolves a DID it did
+ * not choose: host guard first ({@link guardDidHost}, with the DNS check where
+ * the platform has one), then the user's VTA where one is registered and
+ * serves the method — so the browser contacts no DID host — else the guarded
+ * local resolver ({@link defaultResolveDid}, `remote-resolver.ts`).
+ *
+ * This is the default for the signer of a Trust-Task proof
+ * (`trust-tasks/verify.ts`) and of a room record. It is **not** what reaches
+ * the agent itself: the VTA's and its mediator's own DIDs resolve locally
+ * (`didcomm`'s `resolveKeyAgreement` / `resolveVtaServices`), and the VTA
+ * resolver refuses them (`vtaDidResolver`'s `localOnly`), because a document
+ * the VTA supplied cannot be what verifies the VTA.
+ *
+ * @throws when the DID does not resolve, its host is refused, or the answer
+ *   carries no document.
+ */
+export async function resolveDidDocumentPreferRemote(did: string): Promise<Record<string, unknown>> {
+  await guardDidHost(did);
+  const resolution = (await defaultResolveDid(did)) as {
+    didDocument?: unknown;
+    didResolutionMetadata?: { error?: unknown };
+  } | null;
+  const error = resolution?.didResolutionMetadata?.error;
+  if (error) throw new Error(`could not resolve DID document for ${did}: ${String(error)}`);
+  const doc = resolution?.didDocument;
+  if (typeof doc !== "object" || doc === null || Array.isArray(doc)) {
+    throw new Error(`could not resolve DID document for ${did}`);
+  }
+  return doc as Record<string, unknown>;
+}
 
 /**
  * Resolve and validate an RP DID. Never throws — failures are returned via
