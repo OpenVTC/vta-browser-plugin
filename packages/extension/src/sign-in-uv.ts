@@ -282,6 +282,7 @@ async function changeApproval(
   vtaDid: string,
   restBaseUrl: string | undefined,
   serviceDid: string,
+  holderDid: string,
   kind: string | undefined,
   enrolment: UvKeyEnrolment,
   current: CurrentUvApproval,
@@ -296,7 +297,16 @@ async function changeApproval(
     }
     case "prfSealedKey":
       if (!current.uvKey) throw new UvKeyChangeNeedsPasskeyError();
-      return { decision: await buildUvKeyChangeDecision({ signer: current.uvKey, vtaDid: serviceDid, enrolment }) };
+      // Over this device's DID — the holder the heartbeat is sent as, which
+      // the agent checks the decision against.
+      return {
+        decision: await buildUvKeyChangeDecision({
+          signer: current.uvKey,
+          vtaDid: serviceDid,
+          deviceDid: holderDid,
+          enrolment,
+        }),
+      };
     default:
       // `remoteApprover`: only the phone approves, and only the settings page
       // asks it (`startRemoteChange`); `hardwareKey`/`webauthn`: never
@@ -321,7 +331,7 @@ export async function enrolWithApproval(
 ): Promise<string> {
   const { sender, holder, service } = await deps.session(vtaDid, restBaseUrl);
   const send = async (kind: string | undefined) => {
-    const change = await changeApproval(deps, vtaDid, restBaseUrl, service.did, kind, enrolment, current);
+    const change = await changeApproval(deps, vtaDid, restBaseUrl, service.did, holder.did, kind, enrolment, current);
     await enrolUvKey(sender, {
       holder,
       service,
@@ -466,8 +476,9 @@ export async function startRemoteChange(
  * Send the started change's identical heartbeat once more. `pending` while the
  * phone has not answered; `done` once the agent took the phone's approval and
  * applied it. Every other refusal (declined, expired, too many, the approval
- * invalid) settles the change and is thrown, except `uvKeyChangeBusy` —
- * another device's identical request — which keeps it for the caller to retry.
+ * invalid) settles the change and is thrown, except `uvKeyChangeBusy` — a
+ * concurrent poll raised the request and it has since been answered or lapsed
+ * — which keeps it for the caller to retry.
  */
 export async function pollRemoteChange(
   deps: SignInUvDeps,

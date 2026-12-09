@@ -43,7 +43,7 @@ export const DEVICE_UV_REFUSAL_MESSAGES: Readonly<Record<string, string>> = {
   [DEVICE_UV_KEY_CHANGE_TOO_MANY]:
     "Your phone already has two changes from this browser waiting. Answer them on your phone, or wait a few minutes for them to lapse, then try again.",
   [DEVICE_UV_KEY_CHANGE_BUSY]:
-    "Another browser is asking your phone for the same change right now. Try again in a minute.",
+    "Your agent was already asking your phone about this change. Try again in a minute.",
 };
 
 /** The fallback when the phone could not be asked, or its approval was not

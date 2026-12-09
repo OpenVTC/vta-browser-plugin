@@ -20,8 +20,8 @@ const REMOTE_POLL_FACTOR = 1.5;
 export const REMOTE_EXPIRY_GRACE_MS = 15_000;
 /** Never wait longer than this, whatever the agent says about expiry. */
 export const REMOTE_WAIT_CEILING_MS = 240_000;
-/** `uvKeyChangeBusy` (another device's identical request): retried this many
- *  times, then reported. */
+/** `uvKeyChangeBusy` (a concurrent poll's request, since answered or
+ *  lapsed): retried this many times, then reported. */
 export const REMOTE_BUSY_RETRIES = 3;
 
 export type RemoteChangeStart = Extract<UvSettingsOp, { op: "remote-change-start" }>;
