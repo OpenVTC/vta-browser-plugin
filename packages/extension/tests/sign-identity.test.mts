@@ -48,3 +48,39 @@ test("an asDid with no signable vault entry is refused, never holder-signed", ()
 test("an asDid with no route to the VTA is refused, never holder-signed", () => {
   assert.throws(() => chooseTrustTaskSigner(PERSONA, HOLDER, null), refusal);
 });
+
+// One identity held in several entries, one per community: a sign-in document
+// is signed with the entry that targets the community it names. The agent
+// refuses any other (`oobRecipientNotTarget`), and the first entry of that
+// identity is whichever the listing happens to return first.
+test("with a recipient, the entry that targets it signs, not the first of that identity", () => {
+  const HOST = "did:webvh:host.example";
+  const VTC = "did:webvh:vtc.example:community";
+  const held: SignableEntry[] = [
+    { id: "e-host", principalDid: PERSONA, secretKind: "didSelfIssued", targets: [{ kind: "did", did: HOST }] },
+    {
+      id: "e-vtc",
+      principalDid: PERSONA,
+      secretKind: "didSelfIssued",
+      targets: [
+        { kind: "webOrigin" },
+        { kind: "did", did: VTC },
+      ],
+    },
+  ];
+  assert.deepEqual(chooseTrustTaskSigner(PERSONA, HOLDER, held, VTC), { kind: "vault", entryId: "e-vtc" });
+  assert.deepEqual(chooseTrustTaskSigner(PERSONA, HOLDER, held, HOST), { kind: "vault", entryId: "e-host" });
+  // Without a recipient the choice is unchanged.
+  assert.deepEqual(chooseTrustTaskSigner(PERSONA, HOLDER, held), { kind: "vault", entryId: "e-host" });
+});
+
+test("with a recipient no entry of that identity targets, it is refused", () => {
+  const held: SignableEntry[] = [
+    { id: "e-host", principalDid: PERSONA, secretKind: "didSelfIssued", targets: [{ kind: "did", did: "did:webvh:host.example" }] },
+    // Another identity's entry for the community does not count.
+    { id: "e-other", principalDid: "did:key:z6MkOther", secretKind: "didSelfIssued", targets: [{ kind: "did", did: "did:webvh:vtc.example:community" }] },
+    // Nor an entry with no targets listed.
+    { id: "e-bare", principalDid: PERSONA, secretKind: "didSelfIssued" },
+  ];
+  assert.throws(() => chooseTrustTaskSigner(PERSONA, HOLDER, held, "did:webvh:vtc.example:community"), refusal);
+});

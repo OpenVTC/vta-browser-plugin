@@ -31,8 +31,10 @@ import { SIGN_IN_OUT_OF_ORDER, uvRetry, VTA_REFUSAL_MESSAGES } from "./sign-in-f
 
 /** The member's own agent, for one key authorization. */
 export interface KeyAuthorizationVta {
-  /** The vault entry whose principal is `asDid`. Throws when none is held. */
-  entryFor(asDid: string): Promise<string>;
+  /** The vault entry whose principal is `asDid` and which targets the
+   *  community `recipient`: the agent signs the authorization with no other.
+   *  Throws when none is held. */
+  entryFor(asDid: string, recipient: string): Promise<string>;
   /** `vault/sign-trust-task` for the authorization, with the device's UV
    *  approval over its digest. */
   signKeyAuthorization(entryId: string, unsigned: Record<string, unknown>, uv: SignInUv): Promise<unknown>;
@@ -182,7 +184,8 @@ export class KeyAuthorizationFlows {
     const vta = this.deps.vta(vtaDid, restBaseUrl);
     let entryId: string;
     try {
-      entryId = await vta.entryFor(request.asDid);
+      // `keyAuthorizationRefusal` has checked `recipient` is a non-empty string.
+      entryId = await vta.entryFor(request.asDid, request.envelope.recipient as string);
     } catch (err) {
       return { result: failure(err) };
     }

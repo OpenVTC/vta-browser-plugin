@@ -51,8 +51,11 @@ function fakeVta(sign: (unsigned: Record<string, unknown>, uv: SignInUv) => Prom
   const calls: Array<{ entryId: string; unsigned: Record<string, unknown>; uv: SignInUv }> = [];
   const enrolled: Uint8Array[] = [];
   const vta: KeyAuthorizationVta = {
-    entryFor: async (asDid) => {
+    // The entry is asked for by identity and by the community the document
+    // names: the agent signs with no entry that targets another.
+    entryFor: async (asDid, recipient) => {
       if (asDid !== MEMBER) throw new Error("no such identity");
+      if (recipient !== VTC) throw new Error("no entry for that community");
       return "entry-1";
     },
     signKeyAuthorization: async (entryId, unsigned, uv) => {
