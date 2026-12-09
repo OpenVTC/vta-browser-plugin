@@ -2002,7 +2002,12 @@ async function uvConsentFor(
 
 /** The vault entry whose principal is `asDid`: the identity a page asked the
  *  wallet to sign as. Read to the end — the identity may sit on any page. */
-async function vaultEntryFor(vtaDid: string, restBaseUrl: string | undefined, asDid: string): Promise<string> {
+async function vaultEntryFor(
+  vtaDid: string,
+  restBaseUrl: string | undefined,
+  asDid: string,
+  recipient: string,
+): Promise<string> {
   const vta = await getVtaSession(vtaDid, restBaseUrl);
   const entries = await collectPages("vault/list", async (cursor) => {
     const page = await vaultList(vta.session, {
@@ -2015,7 +2020,7 @@ async function vaultEntryFor(vtaDid: string, restBaseUrl: string | undefined, as
       ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
     };
   });
-  const signer = chooseTrustTaskSigner(asDid, vta.holder.did, entries);
+  const signer = chooseTrustTaskSigner(asDid, vta.holder.did, entries, recipient);
   if (signer.kind !== "vault") throw new SignAsUnavailableError(`cannot sign as ${asDid}`);
   return signer.entryId;
 }
@@ -2026,7 +2031,7 @@ async function vaultEntryFor(vtaDid: string, restBaseUrl: string | undefined, as
 // grant; the background holds the page's document and relays the steps.
 const keyAuthorizationFlows = new KeyAuthorizationFlows({
   vta: (vtaDid, restBaseUrl) => ({
-    entryFor: (asDid) => vaultEntryFor(vtaDid, restBaseUrl, asDid),
+    entryFor: (asDid, recipient) => vaultEntryFor(vtaDid, restBaseUrl, asDid, recipient),
     signKeyAuthorization: (entryId, unsigned, uv) =>
       asEnrolledDevice(vtaDid, restBaseUrl, async () => {
         const { session, holder, service } = await getVtaSession(vtaDid, restBaseUrl);

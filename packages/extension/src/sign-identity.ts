@@ -35,6 +35,8 @@ export interface SignableEntry {
   id: string;
   principalDid?: string;
   secretKind: string;
+  /** Who the entry signs for. Read only when a `recipient` is asked for. */
+  targets?: ReadonlyArray<{ kind: string; did?: string }>;
 }
 
 export type TrustTaskSigner =
@@ -58,11 +60,19 @@ export function needsVault(asDid: string | undefined, holderDid: string): boolea
  *
  * `entries` is `null` when the VTA could not be reached for them (no REST base
  * known), which is refused the same way.
+ *
+ * `recipient`, when given, also requires the entry to target that DID. One
+ * identity is commonly held in several entries, one per community it is used
+ * at, and the VTA signs a sign-in document (`auth/oob/*`,
+ * `auth/signing-key/authorize`) only with an entry that targets the document's
+ * `recipient` (`oobRecipientNotTarget` otherwise). The comparison is the
+ * VTA's: the target's DID exactly as the document names it.
  */
 export function chooseTrustTaskSigner(
   asDid: string | undefined,
   holderDid: string,
   entries: readonly SignableEntry[] | null,
+  recipient?: string,
 ): TrustTaskSigner {
   if (!needsVault(asDid, holderDid)) return { kind: "holder" };
   if (entries === null) {
@@ -70,14 +80,21 @@ export function chooseTrustTaskSigner(
       `cannot sign as ${asDid}: this wallet has no route to its VTA to sign with that identity`,
     );
   }
-  const match = entries.find(
+  const held = entries.filter(
     (e) =>
       e.principalDid === asDid &&
       (e.secretKind === "didSelfIssued" || e.secretKind === "didcommPeer"),
   );
-  if (!match) {
+  if (held.length === 0) {
     throw new SignAsUnavailableError(
       `cannot sign as ${asDid}: no identity of that DID is held in this wallet's vault`,
+    );
+  }
+  if (recipient === undefined) return { kind: "vault", entryId: held[0]!.id };
+  const match = held.find((e) => (e.targets ?? []).some((t) => t.kind === "did" && t.did === recipient));
+  if (!match) {
+    throw new SignAsUnavailableError(
+      `cannot sign as ${asDid} for ${recipient}: no entry in this wallet's vault uses that identity there`,
     );
   }
   return { kind: "vault", entryId: match.id };
