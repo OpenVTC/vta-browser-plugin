@@ -32,11 +32,12 @@
 //     proof from the CURRENT key (enrolling where there is none needs
 //     nothing): `{pinProof}` made with the current PIN for a `vtaPin`;
 //     otherwise `{decision}`, a `task-consent/decision/0.2` signed as that
-//     kind approves a grant, over `uvKeyChangeDigest(new enrolment)` — SHA-256
-//     of `UV_KEY_CHANGE_DOMAIN` ‖ JCS(enrolment) — so no grant decision can
-//     ever authorise a key change (VTA `operations::device::
-//     uv_key_change_digest`, docs/02-vta/wallet-sign-in-uv-keys.md "Replacing
-//     a UV key").
+//     kind approves a grant, over `uvKeyChangeDigest(device DID, new
+//     enrolment)` — SHA-256 of `UV_KEY_CHANGE_DOMAIN` ‖ device DID ‖ `|` ‖
+//     JCS(enrolment) — so no grant decision can ever authorise a key change,
+//     and a decision for this device replaces no other device's key (VTA
+//     `operations::device::uv_key_change_digest`,
+//     docs/02-vta/wallet-sign-in-uv-keys.md "Replacing a UV key").
 //
 // The `org.openvtc.*` extension members stand in for registry members that do
 // not exist yet. TODO: replace with generated trust-tasks types once
@@ -82,11 +83,12 @@ export const EXT_UV_KEY = "org.openvtc.uv-key";
  *  is replaced (any kind): `{pinProof}` for a `vtaPin`, `{decision}` for the
  *  rest. See {@link UvKeyChange}. */
 export const EXT_UV_KEY_CHANGE = "org.openvtc.uv-key-change";
-/** Domain prefix hashed before the new enrolment in the digest a key-change
- *  decision approves (`vta_sdk::protocols::device_management::
- *  UV_KEY_CHANGE_DOMAIN`). Keeps a key-change decision from ever matching a
- *  grant's. */
-export const UV_KEY_CHANGE_DOMAIN = "org.openvtc.uv-key-change/v1|";
+/** Domain prefix of the digest a key-change decision approves; the device DID,
+ *  `|` and the new enrolment follow it (`vta_sdk::protocols::
+ *  device_management::UV_KEY_CHANGE_DOMAIN` and `uv_key_change_digest_input`).
+ *  Keeps a key-change decision from ever matching a grant's. `v2` added the
+ *  device DID (SEC-4254, VTI #3059): a `v1` decision no longer verifies. */
+export const UV_KEY_CHANGE_DOMAIN = "org.openvtc.uv-key-change/v2|";
 /** `payload.ext` member of a `device/heartbeat` asking which devices this one
  *  may name as its `remoteApprover`; the response carries
  *  `{approvers: [{did, displayName?, formFactor?}]}` under the same name. */
@@ -321,13 +323,24 @@ export type UvKeyKind = UvKeyEnrolment["kind"];
 
 /**
  * The `payloadDigest` (and `challenge`) of a decision approving `enrolment` as
- * the device's new UV key: `z` + base58btc(sha2-256 multihash of
- * utf8({@link UV_KEY_CHANGE_DOMAIN}) ‖ utf8(JCS(enrolment)))`. `enrolment` is
- * the `org.openvtc.uv-key` value exactly as it will be sent. Byte for byte
+ * device `deviceDid`'s new UV key: `z` + base58btc(sha2-256 multihash of
+ * utf8({@link UV_KEY_CHANGE_DOMAIN}) ‖ utf8(deviceDid) ‖ utf8("|") ‖
+ * utf8(JCS(enrolment)))`. `deviceDid` is the DID the heartbeat carrying the
+ * change is sent as (the holder: the VTA checks the decision against the
+ * heartbeat's authenticated sender); `enrolment` is the `org.openvtc.uv-key`
+ * value exactly as it will be sent. Byte for byte
  * `vta_service::operations::device::uv_key_change_digest`.
+ *
+ * The device DID binds the decision to one device, so two devices enrolled
+ * with one hardware UV key cannot have one decision replace both. A DID never
+ * contains `|`; one that does (or is empty) is refused rather than hashed into
+ * an ambiguous preimage.
  */
-export async function uvKeyChangeDigest(enrolment: UvKeyEnrolment): Promise<string> {
-  const preimage = new TextEncoder().encode(UV_KEY_CHANGE_DOMAIN + jcsCanonicalize(enrolment));
+export async function uvKeyChangeDigest(deviceDid: string, enrolment: UvKeyEnrolment): Promise<string> {
+  if (!deviceDid.startsWith("did:") || deviceDid.includes("|")) {
+    throw new Error("uvKeyChangeDigest: the device DID must be a DID with no '|'");
+  }
+  const preimage = new TextEncoder().encode(UV_KEY_CHANGE_DOMAIN + deviceDid + "|" + jcsCanonicalize(enrolment));
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", preimage as BufferSource));
   return "z" + base58btcEncode(Uint8Array.from([0x12, 0x20, ...digest]));
 }
@@ -335,8 +348,9 @@ export async function uvKeyChangeDigest(enrolment: UvKeyEnrolment): Promise<stri
 /**
  * The current UV key's approval of replacing itself with `enrolment`: a
  * `task-consent/decision/0.2` addressed to the VTA, `decision: approve`,
- * `challenge = payloadDigest = uvKeyChangeDigest(enrolment)`, no evidence,
- * issued and signed (`assertionMethod`) by `signer`.
+ * `challenge = payloadDigest = uvKeyChangeDigest(deviceDid, enrolment)`, no
+ * evidence, issued and signed (`assertionMethod`) by `signer`. `deviceDid` is
+ * this device's own DID — the holder the heartbeat is sent as.
  *
  * Who `signer` must be is the current kind's: the `prfSealedKey` (or
  * `hardwareKey`) itself; for `remoteApprover` the phone, which this wallet
@@ -347,12 +361,14 @@ export async function uvKeyChangeDigest(enrolment: UvKeyEnrolment): Promise<stri
 export async function buildUvKeyChangeDecision(opts: {
   signer: SigningIdentity;
   vtaDid: string;
+  /** The device whose key changes: the heartbeat's sender (the holder). */
+  deviceDid: string;
   enrolment: UvKeyEnrolment;
 }): Promise<TrustTaskEnvelope> {
   return buildUvConsentDecision({
     uvKey: opts.signer,
     vtaDid: opts.vtaDid,
-    payloadDigest: await uvKeyChangeDigest(opts.enrolment),
+    payloadDigest: await uvKeyChangeDigest(opts.deviceDid, opts.enrolment),
   });
 }
 
@@ -455,8 +471,8 @@ export const DEVICE_UV_KEY_CHANGE_DECLINED = "uvKeyChangeDeclined";
 export const DEVICE_UV_KEY_CHANGE_EXPIRED = "uvKeyChangeExpired";
 /** `{remote: true}`: two requests from this device already await the phone. */
 export const DEVICE_UV_KEY_CHANGE_TOO_MANY = "uvKeyChangeTooMany";
-/** `{remote: true}`: another device has a request for an identical enrolment
- *  in flight; retry shortly. */
+/** `{remote: true}`: a concurrent poll from this device raised the request,
+ *  and it has since been answered or lapsed; retry shortly. */
 export const DEVICE_UV_KEY_CHANGE_BUSY = "uvKeyChangeBusy";
 
 const DEVICE_UV_CODES: ReadonlySet<string> = new Set([

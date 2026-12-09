@@ -197,7 +197,10 @@ test("from a passkey to the phone: a decision by the passkey's UV key over the c
   const change = ext(sent[0]!)["org.openvtc.uv-key-change"] as { decision: Record<string, unknown> };
   assert.deepEqual(Object.keys(change), ["decision"]);
   const d = change.decision as { type: string; issuer: string; recipient: string; payload: Record<string, unknown> };
-  const D = await uvKeyChangeDigest(next as never);
+  // Over this browser's own device DID: the holder the heartbeat is sent as.
+  assert.equal((sent[0] as unknown as { issuer: string }).issuer, device.did);
+  const D = await uvKeyChangeDigest(device.did, next as never);
+  assert.notEqual(D, await uvKeyChangeDigest(uvKey.did, next as never), "not the UV key's DID");
   assert.equal(d.type, "https://trusttasks.org/spec/task-consent/decision/0.2");
   assert.equal(d.issuer, uvKey.did, "the current UV key, not the transport key");
   assert.equal(d.recipient, VTA);

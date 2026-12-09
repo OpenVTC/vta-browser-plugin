@@ -254,7 +254,7 @@ test("an expired request says so", async () => {
 test("too many and busy are said in their own words", async () => {
   for (const [code, words] of [
     ["uvKeyChangeTooMany", /already has two changes from this browser waiting/],
-    ["uvKeyChangeBusy", /Another browser is asking your phone for the same change/],
+    ["uvKeyChangeBusy", /Your agent was already asking your phone about this change/],
   ] as const) {
     const { send } = agent([{ vtaDid: A, method: "remoteApprover", approver: PHONE }], (op) =>
       op.op === "remote-change-start" || op.op === "remote-change-poll" ? { ok: false, error: code, code } : undefined,
