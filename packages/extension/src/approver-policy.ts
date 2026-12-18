@@ -384,8 +384,10 @@ export const APPROVER_CONSENT_PREFIX = "approver-consent:";
 export interface ApproverConsentRequest {
   /** `stepUp`: approve one operation. `decision`: vouch for an administrator's
    *  decision on one VTC action. `enrol`: prove possession at enrolment.
-   *  `setup`: create the wallet's approver sealing key (no signature). */
-  kind: "stepUp" | "decision" | "enrol" | "setup";
+   *  `setup`: create the wallet's approver sealing key (no signature).
+   *  `paymentEnrol`: make this wallet's approver one of the member's payment
+   *  approval devices at the community — decided before anything is signed. */
+  kind: "stepUp" | "decision" | "enrol" | "setup" | "paymentEnrol";
   origin: string;
   audience: string;
   approverDid?: string;
@@ -400,6 +402,10 @@ export interface ApproverConsentRequest {
   /** decision only: the VTC's summary of the action, unverified. */
   summary?: string;
   actionId?: string;
+  /** paymentEnrol only: the community as the member's wallet names it, and the
+   *  label the page suggested for the device (page-supplied, unverified). */
+  communityName?: string;
+  label?: string;
   /** stepUp only: the step-up came through a `step-up` trigger link
    *  (VTI-LNK-130), not from a page. The request and its `reason` were then
    *  signed by the community itself, and `identityLabel` is the wallet's own

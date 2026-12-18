@@ -45,6 +45,7 @@ export type BridgeMethod =
   | "rooms"
   | "directory"
   | "git"
+  | "payments"
   | "elections"
   | "notifications";
 
@@ -3071,6 +3072,41 @@ export type RuntimeGitPageResponse =
   | { ok: true; result: PageGitLinkView | PageGitUnlinkView }
   | PageFailure;
 
+// ─── A member's payment approval device for a page: `window.vtaWallet.payments` ─
+//
+// `payments/community/approvers/enrol/{start,finish}/0.1` (the draft
+// `payments/*` family): this wallet's approver for the community becomes a
+// device that approves the member's own payments with the community's cards. A
+// portal sign-in key may never enrol one — the device is what guards a payment
+// against that key — so the page asks, the person approves with the approver's
+// gesture in the wallet's own window, and the wallet signs both documents as the
+// member. The background refuses unless the page's browser-attested origin is
+// the origin of `hostDid`'s `SignInPortal` (`payments-page.ts`).
+
+/** page → background, through the content script: one payments operation. */
+export const RUNTIME_PAYMENTS_PAGE = "vta-wallet/payments-page" as const;
+
+/** `member` is the DID the page says is signed in: a hint among the identities
+ *  the wallet holds for this community. `label` names the device for the
+ *  member's own list (1–64 characters). */
+export type PaymentsPageOp = { op: "enrolApprover"; hostDid: string; member?: string; label?: string };
+
+export interface RuntimePaymentsPageRequest {
+  type: typeof RUNTIME_PAYMENTS_PAGE;
+  /** Overwritten by the background with the browser-attested one. */
+  origin: string;
+  params: PaymentsPageOp;
+}
+
+/** The device the community bound, as the member's own list shows it. */
+export interface PagePaymentApproverView {
+  approverDid: string;
+  label?: string;
+  enrolledAt: string;
+}
+
+export type RuntimePaymentsPageResponse = { ok: true; result: PagePaymentApproverView } | PageFailure;
+
 // ─── A member's elections for a page: `window.vtaWallet.elections` ─────────
 //
 // The community's portal lists and shows its elections, and asks the wallet to
@@ -3301,6 +3337,7 @@ export const PAGE_FACING_RUNTIME_TYPES = [
   RUNTIME_ROOMS_PAGE,
   RUNTIME_DIRECTORY_PAGE,
   RUNTIME_GIT_PAGE,
+  RUNTIME_PAYMENTS_PAGE,
   RUNTIME_ELECTIONS_PAGE,
   RUNTIME_NOTIFICATIONS_PAGE,
   // Not a provider method: the content script's own click listener sends it
@@ -4050,6 +4087,39 @@ export interface OffscreenGitPageRequest {
 }
 
 export type OffscreenGitPageResponse = { ok: true; result: unknown } | { ok: false; error: string; code?: string };
+
+/** background → offscreen: the payments work behind a page's call. The
+ *  approver's statement is signed by `OFFSCREEN_STEP_UP_APPROVER`'s
+ *  `sign-enrol`, between `start` and `finish`. */
+export const OFFSCREEN_PAYMENTS_PAGE = "offscreen/payments-page" as const;
+
+export type OffscreenPaymentsPageOp =
+  /** The community's portal origin and Trust-Task endpoint, from its verified DID document. */
+  | { op: "portal"; hostDid: string }
+  /** The identities the member signs in with at this community, with its name. */
+  | { op: "members"; hostDid: string }
+  /** Sign `approvers/enrol/start` as the member and send it. */
+  | { op: "start"; hostDid: string; member: string }
+  /** Sign `approvers/enrol/finish` as the member, carrying the device's statement, and send it. */
+  | {
+      op: "finish";
+      hostDid: string;
+      member: string;
+      enrollmentId: string;
+      approverDid: string;
+      statement: Record<string, unknown>;
+      label?: string;
+    };
+
+export interface OffscreenPaymentsPageRequest {
+  target: typeof OFFSCREEN_TARGET;
+  type: typeof OFFSCREEN_PAYMENTS_PAGE;
+  vtaDid: string;
+  restBaseUrl?: string;
+  params: OffscreenPaymentsPageOp;
+}
+
+export type OffscreenPaymentsPageResponse = { ok: true; result: unknown } | { ok: false; error: string; code?: string };
 
 /** background → offscreen: the elections work behind a page's call, after the
  *  background checked the page is the community's portal (and, for a ticket or

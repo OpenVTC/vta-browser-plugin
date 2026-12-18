@@ -2,6 +2,9 @@
 version = 1
 registry = "https://trusttasks.org"
 
+[sources.affinidi]
+path = "payments-registry"
+
 [[task]]
 slug = "acl/change-role"
 version = "0.3"
@@ -2047,3 +2050,17 @@ slug = "vtc/rooms/offers/list"
 version = "0.4"
 type_uri = "https://trusttasks.org/spec/vtc/rooms/offers/list/0.4"
 digest = "sha256:aa3618469b8bcfeda1084a4868a170743c3b3c762411f610e2617b11234cf65d"
+
+[[task]]
+source = "affinidi"
+slug = "payments/community/approvers/enrol/finish"
+version = "0.1"
+type_uri = "https://trust-tasks.affinidi.com/spec/payments/community/approvers/enrol/finish/0.1"
+digest = "sha256:910fb5ff12ca7d227ac2076723a51f9cc9d427d90f270be82a1eec31d94234a9"
+
+[[task]]
+source = "affinidi"
+slug = "payments/community/approvers/enrol/start"
+version = "0.1"
+type_uri = "https://trust-tasks.affinidi.com/spec/payments/community/approvers/enrol/start/0.1"
+digest = "sha256:7b7ee9647f673efbcffa3b01498586b80e3beab29228da5c820d0b1d2db55ee5"

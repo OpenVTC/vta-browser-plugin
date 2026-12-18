@@ -13,6 +13,7 @@ export * from "./directory-disclosure.js";
 export * from "./directory-card.js";
 export * from "./directory-present.js";
 export * from "./forge-account.js";
+export * from "./payment-approver.js";
 export * from "./elections.js";
 export * from "./step-up-handoff.js";
 export * from "./invitation-answer.js";

@@ -2,7 +2,7 @@
 
 Every `window.vtaWallet.*` call rejects with the same kind of error, on every
 channel: `elections`, `rooms` (including `rooms.getFile` / `rooms.putFile`),
-`directory`, `git`, and the top-level methods.
+`directory`, `git`, `payments`, and the top-level methods.
 
 ```ts
 interface VtaWalletError extends Error {

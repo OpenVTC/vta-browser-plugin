@@ -28,3 +28,6 @@ packages/extension/release/
 # (jwk.d), so must never be committed.
 packages/core/.*-holder.json
 packages/core/*-test.mjs
+
+# The draft payments/* registry scripts/pin-payments-drafts.sh builds.
+packages/core/payments-registry/

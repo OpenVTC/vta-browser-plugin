@@ -1,6 +1,11 @@
 version = 1
 registry = "https://trusttasks.org"
 
+# The draft payments/* family (VTI payments branch), built by
+# scripts/pin-payments-drafts.sh. Provisional, until the family has its own repository.
+[sources.affinidi]
+path = "payments-registry"
+
 [tasks]
 "acl/change-role" = "0.3"
 "acl/grant" = "0.3"
@@ -9,6 +14,8 @@ registry = "https://trusttasks.org"
 "acl/show" = "0.3"
 "acl/swap-key" = "0.1"
 "acl/update" = "0.3"
+"affinidi:payments/community/approvers/enrol/finish" = "0.1"
+"affinidi:payments/community/approvers/enrol/start" = "0.1"
 "audit/list" = "0.2"
 "auth/authenticate" = "0.3"
 "auth/challenge" = "0.1"

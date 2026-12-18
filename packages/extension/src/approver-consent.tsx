@@ -33,6 +33,7 @@ import {
   type ApproverConsentRequest,
 } from "./approver-policy.js";
 import { runStepUpApproverCeremony } from "./webauthn-prf-unlock.js";
+import { displayText } from "./prompt-text.js";
 import { Did } from "./ui.js";
 
 function taskLabel(typeUri: string): string {
@@ -112,6 +113,8 @@ export function ApproverConsent({
           : "Approve this action, vouched for by your approver?"
         : request.kind === "enrol"
         ? "Enrol this wallet's approver?"
+        : request.kind === "paymentEnrol"
+        ? `Approve your payments at ${request.communityName ?? "this community"} from this wallet?`
         : "Set up step-up approval in this wallet?";
 
   return (
@@ -276,6 +279,26 @@ export function ApproverConsent({
             This proves to the community that this wallet holds the approver below, so it can be
             bound to you as a step-up factor. Bound to{" "}
             <code style={{ fontSize: 11, wordBreak: "break-all" }}>{request.boundTo}</code>.
+          </div>
+        ) : null}
+
+        {request.kind === "paymentEnrol" ? (
+          <div style={{ color: "var(--w-muted)", lineHeight: 1.45 }} data-testid="payment-enrol-meaning">
+            <p style={{ margin: "0 0 6px" }}>
+              When you pay with one of the community&rsquo;s cards from its portal, it will ask for your
+              approval here, and pays only after you give it. This approves your own payments and nothing
+              else: never an administrator&rsquo;s act.
+            </p>
+            <p style={{ margin: "0 0 6px" }}>
+              The wallet signs the enrolment as you, and this wallet&rsquo;s approver proves it holds its
+              key. You can remove it from the portal at any time; once removed it is never used again.
+            </p>
+            {request.label ? (
+              <p style={{ margin: 0 }}>
+                Named in your list as <strong>{displayText(request.label)}</strong> (the page&rsquo;s
+                suggestion).
+              </p>
+            ) : null}
           </div>
         ) : null}
 

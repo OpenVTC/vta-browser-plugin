@@ -224,7 +224,7 @@ before changing code in that area**, and update the doc when the rule changes.
 | [`elections.md`](docs/invariants/elections.md) | `window.vtaWallet.elections.*`, `elections-page*.ts`, `election-consent.tsx`. The page never sees a choice. |
 | [`notifications.md`](docs/invariants/notifications.md) | `@openvtc/pnm-core/notifications`, `panes/notifications.tsx`, `window.vtaWallet.notifications.*`. |
 | [`calendar.md`](docs/invariants/calendar.md) | `panes/calendar*.tsx`, `findtime`, `hosted-events`, connectors / connect wizard / connector help. Feed addresses and OAuth codes are never kept. |
-| [`step-up-and-pasted-links.md`](docs/invariants/step-up-and-pasted-links.md) | Step-up approvers (`approverIdentity`, `approveStepUp`, `approveDecision`, `approver-policy.ts`), step-up links, pasted sign-in codes (`RUNTIME_PASTED_LINK`). |
+| [`step-up-and-pasted-links.md`](docs/invariants/step-up-and-pasted-links.md) | Step-up approvers (`approverIdentity`, `approveStepUp`, `approveDecision`, `approver-policy.ts`), step-up links, pasted sign-in codes (`RUNTIME_PASTED_LINK`), payment approval devices (`window.vtaWallet.payments.*`, `payments-page*.ts`). |
 
 Cross-cutting rules that hold across these areas:
 

@@ -235,6 +235,7 @@ import { runRoomsPageOp } from "./room-page-offscreen.js";
 import { runDirectoryPageOp } from "./directory-page-offscreen.js";
 import { runNotificationsPageOp } from "./notifications-page-offscreen.js";
 import { runGitPageOp } from "./git-page-offscreen.js";
+import { runPaymentsPageOp } from "./payments-page-offscreen.js";
 import { runElectionsPageOp } from "./elections-page-offscreen.js";
 import { pageFailure } from "./page-error.js";
 import { OfferOpError, runRoomOffersOp } from "./room-offers-offscreen.js";
@@ -254,6 +255,9 @@ import {
   type OffscreenNotificationsPageRequest,
   type OffscreenNotificationsPageResponse,
   OFFSCREEN_GIT_PAGE,
+  OFFSCREEN_PAYMENTS_PAGE,
+  type OffscreenPaymentsPageRequest,
+  type OffscreenPaymentsPageResponse,
   OFFSCREEN_ELECTIONS_PAGE,
   type OffscreenElectionsPageRequest,
   type OffscreenElectionsPageResponse,
@@ -804,6 +808,29 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       // The error's code rides along, read off the error here — the one place
       // its class is still known (`page-error.ts`).
       .catch((e: unknown) => sendResponse(pageFailure(e) satisfies OffscreenElectionsPageResponse));
+    return true; // async sendResponse
+  }
+  if (msg.type === OFFSCREEN_PAYMENTS_PAGE) {
+    // Only the background sends this, after checking the page is the
+    // community's portal and the person approved (`payments-page.ts`).
+    if (!isExtensionContextSender(sender)) {
+      sendResponse({ ok: false, error: "payments work is asked for by the wallet" } satisfies OffscreenPaymentsPageResponse);
+      return false;
+    }
+    const req = message as OffscreenPaymentsPageRequest;
+    runPaymentsPageOp(
+      {
+        async agent(vtaDid, restBaseUrl) {
+          const { session, holder, service } = await getVtaSession(vtaDid, restBaseUrl);
+          return { sender: session, holder, service };
+        },
+        identities: (vtaDid, restBaseUrl) => listSelfIssued(vtaDid, restBaseUrl),
+      },
+      { vtaDid: req.vtaDid, ...(req.restBaseUrl ? { restBaseUrl: req.restBaseUrl } : {}) },
+      req.params,
+    )
+      .then((result) => sendResponse({ ok: true, result } satisfies OffscreenPaymentsPageResponse))
+      .catch((e: unknown) => sendResponse(pageFailure(e) satisfies OffscreenPaymentsPageResponse));
     return true; // async sendResponse
   }
   if (msg.type === OFFSCREEN_GIT_PAGE) {

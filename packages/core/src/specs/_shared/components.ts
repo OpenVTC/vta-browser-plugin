@@ -428,6 +428,10 @@ export type GroupId = string;
  */
 export type HeadVersion = number;
 /**
+ * An RFC 3339 instant.
+ */
+export type Instant = string;
+/**
  * Who may ask the community to introduce them to this member. `anyone`: any active member who can find the entry. `groups`: only members who share a community group with them. `connections`: only members holding an attributed, in-force verified relationship with them. `off`: nobody. A refused introduction is never reported to its sender.
  */
 export type Introductions = "anyone" | "groups" | "connections" | "off";
@@ -559,6 +563,14 @@ export type Origin = string;
  * A partner community, by its DID: a community that is a member of this one, or with which it holds a relationship in force (VTI-EVT-130).
  */
 export type PartnerDid = string;
+/**
+ * A member's payment approver: an Ed25519 did:key held on a device of the member's, distinct from the member's DID and every key the member signs with. It answers the member's own payment step-ups at one Community and nothing else.
+ */
+export type PaymentApproverDid = string;
+/**
+ * The member's name for where the approver lives, e.g. "Keyring — phone". Untrusted text, shown as the member's.
+ */
+export type PaymentApproverLabel = string;
 /**
  * What the room is to the member, in a sentence or a short paragraph. Line breaks and tabs are allowed; other control characters are not.
  */
@@ -4810,6 +4822,21 @@ export interface PasskeyVerificationMethod {
    * Optional operator-supplied human-readable label (e.g. "MacBook Touch ID"). Informational; not authoritative and not a security input.
    */
   label?: string;
+}
+/**
+ * One of a member's payment approvers, as the member sees it.
+ */
+export interface PaymentApprover {
+  approverDid: PaymentApproverDid;
+  label?: PaymentApproverLabel;
+  /**
+   * When it was enrolled.
+   */
+  enrolledAt: Instant;
+  /**
+   * When it last answered a payment step-up. Absent when it never has.
+   */
+  lastUsedAt?: Instant;
 }
 /**
  * The share of one queue attributable to one counterparty: in a send queue, the recipient; in a receive queue, the sender.

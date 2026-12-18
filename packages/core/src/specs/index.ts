@@ -343,6 +343,7 @@ export * as VtcMembersVmc_v0_1 from "./vtc/members/vmc/0.1/payload.js";
 export * as VtcRoomsMembershipsList_v0_2 from "./vtc/rooms/memberships/list/0.2/payload.js";
 export * as VtcRoomsOffersAccept_v0_1 from "./vtc/rooms/offers/accept/0.1/payload.js";
 export * as VtcRoomsOffersList_v0_4 from "./vtc/rooms/offers/list/0.4/payload.js";
+export * as Affinidi from "./affinidi/index.js";
 
 export { EXTENDS_BY_TYPE_URI };
 

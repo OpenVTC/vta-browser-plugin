@@ -41,6 +41,8 @@ import type {
   PageVerifiedFieldsView,
   GitPageOp,
   PageGitLinkView,
+  PagePaymentApproverView,
+  PaymentsPageOp,
   ElectionsPageOp,
   PageElection,
   PageElectionView,
@@ -226,6 +228,13 @@ interface VtaWallet {
    *  signs as them, and for a link opens the forge's page and shows any code in
    *  its own window; the page gets the link's id to follow it, never the code. */
   git: VtaWalletGit;
+  /** The member's payment approval device at the community, for its own portal
+   *  (`payments/community/approvers/enrol/*`). Refused unless this page's
+   *  origin is the `SignInPortal` of `hostDid`'s DID document. The person
+   *  approves with the approver's gesture in the wallet's own window; the
+   *  wallet signs as the member and enrols this wallet's approver for the
+   *  community, which then approves only the member's own card payments. */
+  payments: VtaWalletPayments;
   /** The member's elections at the community, for its own portal
    *  (`vtc/elections/*` through the member's VTA). Refused unless this page's
    *  origin is the `SignInPortal` of `hostDid`'s DID document. Taking a ticket
@@ -286,6 +295,13 @@ export interface VtaWalletElections {
    *  the wallet's own window; this resolves when it closes, telling the page
    *  nothing — not even whether the member voted. */
   checkVote(p: { hostDid: string; electionId: string; member?: string; memberOf?: string }): Promise<PageCheckVoteView>;
+}
+
+/** `window.vtaWallet.payments`. */
+export interface VtaWalletPayments {
+  /** Enrol this wallet as one of the member's payment approval devices at
+   *  `hostDid`. `label` names it in the member's list (1–64 characters). */
+  enrolApprover(p: { hostDid: string; member?: string; label?: string }): Promise<PagePaymentApproverView>;
 }
 
 /** `window.vtaWallet.git`. */
@@ -573,6 +589,7 @@ function call<T>(
     | RoomsPageOp
     | DirectoryPageOp
     | GitPageOp
+    | PaymentsPageOp
     | ElectionsPageOp
     | NotificationsPageOp
     | Record<string, never>,
@@ -937,6 +954,15 @@ if (!window.vtaWallet) {
           forge: p.forge,
           ...(p.accountId !== undefined ? { accountId: p.accountId } : {}),
           ...(p.member !== undefined ? { member: p.member } : {}),
+        }),
+    },
+    payments: {
+      enrolApprover: (p) =>
+        call<PagePaymentApproverView>("payments", {
+          op: "enrolApprover",
+          hostDid: p.hostDid,
+          ...(p.member !== undefined ? { member: p.member } : {}),
+          ...(p.label !== undefined ? { label: p.label } : {}),
         }),
     },
     elections: {

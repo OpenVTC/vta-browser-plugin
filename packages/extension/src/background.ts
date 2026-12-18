@@ -62,6 +62,7 @@ import {
   type MarksGrant,
 } from "./directory-page.js";
 import { GIT_CONSENT_PREFIX, GitPageGates, type GitConsentView } from "./git-page.js";
+import { PaymentsPageGates } from "./payments-page.js";
 import {
   NOTIFICATION_CONSENT_PREFIX,
   NotificationsPageGates,
@@ -217,6 +218,10 @@ import {
   OFFSCREEN_GIT_PAGE,
   type OffscreenGitPageResponse,
   type RuntimeGitPageRequest,
+  RUNTIME_PAYMENTS_PAGE,
+  OFFSCREEN_PAYMENTS_PAGE,
+  type OffscreenPaymentsPageResponse,
+  type RuntimePaymentsPageRequest,
   RUNTIME_ELECTIONS_PAGE,
   OFFSCREEN_ELECTIONS_PAGE,
   type OffscreenElectionsPageResponse,
@@ -3258,6 +3263,41 @@ async function handleAttestApprover(
   };
 }
 
+// Enrolling this wallet's approver as one of the member's payment approval
+// devices from the community's portal. The gates — the page is the portal by
+// the community's DID document, the member is one of the wallet's identities
+// there, and the person decides with the approver's gesture before anything is
+// signed — are `payments-page.ts`; this wires them up.
+const paymentsPageGates = new PaymentsPageGates({
+  async active(origin) {
+    const active = await siteConnection(origin);
+    if (!active.ok) return { ok: false, error: active.error, code: "notConnected" };
+    return {
+      ok: true,
+      vta: { vtaDid: active.conn.vtaDid, ...(active.conn.restBaseUrl ? { restBaseUrl: active.conn.restBaseUrl } : {}) },
+    };
+  },
+  async offscreen(vta, params) {
+    await ensureOffscreenDocument();
+    const reply = (await chrome.runtime.sendMessage({
+      target: OFFSCREEN_TARGET,
+      type: OFFSCREEN_PAYMENTS_PAGE,
+      vtaDid: vta.vtaDid,
+      ...(vta.restBaseUrl ? { restBaseUrl: vta.restBaseUrl } : {}),
+      params,
+    })) as OffscreenPaymentsPageResponse | undefined;
+    return reply ?? { ok: false, error: "the offscreen document did not answer", code: "walletUnavailable" };
+  },
+  canReach: (url) => hasOriginPermission(url),
+  async approverDid(audience) {
+    const known = await stepUpApproverOp({ op: "identity", audience });
+    return known.ok ? String(known.result.approverDid) : undefined;
+  },
+  prompt: requestApproverConsent,
+  signEnrol: (params, prfOutputB64u) => stepUpApproverOp({ op: "sign-enrol", params, prfOutputB64u }),
+  now: () => Date.now(),
+});
+
 // A VTC administrator's own approver vouching for their task-consent decision
 // on one action (attest/0.1, `purpose: decision`). Same shape as a step-up:
 // pinned audience, every check before a prompt (the approver exists for this
@@ -4810,6 +4850,16 @@ function routeRuntimeMessage(
     const req = message as RuntimeNotificationsPageRequest;
     // `origin` was overwritten above with the browser-attested one.
     notificationsPageGates
+      .handle(req.origin, req.params)
+      .then(sendResponse)
+      .catch((e: unknown) => sendResponse(pageFailure(e)));
+    return true; // async sendResponse
+  }
+
+  if (msgType === RUNTIME_PAYMENTS_PAGE) {
+    const req = message as RuntimePaymentsPageRequest;
+    // `origin` was overwritten above with the browser-attested one.
+    paymentsPageGates
       .handle(req.origin, req.params)
       .then(sendResponse)
       .catch((e: unknown) => sendResponse(pageFailure(e)));

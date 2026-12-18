@@ -45,6 +45,14 @@ const MEDIATOR_SERVED =
 
 const NOT_IN_SDK = [
   {
+    prefix: "https://trust-tasks.affinidi.com/spec/payments/community/approvers/enrol/",
+    why:
+      "A member's payment approval device at a community (vtc/payment-approver.ts): " +
+      "enrol/start and enrol/finish go to the community's VTC, signed as the member through " +
+      "vault/sign-trust-task. The VTC, not the VTA, is the counterparty, so vta-sdk carries no " +
+      "constant for them. They are the draft payments/* family (authority trust-tasks.affinidi.com).",
+  },
+  {
     prefix: "https://trusttasks.org/spec/vtc/directory/",
     why:
       "A member's own directory card (vtc/directory-card.ts): card/show, fields/list and " +

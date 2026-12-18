@@ -52,6 +52,7 @@ const RUNTIME_WALLET_READY = "vta-wallet/wallet-ready";
 const RUNTIME_ROOMS_PAGE = "vta-wallet/rooms-page";
 const RUNTIME_DIRECTORY_PAGE = "vta-wallet/directory-page";
 const RUNTIME_GIT_PAGE = "vta-wallet/git-page";
+const RUNTIME_PAYMENTS_PAGE = "vta-wallet/payments-page";
 const RUNTIME_ELECTIONS_PAGE = "vta-wallet/elections-page";
 const RUNTIME_NOTIFICATIONS_PAGE = "vta-wallet/notifications-page";
 const ROOM_FILES_PAGE_PORT = "vta-wallet/room-files-page";
@@ -90,6 +91,7 @@ const RUNTIME_TYPE_BY_METHOD: Record<BridgeMethod, string> = {
   rooms: RUNTIME_ROOMS_PAGE,
   directory: RUNTIME_DIRECTORY_PAGE,
   git: RUNTIME_GIT_PAGE,
+  payments: RUNTIME_PAYMENTS_PAGE,
   elections: RUNTIME_ELECTIONS_PAGE,
   notifications: RUNTIME_NOTIFICATIONS_PAGE,
 };

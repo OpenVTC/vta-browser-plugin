@@ -225,3 +225,44 @@ authority on a click); letting the window supply or change the document;
 computing the digest over anything but the document sent; or returning the
 signed authorization to the window. `extension/tests/key-authorization-flows.test.mts`,
 `sign-in-view.render.test.mts` and `core/tests/vault.sign-oob.mjs` pin these.
+
+# A payment approval device: the community's approver, for the member's own payments
+
+`window.vtaWallet.payments.enrolApprover({ hostDid, member?, label? })`
+(`payments-page.ts`, `payments-page-offscreen.ts`; the draft
+`payments/community/approvers/enrol/{start,finish}/0.1`, pinned from VTI's
+`payments` branch by `scripts/pin-payments-drafts.sh`) makes this wallet's
+approver for a community one of the member's **payment approval devices**
+there. The community then offers it on the member's own card payments from its
+portal, and the existing `approveStepUp` and `step-up` link paths answer them
+unchanged. It never answers an administrative act at the community.
+
+- **The gates are the portal channels'**: the page is `hostDid`'s
+  `SignInPortal` by its verified DID document, the wallet may reach the
+  endpoint, and the member is one of the wallet's own identities there
+  (`member` only picks among them).
+- **The person decides first**, on the approver prompt (`kind: "paymentEnrol"`)
+  with the approver's gesture, **before anything is signed**: the gesture
+  unseals the approver and does not depend on the challenge the community
+  issues next. A closed window or no PRF output signs nothing and sends
+  nothing.
+- **Then, in order**: `enrol/start` signed as the member (never a portal sign-in
+  key: the device is what guards a payment against that key); the approver's
+  `enrol` statement over that challenge, bound to the enrolment id
+  (`sign-enrol`, the same as `attestApprover`'s); `enrol/finish` signed as the
+  member carrying it unchanged. `start`'s `audience` must be `hostDid`, and
+  `finish`'s answer must name the device enrolled.
+- **The key is the wallet's, by the audience**, never named by the page. When
+  the wallet had one already, the device shown is the device enrolled, or
+  nothing is sent.
+
+The community allows one rebinding of such a key: enrolled again as the same
+member's step-up approver (an invite, say, once they are an administrator). It
+is never bound to another identity, and a removed one is never bound again —
+`approverAlreadyBound` then, which the page hears by that code.
+
+**What breaks it:** signing `start` before the person decides; letting a page
+name the approver or the member beyond picking among the wallet's identities;
+signing either document with anything but the member's own identity; or
+treating a payment device as an answer to anything but the member's own
+payment. `extension/tests/payments-page.test.mts` pins these.
