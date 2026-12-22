@@ -33,7 +33,11 @@ invisibly.
 **The purpose is chosen by type, in the same place.** `signOutboundTask`
 passes `proofPurposeForDocumentType(envelope.type)` (`trust-tasks/purpose.ts`)
 to the signer: `authentication` for an operational document, `assertionMethod`
-for the attestation types in `ATTESTATION_SLUGS`. That is the VTA's own rule,
+for the attestation types in `ATTESTATION_SLUGS` — by version
+(`ASSERTION_METHOD_VERSIONS`: grant 0.1–0.4, approve-response 0.1–0.7,
+decision 0.1–0.2, confirm/response 0.1); the later approval versions (grant
+0.5, approve-response 0.8, decision 0.3), which an identity at key assurance
+level 2 or 3 signs with its operational key, are `authentication`. That is the VTA's own rule,
 and the VTA, the VTC and the did-hosting RP check it on what they receive (VTI
 #1740, affinidi-webvh-service #213). Do not add a second table: a channel, a
 signer and the page-facing `signTrustTask` all read the one rule.

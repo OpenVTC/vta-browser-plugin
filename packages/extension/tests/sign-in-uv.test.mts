@@ -27,6 +27,7 @@ import {
   enrolPhone,
   enrolPin,
   pinConsent,
+  pinUserVerification,
   recordPrfEnrolment,
   recoverEnrolment,
   uvEnrolment,
@@ -133,6 +134,40 @@ test("a PIN approval: a decision by this device over D, and a signature over 'or
   // With K in hand (just set), the same proof without deriving again.
   const again = (await pinConsent(deps, VTA, undefined, VTA, "ignored", "zQmD", new Uint8Array(K))) as { pinProof: string };
   assert.equal(again.pinProof, consent.pinProof);
+});
+
+test("a level-2 PIN approval: decision/0.3 by this device, evidence pin over the decision/0.3 PIN message, fresh, never the PIN", async () => {
+  const { deps, sent } = fake();
+  const { key: K } = await enrolPin(deps, VTA, undefined, "246810");
+  const verifier = ext(sent[0]!)["org.openvtc.uv-key"]!.verifier as string;
+  const decision = (await pinUserVerification(deps, VTA, undefined, VTA, "246810", "zQmD")) as unknown as {
+    type: string;
+    issuer: string;
+    recipient: string;
+    issuedAt: string;
+    expiresAt: string;
+    payload: { challenge: string; payloadDigest: string; decision: string; evidence: { kind: string; proof: string } };
+  };
+  assert.equal(decision.type, "https://trusttasks.org/spec/task-consent/decision/0.3");
+  assert.equal(decision.issuer, device.did, "the device's transport key");
+  assert.equal(decision.recipient, VTA);
+  assert.equal(Date.parse(decision.issuedAt), 1000, "issued now");
+  assert.ok(Date.parse(decision.expiresAt) > 1000, "with an expiry");
+  assert.equal(decision.payload.challenge, "zQmD");
+  assert.equal(decision.payload.payloadDigest, "zQmD");
+  assert.equal(decision.payload.decision, "approve");
+  assert.equal(decision.payload.evidence.kind, "pin");
+  // The VTA's `decision_pin_message`: prefix | recipient | challenge | payloadDigest.
+  assert.ok(provenBy(verifier, `task-consent/decision/0.3/pin|${VTA}|zQmD|zQmD`, decision.payload.evidence.proof));
+  assert.ok(!JSON.stringify(decision).includes("246810"), "the PIN itself is never in it");
+  assert.equal((await verifyTrustTaskProof(decision as never, { expectedProofPurpose: "authentication" })).verified, true);
+  // With K in hand (just set), the same proof without deriving again.
+  const again = (await pinUserVerification(deps, VTA, undefined, VTA, "ignored", "zQmD", new Uint8Array(K))) as unknown as {
+    payload: { evidence: { proof: string } };
+  };
+  assert.equal(again.payload.evidence.proof, decision.payload.evidence.proof);
+  // A PIN shorter than six is refused at use too.
+  await assert.rejects(pinUserVerification(deps, VTA, undefined, VTA, "12345", "zQmD"));
 });
 
 test("changing the PIN carries the current PIN's change proof over the new enrolment", async () => {

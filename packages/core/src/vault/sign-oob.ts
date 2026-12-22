@@ -39,6 +39,30 @@
 //     `operations::device::uv_key_change_digest`,
 //     docs/02-vta/wallet-sign-in-uv-keys.md "Replacing a UV key").
 //
+// A principal at key assurance level 2 or 3 approves a different way
+// (`vault/sign-trust-task/0.4`, item 7a; the VTA's
+// `operations::vault::user_verification`):
+//
+//   - The grant is `auth/oob/grant/0.5`, signed for `authentication` with the
+//     principal's operational key. The VTA signs it only on the principal's
+//     user verification for exactly that envelope, carried in the request's
+//     `userVerification` member (form 1): a `task-consent/decision/0.3`
+//     addressed to the VTA, fresh (`issuedAt`, `expiresAt`), `approve`, with
+//     `challenge` = `payloadDigest` = the SHA-256 multihash (base58btc
+//     multibase) of the RFC 8785 form of `unsignedEnvelope`
+//     ({@link userVerificationDigest}), proved by the device's UV key
+//     (`prfSealedKey`, no evidence) or by the device's transport key with
+//     `evidence: {kind: "pin", proof}` (`uv-pin.ts`, `decisionPinProof`).
+//     Form 2 (`{remote: true}`) is refused by the VTA for now
+//     (`userVerificationFactorRefused`), so this wallet never sends it.
+//   - 0.4 is `Keyed` (`vta_sdk::retry_safety`): the request carries a
+//     top-level `idempotencyKey`, held with the payload it was made for, so a
+//     resend after a lost reply carries the same body under the same key and
+//     the VTA replays the signature it made, rather than refusing the spent
+//     decision (`userVerificationSpent`).
+//   - A refusal is `notSignable` with `details.reason`
+//     ({@link vaultSignRefusal}).
+//
 // The `org.openvtc.*` extension members stand in for registry members that do
 // not exist yet. TODO: replace with generated trust-tasks types once
 // `vault/sign-trust-task` carries a consent member and `device/*` a UV key.
@@ -62,6 +86,17 @@ import {
   TYPE_URI as TASK_CONSENT_DECISION,
   type TaskConsentDecisionPayload,
 } from "../specs/task-consent/decision/0.2/payload.js";
+import {
+  TYPE_URI as TASK_CONSENT_DECISION_V0_3,
+  type TaskConsentDecisionPayload as TaskConsentDecisionPayloadV0_3,
+} from "../specs/task-consent/decision/0.3/payload.js";
+import {
+  TYPE_URI as TASK_VAULT_SIGN_TRUST_TASK_V0_4,
+  RESPONSE_TYPE_URI as TASK_VAULT_SIGN_TRUST_TASK_V0_4_RESPONSE,
+  type VaultSignTrustTaskPayload as VaultSignTrustTaskPayloadV0_4,
+} from "../specs/vault/sign-trust-task/0.4/payload.js";
+import { proofPurposeForDocumentType } from "../trust-tasks/purpose.js";
+import { VtaClientError } from "../vta/errors.js";
 import {
   TYPE_URI as DEVICE_HEARTBEAT,
   RESPONSE_TYPE_URI as DEVICE_HEARTBEAT_RESPONSE,
@@ -213,6 +248,187 @@ async function sendSignWithConsent(
     operationLabel: `vault/sign-trust-task/0.2 (${what})`,
   });
   return wire.signedEnvelope;
+}
+
+// ── Item 7a: vault/sign-trust-task/0.4 with user verification ─────────────
+
+/** How long a user-verification decision stays acceptable: its `expiresAt`
+ *  is this far after its `issuedAt`. Well inside the VTA's 300 s acceptance
+ *  window, and long enough for one signature and a resend. */
+export const USER_VERIFICATION_LIFETIME_MS = 120_000;
+
+/**
+ * The digest a user-verification decision binds to `unsignedEnvelope`: the
+ * SHA-256 of its RFC 8785 form, as a sha2-256 multihash in base58btc
+ * multibase (`z…`). Byte for byte the VTA's
+ * `user_verification::envelope_digest` encoded as `sha256_digest_multibase`;
+ * the same value as `grantDigest` in `vtc/oob-sign-in.ts` for a grant.
+ */
+export async function userVerificationDigest(unsignedEnvelope: unknown): Promise<string> {
+  const digest = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(jcsCanonicalize(unsignedEnvelope)) as BufferSource),
+  );
+  return "z" + base58btcEncode(Uint8Array.from([0x12, 0x20, ...digest]));
+}
+
+/** decision/0.3 `evidence` a user-verification decision may carry: a PIN the
+ *  VTA checks. The proof is the PIN seed's signature over the decision/0.3
+ *  PIN message (`decisionPinProof`); it is never kept or logged. */
+export type UserVerificationEvidence = { kind: "pin"; proof: string };
+
+/**
+ * Item 7a form 1: the principal's user verification of one envelope, a
+ * `task-consent/decision/0.3` addressed to the VTA, `approve`, `challenge` =
+ * `payloadDigest` = {@link userVerificationDigest} of the envelope, fresh
+ * (`issuedAt` now, `expiresAt` {@link USER_VERIFICATION_LIFETIME_MS} on),
+ * signed for `authentication` (decision 0.3's purpose) by `signer`:
+ *
+ *   - the device's UV key (`prfSealedKey`), with no evidence; or
+ *   - the device's transport key (the holder) with `evidence` `pin`.
+ */
+export async function buildUserVerificationDecision(opts: {
+  signer: SigningIdentity;
+  /** The VTA's DID: the decision's `recipient`. */
+  vtaDid: string;
+  /** {@link userVerificationDigest} of the envelope being approved. */
+  payloadDigest: string;
+  evidence?: UserVerificationEvidence;
+  /** Epoch ms; defaults to now. */
+  now?: number;
+}): Promise<TrustTaskEnvelope> {
+  const payload: TaskConsentDecisionPayloadV0_3 = {
+    challenge: opts.payloadDigest,
+    payloadDigest: opts.payloadDigest,
+    decision: "approve",
+    ...(opts.evidence ? { evidence: opts.evidence } : {}),
+  };
+  const now = opts.now ?? Date.now();
+  const doc = buildTrustTask(TASK_CONSENT_DECISION_V0_3, payload, {
+    issuer: opts.signer.did,
+    recipient: opts.vtaDid,
+    issuedAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + USER_VERIFICATION_LIFETIME_MS).toISOString(),
+  }) as unknown as TrustTaskEnvelope;
+  return signTrustTask({
+    envelope: doc,
+    signing: opts.signer,
+    proofPurpose: proofPurposeForDocumentType(TASK_CONSENT_DECISION_V0_3),
+  });
+}
+
+/**
+ * One `vault/sign-trust-task/0.4` request, built once and sent as often as a
+ * lost reply needs: the payload and its `idempotencyKey` stay together, so a
+ * resend is the same request (the VTA hashes the payload under the key).
+ */
+export interface SignWithUserVerificationRequest {
+  readonly payload: VaultSignTrustTaskPayloadV0_4;
+  readonly idempotencyKey: string;
+}
+
+/** Build the request: the entry, the envelope, and — for an approval — the
+ *  user-verification decision. A decline carries none. */
+export function signWithUserVerificationRequest(opts: {
+  entryId: string;
+  unsignedEnvelope: TrustTaskEnvelope;
+  userVerification?: TrustTaskEnvelope;
+}): SignWithUserVerificationRequest {
+  const payload = {
+    entryId: opts.entryId,
+    unsignedEnvelope: opts.unsignedEnvelope,
+    ...(opts.userVerification ? { userVerification: opts.userVerification } : {}),
+  } as unknown as VaultSignTrustTaskPayloadV0_4;
+  return { payload, idempotencyKey: `urn:uuid:${globalThis.crypto.randomUUID()}` };
+}
+
+/** How many times {@link vaultSignWithUserVerification} sends a request whose
+ *  reply did not arrive (a network failure or timeout), in all. */
+export const SIGN_WITH_UV_ATTEMPTS = 3;
+
+function isLostReply(err: unknown): boolean {
+  return err instanceof VtaClientError && (err.code === "e.client.network" || err.code === "e.client.timeout");
+}
+
+/**
+ * Send `request` as `vault/sign-trust-task/0.4` and return the signed envelope.
+ *
+ * Each attempt is a fresh document (`id`, `issuedAt`) carrying the same
+ * payload and the same top-level `idempotencyKey`: a request whose reply was
+ * lost (the network, a timeout) is sent again, up to
+ * {@link SIGN_WITH_UV_ATTEMPTS} in all, and the VTA answers a repeat with the
+ * signature it already made. Every refusal is thrown as received.
+ */
+export async function vaultSignWithUserVerification(
+  channel: TrustTaskSender,
+  opts: { holder: TaskParty; service: TaskParty; request: SignWithUserVerificationRequest; what: string },
+): Promise<TrustTaskEnvelope> {
+  for (let attempt = 1; ; attempt++) {
+    const envelope = {
+      ...buildTrustTask(TASK_VAULT_SIGN_TRUST_TASK_V0_4, opts.request.payload, {
+        issuer: opts.holder.did,
+        recipient: opts.service.did,
+      }),
+      // Top level, beside `id`, where the VTA reads it; covered by the proof
+      // the channel attaches, so it cannot be rewritten in transit.
+      idempotencyKey: opts.request.idempotencyKey,
+    };
+    try {
+      const wire = await channel.send<{ signedEnvelope: TrustTaskEnvelope }>(envelope, {
+        expectedResponseType: TASK_VAULT_SIGN_TRUST_TASK_V0_4_RESPONSE,
+        operationLabel: `vault/sign-trust-task/0.4 (${opts.what})`,
+      });
+      return wire.signedEnvelope;
+    } catch (err) {
+      if (attempt >= SIGN_WITH_UV_ATTEMPTS || !isLostReply(err)) throw err;
+    }
+  }
+}
+
+// ── Why vault/sign-trust-task/0.4 refused ─────────────────────────────────
+
+/** A version signed for `assertionMethod` asked of a principal whose keys are
+ *  separated by role (item 9): sign the version signed for `authentication`. */
+export const UV_REFUSAL_ASSERTION_METHOD_VERSION = "assertionMethodVersion";
+/** No `userVerification` was carried. */
+export const UV_REFUSAL_REQUIRED = "userVerificationRequired";
+/** It was carried and is not valid; with `attemptsRemaining`, a wrong PIN. */
+export const UV_REFUSAL_INVALID = "userVerificationInvalid";
+/** A remote approval was declined. */
+export const UV_REFUSAL_DECLINED = "userVerificationDeclined";
+/** Too many wrong PINs: locked until `lockedUntil`. */
+export const UV_REFUSAL_LOCKED = "userVerificationLocked";
+/** The VTA refuses this factor by policy (form 2, `approverSigned`, a PIN on
+ *  a store that is not sealed). */
+export const UV_REFUSAL_FACTOR_REFUSED = "userVerificationFactorRefused";
+/** The decision was already spent on a signature. */
+export const UV_REFUSAL_SPENT = "userVerificationSpent";
+
+/** A `vault/sign-trust-task/0.4` `notSignable` refusal's details. */
+export interface VaultSignRefusal {
+  /** `details.reason`: one of the `UV_REFUSAL_*` values, `secretKind`, … */
+  reason: string;
+  /** A wrong PIN: wrong proofs left before the lock. */
+  attemptsRemaining?: number;
+  /** Locked until, epoch ms (the wire carries RFC 3339). */
+  lockedUntil?: number;
+}
+
+/**
+ * The `details.reason` of a `vault/sign-trust-task/0.4` refusal
+ * (`details.details.reason` on the thrown error), with `attemptsRemaining`
+ * and `lockedUntil`, if `err` is one. Matched on the stable reason, never the
+ * message (R3.7).
+ */
+export function vaultSignRefusal(err: unknown): VaultSignRefusal | undefined {
+  const d = (err as { details?: { details?: Record<string, unknown> } })?.details?.details;
+  const reason = d?.reason;
+  if (typeof reason !== "string" || reason.length === 0) return undefined;
+  const out: VaultSignRefusal = { reason };
+  const attempts = d!.attemptsRemaining;
+  if (typeof attempts === "number" && Number.isInteger(attempts) && attempts >= 0) out.attemptsRemaining = attempts;
+  const locked = typeof d!.lockedUntil === "string" ? Date.parse(d!.lockedUntil) : Number.NaN;
+  if (Number.isFinite(locked)) out.lockedUntil = locked;
+  return out;
 }
 
 // ── A console-key authorization (auth/signing-key/authorize) ───────────────

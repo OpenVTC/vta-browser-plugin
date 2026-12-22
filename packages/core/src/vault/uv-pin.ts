@@ -26,6 +26,15 @@
 // a leaked verifier still allows offline guessing against the PBKDF2 cost,
 // which no verifier can prevent, but never a proof.
 //
+// **decision/0.3 `pin` evidence** (`vault/sign-trust-task/0.4` item 7a, the
+// level-2 sign-in): the same seed signs the **PIN message**
+//   utf8("task-consent/decision/0.3/pin|" + recipient + "|" + challenge + "|"
+//        + payloadDigest)
+// from the decision's own members (decision/0.3 producer item 4; the VTA's
+// `uv_pin::decision_pin_message`), carried as `evidence: {kind: "pin", proof}`
+// on a decision signed by the device's transport key. A PIN shorter than six
+// digits is refused at enrolment and at use (same item).
+//
 // The wallet keeps only `{salt, iterations}` (`store/uv-pin-params.ts`). The
 // PIN, K and the seed are never stored: they are derived for one proof and
 // wiped.
@@ -39,8 +48,29 @@ import { bytesToBase64url } from "../util/base64url.js";
 export const UV_PIN_ITERATIONS = 600_000;
 /** Bytes of salt for a new PIN (the VTA takes 16..64). */
 export const UV_PIN_SALT_BYTES = 16;
-/** The shortest PIN or passphrase the wallet accepts. */
+/** The shortest PIN or passphrase the wallet accepts: six, the floor
+ *  `task-consent/decision/0.3` producer item 4 sets ("refuse a PIN shorter
+ *  than six digits at enrolment and at use"). Counted in code points of the
+ *  NFC form, which is what is derived from. */
 export const UV_PIN_MIN_LENGTH = 6;
+
+/** Whether `pin` meets {@link UV_PIN_MIN_LENGTH}. */
+export function meetsPinMinimum(pin: unknown): pin is string {
+  return typeof pin === "string" && [...pin.normalize("NFC")].length >= UV_PIN_MIN_LENGTH;
+}
+
+/** A PIN shorter than {@link UV_PIN_MIN_LENGTH}, refused before anything is
+ *  derived from it or sent. Carries no part of the PIN. */
+export class PinTooShortError extends Error {
+  readonly code = "uv-pin/too-short";
+  constructor() {
+    super(`a PIN must have at least ${UV_PIN_MIN_LENGTH} characters`);
+    this.name = "PinTooShortError";
+  }
+}
+
+/** Prefix of the decision/0.3 PIN message (the VTA's `DECISION_PIN_PREFIX`). */
+export const DECISION_PIN_PREFIX = "task-consent/decision/0.3/pin|";
 
 const PROOF_PREFIX = "org.openvtc.uv-pin/v2|";
 const CHANGE_PREFIX = "org.openvtc.uv-pin/v2|change|";
@@ -49,6 +79,24 @@ const SEED_INFO = "org.openvtc.uv-pin/v2/ed25519";
 /** The bytes a PIN proof for grant digest `D` is the HMAC of. */
 export function pinProofMessage(payloadDigest: string): string {
   return PROOF_PREFIX + payloadDigest;
+}
+
+/** The **PIN message** a `task-consent/decision/0.3` `pin` proof signs, from
+ *  the decision's `recipient`, `challenge` and `payloadDigest` as sent. Byte
+ *  for byte `vta_service::operations::uv_pin::decision_pin_message`. */
+export function decisionPinMessage(recipient: string, challenge: string, payloadDigest: string): string {
+  return DECISION_PIN_PREFIX + recipient + "|" + challenge + "|" + payloadDigest;
+}
+
+/** base64url Ed25519 signature by the PIN's seed over the decision/0.3 PIN
+ *  message: the `proof` of `evidence: {kind: "pin"}`. Never logged or kept. */
+export function decisionPinProof(
+  key: Uint8Array,
+  recipient: string,
+  challenge: string,
+  payloadDigest: string,
+): Promise<string> {
+  return sign(key, decisionPinMessage(recipient, challenge, payloadDigest));
 }
 
 /** The string a PIN change proof is the HMAC of, for `newEnrolment`. */
@@ -62,6 +110,7 @@ export async function pinChangeMessage(newEnrolment: unknown): Promise<string> {
  * bytes and wipes them (`fill(0)`) once the proof or enrolment is made.
  */
 export async function derivePinKey(pin: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
+  if (!meetsPinMinimum(pin)) throw new PinTooShortError();
   const pinBytes = new TextEncoder().encode(pin.normalize("NFC"));
   try {
     const base = await crypto.subtle.importKey("raw", pinBytes as BufferSource, "PBKDF2", false, ["deriveBits"]);

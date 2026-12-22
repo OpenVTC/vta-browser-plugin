@@ -3645,6 +3645,11 @@ export type SignInStepResult =
       /** How this browser approves at the member's agent. Absent: not set up
        *  yet — the first approval sets it up. */
       uvMethod?: SignInUvMethod;
+      /** The identity separates its keys by role (key assurance level 2 or
+       *  3), so the grant is signed through `vault/sign-trust-task/0.4`, whose
+       *  remote approval the agent does not serve yet: the phone is not
+       *  offered. */
+      remoteUnavailable?: true;
     }
   /** A community console asks the member's identity to authorize a key it
    *  holds (`auth/signing-key/authorize`): once enrolled, the key acts as the
@@ -3681,7 +3686,7 @@ export type SignInStepResult =
   /** The PIN was not accepted: `attemptsRemaining` wrong PINs are left before
    *  it locks, or it is locked until `lockedUntil` (epoch ms). The flow is
    *  still open; the person may try again or decline. */
-  | { kind: "uv-pin"; attemptsRemaining?: number; lockedUntil?: number }
+  | { kind: "uv-pin"; attemptsRemaining?: number; lockedUntil?: number; tooShort?: true }
   /** The person's phone has been asked and has not answered. `matchCode` is
    *  what the phone shows beside the request; `expiresAt` (epoch ms) is when
    *  the ask lapses. Poll by sending the same `respond` again. */

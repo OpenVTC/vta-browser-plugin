@@ -2100,9 +2100,11 @@ export function SignInView({
             You type it each time you approve. Your agent checks it, and locks
             it for a while after 5 wrong tries.
           </Choice>
-          <Choice testId="choose-phone" title="Approve on my phone" run={() => void pickPhone()}>
-            The wallet app on your phone asks you to approve each sign-in.
-          </Choice>
+          {!(review?.kind === "review" && review.remoteUnavailable) && (
+            <Choice testId="choose-phone" title="Approve on my phone" run={() => void pickPhone()}>
+              The wallet app on your phone asks you to approve each sign-in.
+            </Choice>
+          )}
           <p style={{ margin: 0, fontSize: t.sm, color: c.muted }}>
             Your wallet remembers this for your agent. You can change it in
             Settings.
@@ -2210,7 +2212,9 @@ export function SignInView({
           primary={{
             label: "Approve",
             run: () => void approveWithPin(false),
-            disabled: busy || locked || pin.length === 0,
+            // decision/0.3 producer item 4: a PIN shorter than six is refused
+            // at use as well as at enrolment.
+            disabled: busy || locked || pin.normalize("NFC").length < PIN_MIN,
             testId: "approve-pin",
           }}
           secondary={{ label: "Back", run: () => backToReview(), disabled: busy, testId: "back" }}
@@ -2224,6 +2228,11 @@ export function SignInView({
                   ? "1 try left before it locks."
                   : `${screen.attemptsRemaining} tries left before it locks.`}
               </span>
+            </Note>
+          )}
+          {screen.tooShort && (
+            <Note tone="danger">
+              <span data-testid="pin-too-short">A PIN has {PIN_MIN} or more characters.</span>
             </Note>
           )}
           {screen.lockedUntil !== undefined && (
