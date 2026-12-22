@@ -143,6 +143,10 @@ function prfUnavailable(e: unknown): boolean {
 /** The shortest PIN or passphrase (`UV_PIN_MIN_LENGTH` in core). */
 const PIN_MIN = 6;
 
+/** A PIN's length as core's `meetsPinMinimum` counts it: code points of the
+ *  NFC form, which is what the key is derived from. */
+const pinLength = (p: string): number => [...p.normalize("NFC")].length;
+
 /** How often a phone approval asks again. */
 const POLL_MS = 2000;
 
@@ -2100,9 +2104,11 @@ export function SignInView({
             You type it each time you approve. Your agent checks it, and locks
             it for a while after 5 wrong tries.
           </Choice>
-          <Choice testId="choose-phone" title="Approve on my phone" run={() => void pickPhone()}>
-            The wallet app on your phone asks you to approve each sign-in.
-          </Choice>
+          {!(review?.kind === "review" && review.remoteUnavailable) && (
+            <Choice testId="choose-phone" title="Approve on my phone" run={() => void pickPhone()}>
+              The wallet app on your phone asks you to approve each sign-in.
+            </Choice>
+          )}
           <p style={{ margin: 0, fontSize: t.sm, color: c.muted }}>
             Your wallet remembers this for your agent. You can change it in
             Settings.
@@ -2111,7 +2117,7 @@ export function SignInView({
       );
 
     case "uv-set-pin": {
-      const tooShort = pin.normalize("NFC").length < PIN_MIN;
+      const tooShort = pinLength(pin) < PIN_MIN;
       const differ = pinAgain.length > 0 && pin !== pinAgain;
       return (
         <Screen
@@ -2210,7 +2216,14 @@ export function SignInView({
           primary={{
             label: "Approve",
             run: () => void approveWithPin(false),
-            disabled: busy || locked || pin.length === 0,
+            // decision/0.3 producer item 4: on the 0.4 path a PIN shorter than
+            // six is refused at use as well as at enrolment. The earlier path
+            // keeps accepting a PIN set before the floor.
+            disabled:
+              busy ||
+              locked ||
+              pin.length === 0 ||
+              (review?.kind === "review" && review.pinMinimum === true && pinLength(pin) < PIN_MIN),
             testId: "approve-pin",
           }}
           secondary={{ label: "Back", run: () => backToReview(), disabled: busy, testId: "back" }}
@@ -2224,6 +2237,11 @@ export function SignInView({
                   ? "1 try left before it locks."
                   : `${screen.attemptsRemaining} tries left before it locks.`}
               </span>
+            </Note>
+          )}
+          {screen.tooShort && (
+            <Note tone="danger">
+              <span data-testid="pin-too-short">A PIN has {PIN_MIN} or more characters.</span>
             </Note>
           )}
           {screen.lockedUntil !== undefined && (

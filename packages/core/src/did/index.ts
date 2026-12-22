@@ -7,3 +7,4 @@ export * from "./verify.js";
 export * from "./methods.js";
 export * from "./resolve-at.js";
 export * from "./remote-resolver.js";
+export * from "./key-assurance.js";

@@ -3,11 +3,13 @@
  * Source: https://trusttasks.org/spec/auth/oob/prove/0.3 (registry bundle)
  */
 
-import type { Ext, OobKey, Origin, Purpose_AuthOobV0_1 as Purpose, Requester, RequestId, SameNetwork, Service, SigningScope, TaskFamily } from "../../../../_shared/components.js";
+import type { Ext, OobKey, Origin_AuthOobV0_1 as Origin, Purpose_AuthOobV0_1 as Purpose, Requester, RequestId, SameNetwork, Service_AuthOobV0_1 as Service, SigningScope, TaskFamily } from "../../../../_shared/components.js";
 
 
 /**
  * The lock holder proves membership and the number on the starter's screen by carrying a signed auth/oob/identify document, and gets back the service-signed step 2. Issued and signed by the lock key `K_a`. The outer document members (id, type, issuer, recipient, issuedAt, expiresAt, parentThreadId, proof) are owned by the framework — SPEC §6.3.
+ *
+ * @deprecated superseded by auth/oob/prove/0.7
  */
 export interface AuthOOBProvePayload {
   /**
@@ -18,6 +20,8 @@ export interface AuthOOBProvePayload {
 }
 /**
  * Step 2 of the disclosure ladder, signed by the service's assertionMethod key: the step 1 members unchanged, plus the starter's key, where the request came from, which DID was identified and, optionally, the task families the starter key would sign for. The SHA-256 of its JCS canonical form, proof included, is the grant's `contextDigest`.
+ *
+ * @deprecated superseded by auth/oob/prove/0.7
  */
 export interface AuthOOBProveResponsePayloadStep2 {
   requestId: RequestId;
@@ -64,15 +68,23 @@ export const EXTENDS: string | null = null;
  * this package in a later scheduled batch (SPEC "Superseded and Withdrawn
  * Versions").
  */
-export const DEPRECATION: string | null = null;
+export const DEPRECATION: string | null = "superseded by auth/oob/prove/0.7";
 
-/** Stable alias for this specification's request payload shape. */
+/**
+ * Stable alias for this specification's request payload shape.
+ *
+ * @deprecated superseded by auth/oob/prove/0.7
+ */
 export type Payload = AuthOOBProvePayload;
 
 /** Trust Task response type URI (request type URI + "#response"). */
 export const RESPONSE_TYPE_URI = "https://trusttasks.org/spec/auth/oob/prove/0.3#response" as const;
 
-/** Stable alias for this specification's success-response payload shape. */
+/**
+ * Stable alias for this specification's success-response payload shape.
+ *
+ * @deprecated superseded by auth/oob/prove/0.7
+ */
 export type Response = AuthOOBProveResponsePayloadStep2;
 
 /**

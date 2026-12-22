@@ -37,8 +37,10 @@
 // them back (`recoverEnrolment`).
 
 import {
+  buildUserVerificationDecision,
   buildUvConsentDecision,
   buildUvKeyChangeDecision,
+  decisionPinProof,
   deviceUvRefusal,
   DEVICE_UV_KEY_CHANGE_BUSY,
   DEVICE_UV_KEY_CHANGE_PENDING,
@@ -60,6 +62,7 @@ import {
   writeUvPinParams,
   UV_PIN_ITERATIONS,
   UV_PIN_MIN_LENGTH,
+  meetsPinMinimum,
   type KVStore,
   type SigningIdentity,
   type TrustTaskEnvelope,
@@ -369,7 +372,7 @@ export async function enrolPin(
   currentPin?: string,
   currentUvKey?: SigningIdentity,
 ): Promise<{ record: UvEnrolledRecord; key: Uint8Array }> {
-  if (newPin.normalize("NFC").length < UV_PIN_MIN_LENGTH) throw new PinPolicyError();
+  if (!meetsPinMinimum(newPin)) throw new PinPolicyError();
   const salt = newPinSalt();
   const iterations = UV_PIN_ITERATIONS;
   const key = await derivePinKey(newPin, salt, iterations);
@@ -456,7 +459,7 @@ export async function startRemoteChange(
 ): Promise<RemoteChangeStep> {
   let enrolment: UvKeyEnrolment;
   if (target.to === "vtaPin") {
-    if (target.newPin.normalize("NFC").length < UV_PIN_MIN_LENGTH) throw new PinPolicyError();
+    if (!meetsPinMinimum(target.newPin)) throw new PinPolicyError();
     const salt = newPinSalt();
     const key = await derivePinKey(target.newPin, salt, UV_PIN_ITERATIONS);
     try {
@@ -564,6 +567,40 @@ export async function pinConsent(
     payloadDigest,
   });
   return { decision, pinProof: proof };
+}
+
+/**
+ * `vault/sign-trust-task/0.4` `userVerification` for a PIN approval of the
+ * envelope whose digest is `payloadDigest` (item 7a form 1): a
+ * `task-consent/decision/0.3` signed by this device's transport key, carrying
+ * `evidence: {kind: "pin", proof}` — the PIN seed's signature over the
+ * decision/0.3 PIN message (`task-consent/decision/0.3/pin|<VTA DID>|<D>|<D>`).
+ * `key`: K already in hand (the PIN was just set); it is the caller's to wipe.
+ * The proof is never kept or logged; it lives in the returned decision only.
+ */
+export async function pinUserVerification(
+  deps: SignInUvDeps,
+  vtaDid: string,
+  restBaseUrl: string | undefined,
+  serviceDid: string,
+  pin: string,
+  payloadDigest: string,
+  key?: Uint8Array,
+): Promise<TrustTaskEnvelope> {
+  // decision/0.3 producer item 4: a PIN shorter than six is refused at use,
+  // before anything is derived from it. (A K just derived at enrolment met
+  // the same floor there.)
+  if (!key && !meetsPinMinimum(pin)) throw new PinPolicyError();
+  const prove = (k: Uint8Array) => decisionPinProof(k, serviceDid, payloadDigest, payloadDigest);
+  const proof = key ? await prove(key) : await withStoredPinKey(deps, vtaDid, restBaseUrl, pin, prove);
+  const { signing } = await deps.holder(vtaDid);
+  return buildUserVerificationDecision({
+    signer: signing,
+    vtaDid: serviceDid,
+    payloadDigest,
+    evidence: { kind: "pin", proof },
+    ...(deps.now ? { now: deps.now() } : {}),
+  });
 }
 
 /** The phones this browser may name as its approver at `vtaDid`. */

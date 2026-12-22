@@ -22,6 +22,11 @@ import {
   siteKindOf,
   communityNameMismatch,
   communityContextId,
+  USER_VERIFICATION_REFUSAL_MESSAGES,
+  SIGN_IN_UV_REMOTE_UNAVAILABLE,
+  UV_REMOTE_UNAVAILABLE_MESSAGE,
+  SIGN_IN_LEVEL2_UNSUPPORTED,
+  LEVEL2_UNSUPPORTED_MESSAGE,
   type SignInVaultEntry,
 } from "../src/sign-in-flows.ts";
 
@@ -124,6 +129,10 @@ function world(
     /** The VTA refuses renaming a record with this error. */
     renameError?: Error;
     claimError?: string;
+    /** The one exchange the community serves; a claim in the other is refused
+     *  as `unsupportedVersion` (vti-oob-server `refuse_unserved`). Unset:
+     *  both. */
+    serves?: "attested" | "operational";
     proveError?: string;
     /** What step 2 offers as `signingScope`. */
     signingScope?: string[];
@@ -164,6 +173,12 @@ function world(
      *  agent absent from this map lists nothing. Unset: every agent lists
      *  `known` (or the default entries). */
     byAgent?: Record<string, SignInVaultEntry[] | Error>;
+    /** The member identities' own DID documents, by DID: what the flow reads
+     *  the key assurance level from at the claim. Unset: a level-1 document
+     *  naming only the DID. */
+    memberDocs?: Record<string, Record<string, unknown>>;
+    /** The VTA signs every grant for this purpose, whatever its version. */
+    grantPurpose?: string;
   } = {},
 ): World {
   const sent: World["sent"] = [];
@@ -203,7 +218,12 @@ function world(
       }
       return new Response(JSON.stringify(res), { status: 200 });
     }
-    const refusal = type === "claim" ? opts.claimError : type === "prove" ? opts.proveError : undefined;
+    const operationalClaim = type === "claim" && /\/claim\/0\.4$/.test(String(doc.type));
+    const unserved =
+      type === "claim" && opts.serves !== undefined && (opts.serves === "operational") !== operationalClaim
+        ? "auth/oob/claim:unsupportedVersion"
+        : undefined;
+    const refusal = unserved ?? (type === "claim" ? opts.claimError : type === "prove" ? opts.proveError : undefined);
     if (refusal) {
       return new Response(
         JSON.stringify({ type: "https://trusttasks.org/spec/trust-task-error/0.2", payload: { code: refusal, retryable: false } }),
@@ -223,7 +243,14 @@ function world(
             }
           : { status: type === "cancel" ? "cancelled" : "approved" };
     const res = { id: crypto.randomUUID(), type: `${doc.type}#response`, issuer: VTC, recipient: doc.issuer, threadId: doc.id, issuedAt: new Date().toISOString(), payload };
-    await signTrustTask({ envelope: res, signing: { ...vtcKey, did: VTC, kid: VM }, proofPurpose: "assertionMethod" });
+    // The operational exchange's steps are signed for `authentication`, the
+    // attested exchange's for `assertionMethod` (vti-oob-server `Exchange`).
+    const operational = /\/(claim\/0\.4|prove\/0\.6|respond\/0\.5)$/.test(String(doc.type));
+    await signTrustTask({
+      envelope: res,
+      signing: { ...vtcKey, did: VTC, kid: VM },
+      proofPurpose: operational ? "authentication" : "assertionMethod",
+    });
     return new Response(JSON.stringify(res), { status: 200 });
   }) as unknown as typeof globalThis.fetch;
 
@@ -233,8 +260,8 @@ function world(
     pageNumberWaitMs: opts.pageNumberWaitMs ?? 0,
     fetch,
     resolveDid: async (did) => {
-      assert.equal(did, VTC);
-      return { didDocument: opts.doc ?? vtcDoc };
+      if (did === VTC) return { didDocument: opts.doc ?? vtcDoc };
+      return { didDocument: opts.memberDocs?.[did] ?? { id: did } };
     },
     vta: (agent) => ({
       ensureDevice: async () => {
@@ -298,7 +325,11 @@ function world(
         const answers = opts.grantAnswers ?? [];
         const answer = answers.length > 1 ? answers.shift() : answers[0];
         if (answer) throw answer;
-        return { ...unsigned, proof: { proofPurpose: "assertionMethod" } };
+        // The VTA signs grant 0.3 for `assertionMethod`, grant 0.5 for
+        // `authentication`.
+        const purpose =
+          opts.grantPurpose ?? (/\/grant\/0\.5$/.test(String(unsigned.type)) ? "authentication" : "assertionMethod");
+        return { ...unsigned, proof: { proofPurpose: purpose } };
       },
       enrolUvKey: async (prfOutput) => {
         vtaCalls.push({ what: "enrol", decision: prfOutput });
@@ -1853,4 +1884,222 @@ test("a join with nothing found at any agent goes to the active agent", async ()
   const r = await step(w, { step: "prepare", link: LINK, origin: PORTAL, agents: AGENTS });
   assert.equal(r.kind, "join-hosting");
   assert.deepEqual(w.vtaCalls.filter((c) => c.what === "list").map((c) => c.agent).sort(), [ACTIVE, OTHER].sort());
+});
+
+// ── An identity at key assurance level 2 or 3 ─────────────────────────────
+//
+// Its DID document separates keys by role, so its `assertionMethod` lists
+// only attestation keys and it can sign no grant of 0.4 or before: it signs in
+// through the operational exchange (claim 0.4, prove 0.6 carrying identify
+// 0.2, respond 0.5 carrying grant 0.5), and its VTA signs grant 0.5 for
+// `authentication` on `vault/sign-trust-task/0.4`.
+
+const LEVEL2 = { [ALICE]: { id: ALICE, keyAssurance: { level: 2 }, keyRoles: { operational: ["#op-0"], attestation: ["#att-0"] } } };
+const SPEC = "https://trusttasks.org/spec/auth/oob/";
+
+/** A `vault/sign-trust-task/0.4` refusal as the transport surfaces it:
+ *  `notSignable` with `details.reason`. */
+const signRefusal = (details: Record<string, unknown>) =>
+  Object.assign(new Error("vault/sign-trust-task:notSignable"), { details: { code: "taskFailed", details } });
+
+test("level 1 is unchanged: the attested exchange, grant 0.3 signed for assertionMethod", async () => {
+  const w = world({ memberDocs: { [ALICE]: { id: ALICE, keyAssurance: { level: 1 } } } });
+  const review = await toReview(w);
+  assert.equal(review.kind, "review");
+  assert.equal("remoteUnavailable" in review, false, "the phone is offered as before");
+  await step(w, { step: "grant-digest" });
+  const done = await step(w, { step: "respond", decision: "approve", prfOutputB64u: PRF_B64U });
+  assert.equal(done.kind, "done");
+  assert.deepEqual(
+    w.sent.map((x) => x.doc.type),
+    [`${SPEC}claim/0.2`, `${SPEC}prove/0.3`, `${SPEC}respond/0.3`],
+  );
+  const identify = (w.sent[1]!.doc.payload as { identify: { type: string } }).identify;
+  assert.equal(identify.type, `${SPEC}identify/0.1`);
+  const grant = (w.sent[2]!.doc.payload as { grant: { type: string; payload: Record<string, unknown>; proof: { proofPurpose: string } } }).grant;
+  assert.equal(grant.type, `${SPEC}grant/0.3`);
+  assert.equal("purpose" in grant.payload, false);
+  assert.equal(grant.proof.proofPurpose, "assertionMethod");
+});
+
+test("level 2: claim 0.4, prove 0.6 (identify 0.2), respond 0.5 carrying grant 0.5 signed for authentication on the passkey's decision", async () => {
+  const w = world({ memberDocs: LEVEL2 });
+  const review = await toReview(w);
+  assert.equal(review.kind, "review");
+  assert.equal((review as { remoteUnavailable?: boolean }).remoteUnavailable, true, "the phone is not offered");
+  assert.equal((review as { pinMinimum?: boolean }).pinMinimum, true, "the PIN screen holds Approve below six");
+  const challenge = await step(w, { step: "grant-digest" });
+  assert.equal(challenge.kind, "uv-challenge");
+  const done = await step(w, { step: "respond", decision: "approve", prfOutputB64u: PRF_B64U });
+  assert.deepEqual(done, { kind: "done", decision: "approve", status: "approved", agentDid: "did:webvh:vta" });
+  assert.deepEqual(
+    w.sent.map((x) => x.doc.type),
+    [`${SPEC}claim/0.4`, `${SPEC}prove/0.6`, `${SPEC}respond/0.5`],
+  );
+  const identify = (w.sent[1]!.doc.payload as { identify: { type: string } }).identify;
+  assert.equal(identify.type, `${SPEC}identify/0.2`);
+  const grant = (w.sent[2]!.doc.payload as { grant: { type: string; payload: Record<string, unknown>; proof: { proofPurpose: string } } }).grant;
+  assert.equal(grant.type, `${SPEC}grant/0.5`);
+  assert.equal(grant.payload.purpose, "login");
+  assert.equal(grant.payload.decision, "approve");
+  assert.equal(grant.proof.proofPurpose, "authentication");
+  // The VTA was asked to sign exactly that grant 0.5, with the passkey's PRF
+  // output bound to its digest.
+  const call = w.vtaCalls.find((c) => c.what === "grant")!;
+  const uv = call.decision as { payloadDigest: string; prfOutput: Uint8Array };
+  assert.deepEqual(uv.prfOutput, PRF);
+  assert.equal(bytesToBase64url(new TextEncoder().encode(uv.payloadDigest)), (challenge as { challenge: string }).challenge);
+});
+
+test("level 2: a grant signed for the wrong purpose is caught before it reaches the community", async () => {
+  // A VTA that signed grant 0.5 for assertionMethod (an attestation key).
+  const w = world({ memberDocs: LEVEL2, grantPurpose: "assertionMethod" });
+  await toReview(w);
+  await step(w, { step: "grant-digest" });
+  const r = await step(w, { step: "respond", decision: "approve", prfOutputB64u: PRF_B64U });
+  assert.equal(r.kind, "failed");
+  assert.equal(w.sent.filter((x) => x.type === "respond").length, 0);
+});
+
+test("level 2: approving on the phone is refused here, before anything is enrolled or signed", async () => {
+  const w = world({ memberDocs: LEVEL2, uvMethod: "remoteApprover" });
+  await toReview(w);
+  await step(w, { step: "grant-digest" });
+  const r = await step(w, { step: "respond", decision: "approve", remote: true, approver: "did:key:z6MkPhone" });
+  assert.equal(r.kind, "failed");
+  assert.equal((r as { code: string }).code, SIGN_IN_UV_REMOTE_UNAVAILABLE);
+  assert.equal((r as { message: string }).message, UV_REMOTE_UNAVAILABLE_MESSAGE);
+  assert.equal(w.vtaCalls.filter((c) => c.what === "grant" || c.what === "enrol-method").length, 0);
+  // The claim the community holds is cancelled, with the approver key, so the
+  // portal stops waiting; the flow is gone.
+  const cancel = w.sent.find((x) => x.type === "cancel");
+  assert.ok(cancel, "auth/oob/cancel was sent");
+  assert.equal(cancel!.doc.issuer, w.sent[0]!.doc.issuer);
+  assert.equal(((await step(w, { step: "grant-digest" })) as { code?: string }).code, "sign-in/out-of-order");
+});
+
+test("level 2: a site that serves only the attested exchange refuses the claim, and that is said plainly", async () => {
+  const w = world({ memberDocs: LEVEL2, serves: "attested" });
+  await step(w, { step: "prepare", link: LINK, origin: PORTAL });
+  const r = await step(w, { step: "claim", entryId: "e-alice" });
+  assert.equal(r.kind, "failed");
+  assert.equal((r as { code: string }).code, SIGN_IN_LEVEL2_UNSUPPORTED);
+  assert.equal((r as { message: string }).message, LEVEL2_UNSUPPORTED_MESSAGE);
+  assert.equal(w.sent.length, 1, "only the claim was sent");
+  // A level-1 claim refused in both exchanges is the generic refusal.
+  const w1 = world({ claimError: "unsupportedVersion" });
+  await step(w1, { step: "prepare", link: LINK, origin: PORTAL });
+  const r1 = await step(w1, { step: "claim", entryId: "e-alice" });
+  assert.notEqual((r1 as { code: string }).code, SIGN_IN_LEVEL2_UNSUPPORTED);
+  assert.deepEqual(w1.sent.map((x) => x.doc.type), [`${SPEC}claim/0.2`, `${SPEC}claim/0.4`]);
+});
+
+test("level 1 at a community that serves only the operational exchange: claims again there with a fresh K_a and signs in", async () => {
+  const w = world({ serves: "operational" });
+  const review = await toReview(w);
+  assert.equal(review.kind, "review");
+  assert.equal((review as { remoteUnavailable?: boolean }).remoteUnavailable, true);
+  await step(w, { step: "grant-digest" });
+  const done = await step(w, { step: "respond", decision: "approve", prfOutputB64u: PRF_B64U });
+  assert.equal(done.kind, "done");
+  assert.deepEqual(
+    w.sent.map((x) => x.doc.type),
+    [`${SPEC}claim/0.2`, `${SPEC}claim/0.4`, `${SPEC}prove/0.6`, `${SPEC}respond/0.5`],
+  );
+  // A fresh approver key for the second claim; every later step uses it.
+  assert.notEqual(w.sent[0]!.doc.issuer, w.sent[1]!.doc.issuer);
+  assert.equal(w.sent[2]!.doc.issuer, w.sent[1]!.doc.issuer);
+  assert.equal(w.sent[3]!.doc.issuer, w.sent[1]!.doc.issuer);
+  const grant = (w.sent[3]!.doc.payload as { grant: { type: string; proof: { proofPurpose: string } } }).grant;
+  assert.equal(grant.type, `${SPEC}grant/0.5`);
+  assert.equal(grant.proof.proofPurpose, "authentication");
+});
+
+test("level 2: a wrong PIN and a lock leave the flow open, with attempts left and the lock's end", async () => {
+  const lockedUntil = "2026-10-01T10:15:00Z";
+  const w = world({
+    memberDocs: LEVEL2,
+    uvMethod: "vtaPin",
+    grantAnswers: [
+      signRefusal({ reason: "userVerificationInvalid", attemptsRemaining: 3 }),
+      signRefusal({ reason: "userVerificationLocked", lockedUntil }),
+      undefined,
+    ],
+  });
+  await toReview(w);
+  await step(w, { step: "grant-digest" });
+  const wrong = await step(w, { step: "respond", decision: "approve", pin: "246810" });
+  assert.deepEqual(wrong, { kind: "uv-pin", attemptsRemaining: 3 });
+  await step(w, { step: "grant-digest" });
+  const locked = await step(w, { step: "respond", decision: "approve", pin: "246810" });
+  assert.deepEqual(locked, { kind: "uv-pin", lockedUntil: Date.parse(lockedUntil) });
+  await step(w, { step: "grant-digest" });
+  const done = await step(w, { step: "respond", decision: "approve", pin: "246810" });
+  assert.equal(done.kind, "done");
+  // The guess that imposes the lock carries both.
+  const w2 = world({
+    memberDocs: LEVEL2,
+    uvMethod: "vtaPin",
+    grantAnswers: [signRefusal({ reason: "userVerificationInvalid", attemptsRemaining: 0, lockedUntil })],
+  });
+  await toReview(w2);
+  await step(w2, { step: "grant-digest" });
+  assert.deepEqual(await step(w2, { step: "respond", decision: "approve", pin: "246810" }), {
+    kind: "uv-pin",
+    attemptsRemaining: 0,
+    lockedUntil: Date.parse(lockedUntil),
+  });
+});
+
+test("level 2: each other refusal of the approval ends the flow with its own message", async () => {
+  for (const reason of [
+    "assertionMethodVersion",
+    "userVerificationRequired",
+    "userVerificationInvalid",
+    "userVerificationDeclined",
+    "userVerificationFactorRefused",
+    "userVerificationSpent",
+  ]) {
+    const w = world({ memberDocs: LEVEL2, grantAnswers: [signRefusal({ reason })] });
+    await toReview(w);
+    await step(w, { step: "grant-digest" });
+    const r = await step(w, { step: "respond", decision: "approve", prfOutputB64u: PRF_B64U });
+    assert.equal(r.kind, "failed", reason);
+    assert.equal((r as { code: string }).code, reason);
+    assert.equal((r as { message: string }).message, USER_VERIFICATION_REFUSAL_MESSAGES[reason], reason);
+    assert.ok(USER_VERIFICATION_REFUSAL_MESSAGES[reason], `a message for ${reason}`);
+    assert.equal((r as { party?: string }).party, "vta");
+    assert.equal(w.sent.filter((x) => x.type === "respond").length, 0, "nothing reaches the community");
+  }
+});
+
+test("a PIN shorter than six is refused by the wallet, not counted by the agent", async () => {
+  const w = world({ memberDocs: LEVEL2, uvMethod: "vtaPin" });
+  await toReview(w);
+  await step(w, { step: "grant-digest" });
+  const r = await step(w, { step: "respond", decision: "approve", pin: "12345" });
+  assert.deepEqual(r, { kind: "uv-pin", tooShort: true });
+  assert.equal(w.vtaCalls.filter((c) => c.what === "grant").length, 0, "nothing was sent to the agent");
+  // The flow is still open.
+  await step(w, { step: "grant-digest" });
+  assert.equal((await step(w, { step: "respond", decision: "approve", pin: "123456" })).kind, "done");
+});
+
+test("level 1: a PIN set before the six-character floor still approves on the attested path", async () => {
+  const w = world({ uvMethod: "vtaPin" });
+  const review = await toReview(w);
+  assert.equal("pinMinimum" in review, false, "the PIN screen does not hold Approve");
+  await step(w, { step: "grant-digest" });
+  const r = await step(w, { step: "respond", decision: "approve", pin: "1234" });
+  assert.equal(r.kind, "done");
+  assert.equal(w.vtaCalls.filter((c) => c.what === "grant").length, 1, "the agent judged it, not the wallet");
+});
+
+test("a declared level 2 without key roles is level 2; a persona's authenticator-only roles are not", async () => {
+  const declared = world({ memberDocs: { [ALICE]: { id: ALICE, keyAssurance: { level: 3 } } } });
+  await toReview(declared);
+  assert.equal(declared.sent[0]!.doc.type, `${SPEC}claim/0.4`);
+  const persona = world({ memberDocs: { [ALICE]: { id: ALICE, keyRoles: { authenticator: ["#passkey"] } } } });
+  await toReview(persona);
+  assert.equal(persona.sent[0]!.doc.type, `${SPEC}claim/0.2`);
 });

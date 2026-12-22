@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Every Trust Task this build can send is at the version `trust-tasks.lock` pins.
 //
-// The lock (`packages/core/trust-tasks.lock`) holds one version per slug, and
-// `src/specs/` is generated from it, so a task imported from a generated module
-// is pinned by construction. What the lock cannot see is a URI spelled out by
+// The lock (`packages/core/trust-tasks.lock`) holds one version per slug —
+// with the one recorded exception below — and `src/specs/` is generated from
+// it, so a task imported from a generated module is pinned by construction. What the lock cannot see is a URI spelled out by
 // hand, or one a dependency carries into the bundle — and that is exactly what
 // let a superseded version linger after the cutover: the agents keep serving a
 // version for as long as a wallet is known to send it (VTI #2315 kept six for
@@ -12,8 +12,15 @@
 //
 // So this reads what ships — the built `dist/` of the extension and the PWA —
 // rather than the source, and requires each `https://trusttasks.org/spec/<slug>/<version>`
-// in it to be the lock's version of that slug. A slug the lock does not pin at
-// all is an error too, unless it is listed below with its reason.
+// in it to be one of the lock's versions of that slug. A slug the lock does not
+// pin at all is an error too, unless it is listed below with its reason.
+//
+// The exception (CLAUDE.md, "Repo mechanics"): wallet sign-in's approval
+// versions are decided per identity by its key-assurance level and by what the
+// community serves — the attested `auth/oob` exchange (grant 0.3 through
+// `vault/sign-trust-task/0.2`) and the operational one (grant 0.5 through
+// 0.4) are both current. Those slugs, and only those, may hold two pinned
+// versions; the lock pinning a second version of any other slug fails here.
 //
 // Usage (after `npm run build`): node packages/extension/scripts/check-task-versions.mjs
 
@@ -37,12 +44,35 @@ const UNPINNED = new Map([
   ],
 ]);
 
+/** The slugs CLAUDE.md's exception lets the lock pin at more than one version. */
+const MULTI_VERSION = new Set([
+  "auth/oob/claim",
+  "auth/oob/identify",
+  "auth/oob/prove",
+  "auth/oob/grant",
+  "auth/oob/respond",
+  "task-consent/decision",
+  "vault/sign-trust-task",
+]);
+
+/** slug → the set of versions the lock pins it at. */
 const pinned = new Map();
+const lockProblems = [];
 for (const block of readFileSync(LOCK, "utf8").split("[[task]]").slice(1)) {
   const slug = /^slug = "([^"]+)"/m.exec(block)?.[1];
   const version = /^version = "([^"]+)"/m.exec(block)?.[1];
   if (!slug || !version) throw new Error(`unreadable [[task]] block in ${LOCK}:\n${block}`);
-  pinned.set(slug, version);
+  const versions = pinned.get(slug) ?? new Set();
+  versions.add(version);
+  pinned.set(slug, versions);
+}
+for (const [slug, versions] of pinned) {
+  if (versions.size > 1 && !MULTI_VERSION.has(slug)) {
+    lockProblems.push(
+      `trust-tasks.lock pins ${slug} at ${[...versions].join(", ")}; only the sign-in approval slugs ` +
+        "CLAUDE.md names may hold more than one version",
+    );
+  }
 }
 if (pinned.size < 200) throw new Error(`${LOCK} pins only ${pinned.size} tasks — wrong file?`);
 
@@ -60,7 +90,7 @@ function filesUnder(dir) {
 // `trust-task/<v>/framework` are schema ids, not task types, and never end there.
 const URI = /https:\/\/trusttasks\.org\/spec\/([a-z0-9][a-z0-9/_-]*?)\/(\d+\.\d+)(?![\d./A-Za-z_-])/g;
 
-const problems = [];
+const problems = [...lockProblems];
 let seen = 0;
 for (const dist of DISTS) {
   let files;
@@ -78,8 +108,10 @@ for (const dist of DISTS) {
       const want = pinned.get(slug);
       if (want === undefined) {
         problems.push(`${relative(ROOT, file)} names ${slug}/${version}, a task trust-tasks.lock does not pin`);
-      } else if (want !== version) {
-        problems.push(`${relative(ROOT, file)} names ${slug}/${version}; trust-tasks.lock pins ${slug} at ${want}`);
+      } else if (!want.has(version)) {
+        problems.push(
+          `${relative(ROOT, file)} names ${slug}/${version}; trust-tasks.lock pins ${slug} at ${[...want].join(", ")}`,
+        );
       }
     }
   }
@@ -92,4 +124,4 @@ if (unique.length > 0) {
   for (const p of unique) console.log(`::error::${p}`);
   process.exit(1);
 }
-console.log(`OK: ${seen} task URIs across the extension and PWA bundles, each at its pinned version`);
+console.log(`OK: ${seen} task URIs across the extension and PWA bundles, each at a pinned version`);
