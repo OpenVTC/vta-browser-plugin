@@ -21,9 +21,12 @@
 //
 //   attested     claim 0.2, prove 0.3 (identify 0.1), respond 0.3 (grant
 //                0.3); the service's steps and the grant are signed for
-//                `assertionMethod`. What the did-hosting control plane,
-//                vtc-service and the VTA's `vault/sign-trust-task/0.2` serve,
-//                and how an identity at key assurance level 1 signs in.
+//                `assertionMethod`. Served only by a service whose own keys
+//                are not separated by role (vti-oob-server
+//                `serves_attested_steps`: the did-hosting control plane, a
+//                `SingleKey` community); a service at level 2 or 3 cannot sign
+//                these steps and refuses the claim as `unsupportedVersion`.
+//                The first choice for an identity at key assurance level 1.
 //   operational  claim 0.4, prove 0.6 (identify 0.2), respond 0.5 (grant
 //                0.5); the service's steps and the grant are signed for
 //                `authentication`. The only way an identity that separates
@@ -32,8 +35,16 @@
 //                which sign no grant (grant 0.5, Changes from 0.4;
 //                VTI-KEY-089). Its grant is signed through
 //                `vault/sign-trust-task/0.4` with item 7a's user verification
-//                (`vault/sign-oob.ts`). A service that serves only the
-//                attested exchange refuses the claim, and nothing more is sent.
+//                (`vault/sign-oob.ts`). Every vtc-service community serves it,
+//                and so may an identity at level 1: its one key is its
+//                operational key. A service that serves only the attested
+//                exchange refuses the claim, and nothing more is sent.
+//
+// So the exchange depends on both parties: the wallet starts with the one the
+// identity's level suggests (`oobExchangeFor`) and, when an attested claim is
+// refused as a version the service does not serve, claims again in the
+// operational exchange with a fresh `K_a` (a refused claim leaves nothing at
+// the service).
 //
 // cancel 0.1 belongs to both. The `Oob*` names below alias the attested
 // exchange's types; the operational exchange's login step 1 and step 2 carry
@@ -112,11 +123,13 @@ export function oobTypes(exchange: OobExchange): {
   return exchange === "operational" ? OOB_OPERATIONAL_TYPES : OOB_TYPES;
 }
 
-/** The exchange a member signs in with: the operational one when the identity
- *  separates its keys by role (`separatesKeysByRole` over its verified DID
- *  document), the attested one otherwise. An identity at level 1 keeps the
- *  attested exchange, which every service serves; one at level 2 or 3 could
- *  sign no grant in it. */
+/** The exchange a member's claim starts in: the operational one when the
+ *  identity separates its keys by role (`separatesKeysByRole` over its
+ *  verified DID document), since it could sign no grant in the attested one;
+ *  the attested one otherwise. Not the last word for level 1: a service whose
+ *  own keys are separated by role serves only the operational exchange, and
+ *  the caller claims again in it when an attested claim is refused as
+ *  `unsupportedVersion` / `unsupportedType`. */
 export function oobExchangeFor(separatesKeysByRole: boolean): OobExchange {
   return separatesKeysByRole ? "operational" : "attested";
 }

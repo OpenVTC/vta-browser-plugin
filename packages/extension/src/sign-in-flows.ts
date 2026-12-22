@@ -42,10 +42,13 @@
 //            0.5 carrying grant 0.5, which its VTA signs for
 //            `authentication` with the operational key through
 //            `vault/sign-trust-task/0.4`, on a `task-consent/decision/0.3`
-//            over the grant's digest (item 7a). Level 1 keeps the attested
-//            exchange (claim 0.2 … grant 0.3), which every service serves.
-//            The agent does not serve 0.4's remote approval yet, so a level-2
-//            identity approves with the passkey or a PIN.
+//            over the grant's digest (item 7a). Level 1 starts in the
+//            attested exchange (claim 0.2 … grant 0.3); a community whose own
+//            keys are separated by role serves only the operational one and
+//            refuses that claim as `unsupportedVersion`, and the flow claims
+//            again there with a fresh K_a (any level can sign grant 0.5).
+//            The agent does not serve 0.4's remote approval yet, so an
+//            operational approval is the passkey or a PIN.
 //
 //            A browser with no PRF passkey approves another way, chosen once
 //            per agent and remembered there as the device's UV key kind:
@@ -452,6 +455,14 @@ function oobCode(code: string): string {
   return code.slice(code.lastIndexOf(":") + 1);
 }
 
+/** A community's refusal of a claim as a version or type it does not serve:
+ *  how a service that cannot sign one exchange's steps answers its claim. */
+function isUnservedRefusal(err: unknown): boolean {
+  if (!(err instanceof OobRefusedError)) return false;
+  const local = oobCode(err.code);
+  return local === "unsupportedVersion" || local === "unsupportedType";
+}
+
 interface Flow {
   /** The member's VTA this flow signs at: the active agent until a claim
    *  picks an identity another agent holds, then that agent. */
@@ -500,10 +511,15 @@ interface Flow {
   step2Doc?: OobDocument<OobStep2>;
   unsignedGrant?: OobDocument;
   grantDigest?: string;
-  /** The approver exchange, chosen at the claim from the identity's key
-   *  assurance level (`oobExchangeFor`): `attested` at level 1,
-   *  `operational` at level 2 or 3. */
+  /** The approver exchange, chosen at the claim: started from the identity's
+   *  key assurance level (`oobExchangeFor`: `attested` at level 1,
+   *  `operational` at level 2 or 3), and moved to `operational` when the
+   *  community refuses the attested claim. */
   exchange?: OobExchange;
+  /** The claim moved to the operational exchange because the community
+   *  refused the attested one: not a level-2 identity's choice, so a refusal
+   *  of that claim too is not read as "this site does not take level 2". */
+  exchangeFellBack?: boolean;
   /** The exchange in progress, for a failure's details. Set before each call
    *  out; read only by `fail`. */
   at?: SignInFailureStage;
@@ -1407,21 +1423,27 @@ export class SignInFlows {
     // Route B: after Continue, before the claim (dtgwg-vti-spec #58).
     const unlinked = await this.confirmLinkage(flowId, flow);
     if (unlinked) return unlinked;
-    // Which exchange this identity can approve in: read from its own
-    // verified DID document, the signal every receiver of the grant reads.
+    // Which exchange to start in: read from the identity's own verified DID
+    // document, the signal every receiver of the grant reads.
     flow.exchange = await this.exchangeFor(entry.did);
-    // C3 step 7: only now.
-    const kA = newApproverKey();
-    flow.kA = kA;
     flow.entry = entry;
     flow.at = "claim";
-    const reply = await sendOob<OobStep1>(
-      kA,
-      buildClaim(kA, flow.vtcDid, flow.link.id, flow.exchange),
-      this.sendOpts(flow),
-      "auth/oob/claim",
-      oobReplyPurpose(flow.exchange),
-    );
+    let reply: Awaited<ReturnType<typeof sendOob<OobStep1>>>;
+    try {
+      reply = await this.sendClaim(flow);
+    } catch (err) {
+      // A community whose own keys are separated by role cannot sign the
+      // attested exchange's steps and refuses its claim as a version it does
+      // not serve (vti-oob-server `refuse_unserved`). The operational exchange
+      // is open to an identity at any level, and the refused claim left
+      // nothing at the community: claim again in it, with a fresh K_a.
+      if (!(flow.exchange === "attested" && isUnservedRefusal(err))) throw err;
+      flow.kA?.privateKey.fill(0);
+      delete flow.kA;
+      flow.exchange = "operational";
+      flow.exchangeFellBack = true;
+      reply = await this.sendClaim(flow);
+    }
     flow.phase = "claimed";
     flow.step1 = checkStep1(reply.payload, {
       requestId: flow.link.id,
@@ -1453,15 +1475,30 @@ export class SignInFlows {
     };
   }
 
+  /** C3 step 7: a fresh K_a, only now, and the claim in the flow's exchange. */
+  private async sendClaim(flow: Flow) {
+    const kA = newApproverKey();
+    flow.kA = kA;
+    const exchange = flow.exchange ?? "attested";
+    return sendOob<OobStep1>(
+      kA,
+      buildClaim(kA, flow.vtcDid, flow.link.id, exchange),
+      this.sendOpts(flow),
+      "auth/oob/claim",
+      oobReplyPurpose(exchange),
+    );
+  }
+
   /**
-   * The approver exchange for the identity `did`: `operational` when its
+   * The exchange the claim for the identity `did` starts in: `operational` when its
    * verified DID document separates keys by role (key assurance level 2 or 3),
    * else `attested`. A DID with no resolvable document (a `did:key`, a
    * `did:peer`) has no key roles and is level 1. A document that cannot be
    * resolved and verified now is read as level 1 too: the community resolves
    * the same document to check the grant, so a level-2 identity whose document
-   * cannot be read here cannot sign in either way, and the attested exchange
-   * is what every service serves.
+   * cannot be read here cannot sign in either way. `attested` is a starting
+   * point, not a promise the community serves it: `claim` moves to the
+   * operational exchange when the community refuses the attested claim.
    */
   private async exchangeFor(did: string): Promise<OobExchange> {
     const res = await resolveCommunityDocument(did, {
@@ -1567,7 +1604,7 @@ export class SignInFlows {
       decisionDeadline: deadlineMs(flow.step1.decisionClosesAt)!,
       ...(step2.signingScope ? { signingScope: step2.signingScope } : {}),
       ...(uvMethod ? { uvMethod } : {}),
-      ...(exchange === "operational" ? { remoteUnavailable: true as const } : {}),
+      ...(exchange === "operational" ? { remoteUnavailable: true as const, pinMinimum: true as const } : {}),
     };
   }
 
@@ -1647,10 +1684,11 @@ export class SignInFlows {
         await flow.vta.enrolUvKey(prfOutput);
       } else if ("pin" in req) {
         if (typeof req.pin !== "string" || req.pin.length === 0) throw outOfOrder();
-        // Refused here, before anything is derived or sent: a PIN shorter
-        // than six (decision/0.3 producer item 4). Not a guess the agent
-        // counts; the flow stays open.
-        if (!meetsPinMinimum(req.pin)) return { kind: "uv-pin", tooShort: true };
+        // On the 0.4 path, refused here before anything is derived or sent:
+        // a PIN shorter than six (decision/0.3 producer item 4). Not a guess
+        // the agent counts; the flow stays open. The earlier path keeps
+        // accepting a PIN set before the floor, so nobody is locked out.
+        if (exchange === "operational" && !meetsPinMinimum(req.pin)) return { kind: "uv-pin", tooShort: true };
         let pinKey: Uint8Array | void = undefined;
         if (req.setPin) {
           flow.at = "enrol-uv";
@@ -1660,15 +1698,11 @@ export class SignInFlows {
       } else if (req.remote === true) {
         // `vault/sign-trust-task/0.4` form 2 is refused by the agent for now
         // (`userVerificationFactorRefused`): nothing is enrolled or sent.
+        // Thrown, so `fail` cancels the claim the community holds and drops
+        // the flow, as for any other refusal by the wallet.
         if (exchange === "operational") {
-          this.end(flow);
-          return {
-            kind: "failed",
-            code: SIGN_IN_UV_REMOTE_UNAVAILABLE,
-            message: UV_REMOTE_UNAVAILABLE_MESSAGE,
-            stage: "grant",
-            party: "wallet",
-          };
+          flow.at = "grant";
+          throw Object.assign(new Error(UV_REMOTE_UNAVAILABLE_MESSAGE), { code: SIGN_IN_UV_REMOTE_UNAVAILABLE });
         }
         if (req.approver) {
           flow.at = "enrol-uv";
@@ -1809,12 +1843,15 @@ export class SignInFlows {
           ...where,
         };
       if (local === "requestExpired") return refused("expired");
-      // A site that serves only the attested exchange refuses an operational
-      // claim as a version or type it does not serve: a level-2 identity can
-      // sign nothing it does serve.
+      // A site that serves only the attested exchange (did-hosting) refuses
+      // an operational claim as a version or type it does not serve: a
+      // level-2 identity can sign nothing it does serve. Not said of a claim
+      // that fell back here from a refused attested one: that site serves
+      // neither, whatever the identity's level.
       if (
         flow.at === "claim" &&
         flow.exchange === "operational" &&
+        !flow.exchangeFellBack &&
         (local === "unsupportedVersion" || local === "unsupportedType")
       )
         return {
@@ -1850,6 +1887,14 @@ export class SignInFlows {
     // Changing how this browser approves needs the current way's approval, and
     // this browser could not give it (`sign-in-uv.ts`): say what to do — enter
     // the PIN, use the passkey, or have the browser disabled and reconnected.
+    if ((err as { code?: unknown })?.code === SIGN_IN_UV_REMOTE_UNAVAILABLE)
+      return {
+        kind: "failed",
+        code: SIGN_IN_UV_REMOTE_UNAVAILABLE,
+        message: UV_REMOTE_UNAVAILABLE_MESSAGE,
+        ...where,
+        party: "wallet",
+      };
     const uvChange = (err as { code?: unknown })?.code;
     if (typeof uvChange === "string" && uvChange.startsWith("sign-in/uv-change-") && err instanceof Error)
       return { kind: "failed", code: uvChange, message: err.message, ...where, party: "wallet" };

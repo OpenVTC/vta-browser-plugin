@@ -302,6 +302,8 @@ import {
 import { bindProfile, profileLabelFor } from "./first-use-profile.js";
 import {
   buildUserVerificationDecision,
+  vaultSignRefusal,
+  UV_REFUSAL_INVALID,
   signWithUserVerificationRequest,
   vaultSignWithUserVerification,
   buildUvConsentDecision,
@@ -1993,7 +1995,7 @@ const signInFlows = new SignInFlows({
           // the key already in hand, and try once more. The refusal did not
           // spend the grant. Only the passkey's key is in hand: a PIN or a
           // phone is set up again by the person.
-          if (!uv || !("prfOutput" in uv) || vaultOobRefusal(err) !== OOB_NO_UV_KEY) throw err;
+          if (!uv || !("prfOutput" in uv) || !uvKeyNotHeld(err)) throw err;
           await enrolUvKeyAt(vtaDid, restBaseUrl, uv.prfOutput, true);
           return sign();
         }
@@ -2028,6 +2030,21 @@ async function uvConsentFor(
   }
   if ("pin" in uv) return pinConsent(signInUvDeps(), vtaDid, restBaseUrl, serviceDid, uv.pin, uv.payloadDigest, uv.pinKey);
   return { remote: true };
+}
+
+/**
+ * Whether the agent refused a passkey approval because it does not hold this
+ * device's UV key as the one that signed: `oobNoUvKey` on the 0.2 path, and on
+ * 0.4 a `userVerificationInvalid` with no `attemptsRemaining` (a wrong PIN
+ * carries a count; a decision by a UV key the agent no longer holds — the row
+ * replaced, a restore — does not). Either way the refusal spent nothing, and
+ * the PRF output in hand can enrol the key again; replacing a key the agent
+ * does hold still needs that key's approval, which the agent enforces.
+ */
+function uvKeyNotHeld(err: unknown): boolean {
+  if (vaultOobRefusal(err) === OOB_NO_UV_KEY) return true;
+  const refusal = vaultSignRefusal(err);
+  return refusal?.reason === UV_REFUSAL_INVALID && refusal.attemptsRemaining === undefined;
 }
 
 /**

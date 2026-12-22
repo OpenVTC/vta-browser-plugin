@@ -33,7 +33,8 @@
 // from the decision's own members (decision/0.3 producer item 4; the VTA's
 // `uv_pin::decision_pin_message`), carried as `evidence: {kind: "pin", proof}`
 // on a decision signed by the device's transport key. A PIN shorter than six
-// digits is refused at enrolment and at use (same item).
+// is refused at enrolment and, on this path, at use (same item); the earlier
+// `org.openvtc.uv-pin/v2` proof keeps accepting a PIN set before the floor.
 //
 // The wallet keeps only `{salt, iterations}` (`store/uv-pin-params.ts`). The
 // PIN, K and the seed are never stored: they are derived for one proof and
@@ -57,16 +58,6 @@ export const UV_PIN_MIN_LENGTH = 6;
 /** Whether `pin` meets {@link UV_PIN_MIN_LENGTH}. */
 export function meetsPinMinimum(pin: unknown): pin is string {
   return typeof pin === "string" && [...pin.normalize("NFC")].length >= UV_PIN_MIN_LENGTH;
-}
-
-/** A PIN shorter than {@link UV_PIN_MIN_LENGTH}, refused before anything is
- *  derived from it or sent. Carries no part of the PIN. */
-export class PinTooShortError extends Error {
-  readonly code = "uv-pin/too-short";
-  constructor() {
-    super(`a PIN must have at least ${UV_PIN_MIN_LENGTH} characters`);
-    this.name = "PinTooShortError";
-  }
 }
 
 /** Prefix of the decision/0.3 PIN message (the VTA's `DECISION_PIN_PREFIX`). */
@@ -110,7 +101,6 @@ export async function pinChangeMessage(newEnrolment: unknown): Promise<string> {
  * bytes and wipes them (`fill(0)`) once the proof or enrolment is made.
  */
 export async function derivePinKey(pin: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
-  if (!meetsPinMinimum(pin)) throw new PinTooShortError();
   const pinBytes = new TextEncoder().encode(pin.normalize("NFC"));
   try {
     const base = await crypto.subtle.importKey("raw", pinBytes as BufferSource, "PBKDF2", false, ["deriveBits"]);

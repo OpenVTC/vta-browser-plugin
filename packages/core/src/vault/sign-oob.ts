@@ -97,6 +97,7 @@ import {
 } from "../specs/vault/sign-trust-task/0.4/payload.js";
 import { proofPurposeForDocumentType } from "../trust-tasks/purpose.js";
 import { VtaClientError } from "../vta/errors.js";
+import { isStandardCode, normalizeCode } from "@openvtc/trust-tasks/runtime";
 import {
   TYPE_URI as DEVICE_HEARTBEAT,
   RESPONSE_TYPE_URI as DEVICE_HEARTBEAT_RESPONSE,
@@ -253,9 +254,12 @@ async function sendSignWithConsent(
 // ── Item 7a: vault/sign-trust-task/0.4 with user verification ─────────────
 
 /** How long a user-verification decision stays acceptable: its `expiresAt`
- *  is this far after its `issuedAt`. Well inside the VTA's 300 s acceptance
- *  window, and long enough for one signature and a resend. */
-export const USER_VERIFICATION_LIFETIME_MS = 120_000;
+ *  is this far after its `issuedAt`, on this browser's clock. The VTA accepts
+ *  an `issuedAt` within 300 s of its own clock and refuses a past `expiresAt`
+ *  (`user_verification::verify`), so a shorter lifetime would refuse a
+ *  browser running behind the VTA that the window itself admits; 300 s
+ *  matches the window. */
+export const USER_VERIFICATION_LIFETIME_MS = 300_000;
 
 /**
  * The digest a user-verification decision binds to `unsignedEnvelope`: the
@@ -349,6 +353,31 @@ function isLostReply(err: unknown): boolean {
   return err instanceof VtaClientError && (err.code === "e.client.network" || err.code === "e.client.timeout");
 }
 
+/** How many times {@link vaultSignWithUserVerification} asks again while the
+ *  VTA reports an earlier attempt under the same key still running. */
+export const SIGN_WITH_UV_IN_FLIGHT_WAITS = 5;
+/** The longest wait honoured between those asks, whatever `retryAfter` says. */
+const IN_FLIGHT_MAX_WAIT_MS = 5_000;
+/** The shortest: an absent or past `retryAfter` is not a reason to spin. */
+const IN_FLIGHT_MIN_WAIT_MS = 250;
+
+/**
+ * How long to wait before asking again, when `err` is the VTA's answer to a
+ * repeat of a keyed request whose first attempt is still running: the
+ * framework's `unavailable`, retryable (vta-service `trust_tasks::idempotency`,
+ * `ClaimOutcome::InFlight`). `undefined` for anything else.
+ */
+function inFlightWaitMs(err: unknown, nowMs: number): number | undefined {
+  if (!(err instanceof VtaClientError)) return undefined;
+  const d = (err.details ?? {}) as { code?: unknown; retryable?: unknown; retryAfter?: unknown };
+  if (typeof d.code !== "string" || d.retryable === false) return undefined;
+  const norm = normalizeCode(d.code);
+  if (!isStandardCode(norm) || norm !== "unavailable") return undefined;
+  const at = typeof d.retryAfter === "string" ? Date.parse(d.retryAfter) : Number.NaN;
+  const wait = Number.isNaN(at) ? IN_FLIGHT_MIN_WAIT_MS : at - nowMs;
+  return Math.min(Math.max(wait, IN_FLIGHT_MIN_WAIT_MS), IN_FLIGHT_MAX_WAIT_MS);
+}
+
 /**
  * Send `request` as `vault/sign-trust-task/0.4` and return the signed envelope.
  *
@@ -360,9 +389,18 @@ function isLostReply(err: unknown): boolean {
  */
 export async function vaultSignWithUserVerification(
   channel: TrustTaskSender,
-  opts: { holder: TaskParty; service: TaskParty; request: SignWithUserVerificationRequest; what: string },
+  opts: {
+    holder: TaskParty;
+    service: TaskParty;
+    request: SignWithUserVerificationRequest;
+    what: string;
+    /** Test seam: how to wait between in-flight asks. */
+    sleep?: (ms: number) => Promise<void>;
+  },
 ): Promise<TrustTaskEnvelope> {
-  for (let attempt = 1; ; attempt++) {
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  let inFlightWaits = 0;
+  for (let attempt = 1; ; ) {
     const envelope = {
       ...buildTrustTask(TASK_VAULT_SIGN_TRUST_TASK_V0_4, opts.request.payload, {
         issuer: opts.holder.did,
@@ -379,7 +417,17 @@ export async function vaultSignWithUserVerification(
       });
       return wire.signedEnvelope;
     } catch (err) {
+      // The first attempt is still running at the VTA: ask again after the
+      // wait it names, a bounded number of times. Not a new attempt — the
+      // request was answered, just not yet with its outcome.
+      const wait = inFlightWaitMs(err, Date.now());
+      if (wait !== undefined && inFlightWaits < SIGN_WITH_UV_IN_FLIGHT_WAITS) {
+        inFlightWaits++;
+        await sleep(wait);
+        continue;
+      }
       if (attempt >= SIGN_WITH_UV_ATTEMPTS || !isLostReply(err)) throw err;
+      attempt++;
     }
   }
 }

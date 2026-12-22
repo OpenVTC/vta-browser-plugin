@@ -24,8 +24,8 @@ import {
   decisionPinProof,
   derivePinKey,
   meetsPinMinimum,
-  PinTooShortError,
   USER_VERIFICATION_LIFETIME_MS,
+  SIGN_WITH_UV_IN_FLIGHT_WAITS,
   SIGN_WITH_UV_ATTEMPTS,
   UV_REFUSAL_INVALID,
   UV_REFUSAL_LOCKED,
@@ -36,6 +36,7 @@ import {
   proofPurposeForDocumentType,
   separatesKeysByRole,
   VtaClientError,
+  parseTrustTaskReply,
 } from "../dist/index.js";
 import {
   newApproverKey,
@@ -194,7 +195,7 @@ test("the UV-key decision: task-consent/decision/0.3 to the VTA, fresh, approve,
   assert.equal(decision.recipient, VTA);
   assert.equal(Date.parse(decision.issuedAt), now);
   assert.equal(Date.parse(decision.expiresAt), now + USER_VERIFICATION_LIFETIME_MS);
-  assert.ok(USER_VERIFICATION_LIFETIME_MS < 300_000, "inside the VTA's acceptance window");
+  assert.ok(USER_VERIFICATION_LIFETIME_MS <= 300_000, "no longer than the VTA's acceptance window");
   assert.deepEqual(decision.payload, { challenge: D, payloadDigest: D, decision: "approve" });
   assertValid(DECISION_0_3, decision.payload, "decision 0.3");
   assert.equal(typeof decision.id, "string");
@@ -237,13 +238,16 @@ test("the PIN decision: the device's key signs, evidence pin = the PIN seed's si
   assert.equal(v.signer, device.did);
 });
 
-test("a PIN shorter than six is refused before anything is derived (decision/0.3 producer item 4)", async () => {
+test("the six-character floor (decision/0.3 producer item 4) is counted in NFC code points, and not imposed on deriving K", async () => {
   assert.equal(meetsPinMinimum("12345"), false);
   assert.equal(meetsPinMinimum("123456"), true);
   assert.equal(meetsPinMinimum("e\u0301e\u0301e\u0301"), false, "counted in NFC code points: three é");
+  assert.equal(meetsPinMinimum("\u{1F600}".repeat(6)), true, "six code points, twelve UTF-16 units");
   assert.equal(meetsPinMinimum(123456), false);
-  await assert.rejects(derivePinKey("12345", new Uint8Array(16), 1000), PinTooShortError);
-  await assert.rejects(derivePinKey("", new Uint8Array(16), 1000), (e) => !String(e.message).includes("1"));
+  // The floor is the 0.4 path's to apply (`pinUserVerification`, the sign-in
+  // flow); K for a PIN set before it still derives, so the earlier path and
+  // a PIN change keep working for it.
+  assert.equal((await derivePinKey("1234", new Uint8Array(16), 1000)).length, 32);
 });
 
 // ── vault/sign-trust-task/0.4 ─────────────────────────────────────────────
@@ -321,4 +325,48 @@ test("0.4 refusals are read from details.reason, with attemptsRemaining and lock
   assert.deepEqual(vaultSignRefusal(err({ reason: UV_REFUSAL_INVALID, attemptsRemaining: -1, lockedUntil: "soon" })), {
     reason: UV_REFUSAL_INVALID,
   });
+});
+
+test("an in-flight replay (unavailable, retryAfter) is asked again after its wait, a bounded number of times, same key", async () => {
+  const grant = await sampleGrant("operational");
+  const request = signWithUserVerificationRequest({ entryId: "e1", unsignedEnvelope: grant, userVerification: { type: "x" } });
+  // The error the channel throws for the VTA's in-flight answer
+  // (vta-service `trust_tasks::idempotency`, `ClaimOutcome::InFlight`), as the
+  // reply parser makes it.
+  const errorDoc = (payload) => ({ type: "https://trusttasks.org/spec/trust-task-error/0.5", id: "urn:uuid:e", payload });
+  const thrown = (payload) => {
+    try {
+      parseTrustTaskReply(errorDoc(payload));
+    } catch (e) {
+      return e;
+    }
+    throw new Error("parseTrustTaskReply did not throw");
+  };
+  const inFlight = () =>
+    thrown({ code: "unavailable", retryable: true, retryAfter: new Date(Date.now() + 2_000).toISOString() });
+  const waits = [];
+  const sleep = async (ms) => void waits.push(ms);
+  const ch = recorder((_env, n) => {
+    if (n <= 2) throw inFlight();
+    return { signedEnvelope: { ...grant, proof: {} } };
+  });
+  await vaultSignWithUserVerification(ch, { holder, service, request, what: "grant", sleep });
+  assert.equal(ch.sent.length, 3);
+  assert.equal(waits.length, 2);
+  for (const w of waits) assert.ok(w > 0 && w <= 5_000, `waited ${w} ms`);
+  assert.equal(new Set(ch.sent.map((s) => s.envelope.idempotencyKey)).size, 1);
+
+  // Bounded: a VTA that never finishes is given up on.
+  const stuck = recorder(() => {
+    throw inFlight();
+  });
+  await assert.rejects(vaultSignWithUserVerification(stuck, { holder, service, request, what: "grant", sleep }));
+  assert.equal(stuck.sent.length, SIGN_WITH_UV_IN_FLIGHT_WAITS + 1);
+
+  // An `unavailable` marked not retryable is not waited on.
+  const no = recorder(() => {
+    throw thrown({ code: "unavailable", retryable: false });
+  });
+  await assert.rejects(vaultSignWithUserVerification(no, { holder, service, request, what: "grant", sleep }));
+  assert.equal(no.sent.length, 1);
 });

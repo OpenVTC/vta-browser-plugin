@@ -301,21 +301,23 @@ consent surface that opens its own window — the disclosure prompt did, with no
   version per slug**, which makes the no-folds rule structural: importing a
   second version means moving the pin (`trust-tasks add <slug>/<M.N>`, then
   `npm run tasks:generate -w @openvtc/pnm-core`). **One recorded exception:
-  the approval versions a key-assurance level decides.** An identity at level
-  1 approves wallet sign-in in the attested `auth/oob` exchange (claim 0.2,
-  prove 0.3, identify 0.1, respond 0.3, grant 0.3, through
-  `vault/sign-trust-task/0.2` with a `task-consent/decision/0.2`); one at level
-  2 or 3 can sign none of those (its `assertionMethod` lists only attestation
-  keys) and approves only in the operational exchange (claim 0.4, prove 0.6,
-  identify 0.2, respond 0.5, grant 0.5, through `vault/sign-trust-task/0.4`
-  with a `task-consent/decision/0.3`). Both are current, not an old and a new
-  shape: the did-hosting control plane serves only the first, and grant 0.5's
-  own text says an approver that can still sign for `assertionMethod` may
-  answer with the earlier version. So those slugs are pinned as arrays in
-  `trust-tasks.toml` (`"auth/oob/grant" = ["0.3", "0.5"]`, `trust-tasks
-  update`), the exchange is chosen at the claim from the identity's DID
-  document (`separatesKeysByRole`, `oobExchangeFor`), and no other slug gets a
-  second version by analogy. `tests/specs.generated.mjs`
+  the approval versions wallet sign-in negotiates.** There are two current
+  `auth/oob` exchanges, and which one a sign-in uses depends on both parties.
+  The attested exchange (claim 0.2, prove 0.3, identify 0.1, respond 0.3,
+  grant 0.3, through `vault/sign-trust-task/0.2` with a
+  `task-consent/decision/0.2`) is served only by a service whose own keys are
+  not separated by role (the did-hosting control plane, a `SingleKey`
+  community), and only an identity at key assurance level 1 can sign its
+  grant. The operational exchange (claim 0.4, prove 0.6, identify 0.2,
+  respond 0.5, grant 0.5, through `vault/sign-trust-task/0.4` with a
+  `task-consent/decision/0.3`) is served by every vtc-service community, and
+  an identity at any level can sign its grant. So those slugs are pinned as
+  arrays in `trust-tasks.toml` (`"auth/oob/grant" = ["0.3", "0.5"]`,
+  `trust-tasks update`). The claim starts in the exchange the identity's DID
+  document suggests (`separatesKeysByRole`, `oobExchangeFor`), and moves to
+  the operational one with a fresh `K_a` when the community refuses an
+  attested claim as `unsupportedVersion`. `check-task-versions.mjs` names
+  these slugs; no other slug gets a second version by analogy. `tests/specs.generated.mjs`
   regenerates into a temp directory and fails on any drift or hand edit.
   `trust-tasks list` shows which pins the registry has superseded; check what
   the counterparty serves before moving one, since the registry can run ahead

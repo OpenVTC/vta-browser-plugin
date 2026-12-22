@@ -143,6 +143,10 @@ function prfUnavailable(e: unknown): boolean {
 /** The shortest PIN or passphrase (`UV_PIN_MIN_LENGTH` in core). */
 const PIN_MIN = 6;
 
+/** A PIN's length as core's `meetsPinMinimum` counts it: code points of the
+ *  NFC form, which is what the key is derived from. */
+const pinLength = (p: string): number => [...p.normalize("NFC")].length;
+
 /** How often a phone approval asks again. */
 const POLL_MS = 2000;
 
@@ -2113,7 +2117,7 @@ export function SignInView({
       );
 
     case "uv-set-pin": {
-      const tooShort = pin.normalize("NFC").length < PIN_MIN;
+      const tooShort = pinLength(pin) < PIN_MIN;
       const differ = pinAgain.length > 0 && pin !== pinAgain;
       return (
         <Screen
@@ -2212,9 +2216,14 @@ export function SignInView({
           primary={{
             label: "Approve",
             run: () => void approveWithPin(false),
-            // decision/0.3 producer item 4: a PIN shorter than six is refused
-            // at use as well as at enrolment.
-            disabled: busy || locked || pin.normalize("NFC").length < PIN_MIN,
+            // decision/0.3 producer item 4: on the 0.4 path a PIN shorter than
+            // six is refused at use as well as at enrolment. The earlier path
+            // keeps accepting a PIN set before the floor.
+            disabled:
+              busy ||
+              locked ||
+              pin.length === 0 ||
+              (review?.kind === "review" && review.pinMinimum === true && pinLength(pin) < PIN_MIN),
             testId: "approve-pin",
           }}
           secondary={{ label: "Back", run: () => backToReview(), disabled: busy, testId: "back" }}

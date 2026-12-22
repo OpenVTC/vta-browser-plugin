@@ -3650,6 +3650,11 @@ export type SignInStepResult =
        *  remote approval the agent does not serve yet: the phone is not
        *  offered. */
       remoteUnavailable?: true;
+      /** The approval goes through `vault/sign-trust-task/0.4`, where a PIN
+       *  shorter than six is refused at use (decision/0.3 producer item 4):
+       *  the PIN screen holds Approve until it has six. Absent: the earlier
+       *  path, where a PIN set before the floor still approves. */
+      pinMinimum?: true;
     }
   /** A community console asks the member's identity to authorize a key it
    *  holds (`auth/signing-key/authorize`): once enrolled, the key acts as the

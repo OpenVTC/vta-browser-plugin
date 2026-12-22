@@ -129,6 +129,10 @@ function world(
     /** The VTA refuses renaming a record with this error. */
     renameError?: Error;
     claimError?: string;
+    /** The one exchange the community serves; a claim in the other is refused
+     *  as `unsupportedVersion` (vti-oob-server `refuse_unserved`). Unset:
+     *  both. */
+    serves?: "attested" | "operational";
     proveError?: string;
     /** What step 2 offers as `signingScope`. */
     signingScope?: string[];
@@ -214,7 +218,12 @@ function world(
       }
       return new Response(JSON.stringify(res), { status: 200 });
     }
-    const refusal = type === "claim" ? opts.claimError : type === "prove" ? opts.proveError : undefined;
+    const operationalClaim = type === "claim" && /\/claim\/0\.4$/.test(String(doc.type));
+    const unserved =
+      type === "claim" && opts.serves !== undefined && (opts.serves === "operational") !== operationalClaim
+        ? "auth/oob/claim:unsupportedVersion"
+        : undefined;
+    const refusal = unserved ?? (type === "claim" ? opts.claimError : type === "prove" ? opts.proveError : undefined);
     if (refusal) {
       return new Response(
         JSON.stringify({ type: "https://trusttasks.org/spec/trust-task-error/0.2", payload: { code: refusal, retryable: false } }),
@@ -1918,6 +1927,7 @@ test("level 2: claim 0.4, prove 0.6 (identify 0.2), respond 0.5 carrying grant 0
   const review = await toReview(w);
   assert.equal(review.kind, "review");
   assert.equal((review as { remoteUnavailable?: boolean }).remoteUnavailable, true, "the phone is not offered");
+  assert.equal((review as { pinMinimum?: boolean }).pinMinimum, true, "the PIN screen holds Approve below six");
   const challenge = await step(w, { step: "grant-digest" });
   assert.equal(challenge.kind, "uv-challenge");
   const done = await step(w, { step: "respond", decision: "approve", prfOutputB64u: PRF_B64U });
@@ -1960,21 +1970,49 @@ test("level 2: approving on the phone is refused here, before anything is enroll
   assert.equal((r as { code: string }).code, SIGN_IN_UV_REMOTE_UNAVAILABLE);
   assert.equal((r as { message: string }).message, UV_REMOTE_UNAVAILABLE_MESSAGE);
   assert.equal(w.vtaCalls.filter((c) => c.what === "grant" || c.what === "enrol-method").length, 0);
+  // The claim the community holds is cancelled, with the approver key, so the
+  // portal stops waiting; the flow is gone.
+  const cancel = w.sent.find((x) => x.type === "cancel");
+  assert.ok(cancel, "auth/oob/cancel was sent");
+  assert.equal(cancel!.doc.issuer, w.sent[0]!.doc.issuer);
+  assert.equal(((await step(w, { step: "grant-digest" })) as { code?: string }).code, "sign-in/out-of-order");
 });
 
 test("level 2: a site that serves only the attested exchange refuses the claim, and that is said plainly", async () => {
-  const w = world({ memberDocs: LEVEL2, claimError: "unsupportedVersion" });
+  const w = world({ memberDocs: LEVEL2, serves: "attested" });
   await step(w, { step: "prepare", link: LINK, origin: PORTAL });
   const r = await step(w, { step: "claim", entryId: "e-alice" });
   assert.equal(r.kind, "failed");
   assert.equal((r as { code: string }).code, SIGN_IN_LEVEL2_UNSUPPORTED);
   assert.equal((r as { message: string }).message, LEVEL2_UNSUPPORTED_MESSAGE);
   assert.equal(w.sent.length, 1, "only the claim was sent");
-  // The same refusal of a level-1 claim is the generic one.
+  // A level-1 claim refused in both exchanges is the generic refusal.
   const w1 = world({ claimError: "unsupportedVersion" });
   await step(w1, { step: "prepare", link: LINK, origin: PORTAL });
   const r1 = await step(w1, { step: "claim", entryId: "e-alice" });
   assert.notEqual((r1 as { code: string }).code, SIGN_IN_LEVEL2_UNSUPPORTED);
+  assert.deepEqual(w1.sent.map((x) => x.doc.type), [`${SPEC}claim/0.2`, `${SPEC}claim/0.4`]);
+});
+
+test("level 1 at a community that serves only the operational exchange: claims again there with a fresh K_a and signs in", async () => {
+  const w = world({ serves: "operational" });
+  const review = await toReview(w);
+  assert.equal(review.kind, "review");
+  assert.equal((review as { remoteUnavailable?: boolean }).remoteUnavailable, true);
+  await step(w, { step: "grant-digest" });
+  const done = await step(w, { step: "respond", decision: "approve", prfOutputB64u: PRF_B64U });
+  assert.equal(done.kind, "done");
+  assert.deepEqual(
+    w.sent.map((x) => x.doc.type),
+    [`${SPEC}claim/0.2`, `${SPEC}claim/0.4`, `${SPEC}prove/0.6`, `${SPEC}respond/0.5`],
+  );
+  // A fresh approver key for the second claim; every later step uses it.
+  assert.notEqual(w.sent[0]!.doc.issuer, w.sent[1]!.doc.issuer);
+  assert.equal(w.sent[2]!.doc.issuer, w.sent[1]!.doc.issuer);
+  assert.equal(w.sent[3]!.doc.issuer, w.sent[1]!.doc.issuer);
+  const grant = (w.sent[3]!.doc.payload as { grant: { type: string; proof: { proofPurpose: string } } }).grant;
+  assert.equal(grant.type, `${SPEC}grant/0.5`);
+  assert.equal(grant.proof.proofPurpose, "authentication");
 });
 
 test("level 2: a wrong PIN and a lock leave the flow open, with attempts left and the lock's end", async () => {
@@ -2045,6 +2083,16 @@ test("a PIN shorter than six is refused by the wallet, not counted by the agent"
   // The flow is still open.
   await step(w, { step: "grant-digest" });
   assert.equal((await step(w, { step: "respond", decision: "approve", pin: "123456" })).kind, "done");
+});
+
+test("level 1: a PIN set before the six-character floor still approves on the attested path", async () => {
+  const w = world({ uvMethod: "vtaPin" });
+  const review = await toReview(w);
+  assert.equal("pinMinimum" in review, false, "the PIN screen does not hold Approve");
+  await step(w, { step: "grant-digest" });
+  const r = await step(w, { step: "respond", decision: "approve", pin: "1234" });
+  assert.equal(r.kind, "done");
+  assert.equal(w.vtaCalls.filter((c) => c.what === "grant").length, 1, "the agent judged it, not the wallet");
 });
 
 test("a declared level 2 without key roles is level 2; a persona's authenticator-only roles are not", async () => {

@@ -8,10 +8,11 @@
 // version of each task: the lock holds one version per slug, so a second
 // version can only be imported by moving the pin — which is the cutover the
 // "no compatibility folds" rule asks for, made structural. The one recorded
-// exception is the wallet sign-in approval versions a key-assurance level
-// decides (CLAUDE.md, "Repo mechanics"): `auth/oob/*`, `task-consent/decision`
-// and `vault/sign-trust-task` hold two current versions each, chosen per
-// identity, not an old and a new shape.
+// exception is the approval versions wallet sign-in negotiates (CLAUDE.md,
+// "Repo mechanics"): `auth/oob/*`, `task-consent/decision` and
+// `vault/sign-trust-task` hold two current versions each, chosen per sign-in
+// from the identity's key-assurance level and what the community serves, not
+// an old and a new shape.
 //
 // Generated code is only worth having if it is the generator's output. A hand
 // edit under `src/specs/` reads as a schema the registry published, and the

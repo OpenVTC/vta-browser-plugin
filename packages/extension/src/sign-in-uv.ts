@@ -62,6 +62,7 @@ import {
   writeUvPinParams,
   UV_PIN_ITERATIONS,
   UV_PIN_MIN_LENGTH,
+  meetsPinMinimum,
   type KVStore,
   type SigningIdentity,
   type TrustTaskEnvelope,
@@ -371,7 +372,7 @@ export async function enrolPin(
   currentPin?: string,
   currentUvKey?: SigningIdentity,
 ): Promise<{ record: UvEnrolledRecord; key: Uint8Array }> {
-  if (newPin.normalize("NFC").length < UV_PIN_MIN_LENGTH) throw new PinPolicyError();
+  if (!meetsPinMinimum(newPin)) throw new PinPolicyError();
   const salt = newPinSalt();
   const iterations = UV_PIN_ITERATIONS;
   const key = await derivePinKey(newPin, salt, iterations);
@@ -458,7 +459,7 @@ export async function startRemoteChange(
 ): Promise<RemoteChangeStep> {
   let enrolment: UvKeyEnrolment;
   if (target.to === "vtaPin") {
-    if (target.newPin.normalize("NFC").length < UV_PIN_MIN_LENGTH) throw new PinPolicyError();
+    if (!meetsPinMinimum(target.newPin)) throw new PinPolicyError();
     const salt = newPinSalt();
     const key = await derivePinKey(target.newPin, salt, UV_PIN_ITERATIONS);
     try {
@@ -586,6 +587,10 @@ export async function pinUserVerification(
   payloadDigest: string,
   key?: Uint8Array,
 ): Promise<TrustTaskEnvelope> {
+  // decision/0.3 producer item 4: a PIN shorter than six is refused at use,
+  // before anything is derived from it. (A K just derived at enrolment met
+  // the same floor there.)
+  if (!key && !meetsPinMinimum(pin)) throw new PinPolicyError();
   const prove = (k: Uint8Array) => decisionPinProof(k, serviceDid, payloadDigest, payloadDigest);
   const proof = key ? await prove(key) : await withStoredPinKey(deps, vtaDid, restBaseUrl, pin, prove);
   const { signing } = await deps.holder(vtaDid);
