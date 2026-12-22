@@ -625,6 +625,20 @@ export interface InboundSender {
  * the DIDComm transport needs. `waitFor` resolves with the decrypted,
  * sender-authenticated reply correlated by `thid`.
  */
+/**
+ * `MediatorConnection.waitFor` gave up: no reply on the thread within the
+ * time allowed. The request was sent, so it may have been applied; the
+ * transport above reads this as a lost reply (`e.client.timeout`), which an
+ * idempotent retry may resend under the same key. Typed so nothing above has
+ * to match the library's message text.
+ */
+export class MediatorReplyTimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "MediatorReplyTimeoutError";
+  }
+}
+
 export interface MediatorConnection {
   send(jwe: string): void;
   /** Resolve with the reply threaded to `thid`. Given `from`, only a reply
@@ -914,7 +928,12 @@ export async function connectMediatorSession(
       } catch (err) {
         // Only a timeout. A closed session has already reported itself through
         // `onClose`.
-        if (/timeout waiting for response/.test((err as Error).message)) opts.onReplyTimeout?.();
+        // The library's only signal is its message (vti-didcomm-js
+        // `mediator-transport.js` `waitFor`); read once, here, into a type.
+        if (/timeout waiting for response/.test((err as Error)?.message ?? "")) {
+          opts.onReplyTimeout?.();
+          throw new MediatorReplyTimeoutError((err as Error).message);
+        }
         throw err;
       }
     },

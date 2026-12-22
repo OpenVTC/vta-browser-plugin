@@ -16,10 +16,41 @@
 // testable against a fake community, and keeps the one place the wire shapes
 // live small.
 //
-// The wire shapes are the generated `auth/oob/*` modules (`../specs/`), one
-// version each: claim 0.2, identify 0.1, prove 0.3, grant 0.3, respond 0.3,
-// cancel 0.1 — what the did-hosting control plane, vtc-service and the VTA's
-// `vault/sign-trust-task` all serve. The `Oob*` names below alias them.
+// The wire shapes are the generated `auth/oob/*` modules (`../specs/`), in two
+// exchanges, fixed at the claim (vti-oob-server `tasks.rs`, `Exchange`):
+//
+//   attested     claim 0.2, prove 0.3 (identify 0.1), respond 0.3 (grant
+//                0.3); the service's steps and the grant are signed for
+//                `assertionMethod`. Served only by a service whose own keys
+//                are not separated by role (vti-oob-server
+//                `serves_attested_steps`: the did-hosting control plane, a
+//                `SingleKey` community); a service at level 2 or 3 cannot sign
+//                these steps and refuses the claim as `unsupportedVersion`.
+//                The first choice for an identity at key assurance level 1.
+//   operational  claim 0.4, prove 0.6 (identify 0.2), respond 0.5 (grant
+//                0.5); the service's steps and the grant are signed for
+//                `authentication`. The only way an identity that separates
+//                its keys by role (level 2 or 3, `separatesKeysByRole`) can
+//                approve: its `assertionMethod` lists only attestation keys,
+//                which sign no grant (grant 0.5, Changes from 0.4;
+//                VTI-KEY-089). Its grant is signed through
+//                `vault/sign-trust-task/0.4` with item 7a's user verification
+//                (`vault/sign-oob.ts`). Every vtc-service community serves it,
+//                and so may an identity at level 1: its one key is its
+//                operational key. A service that serves only the attested
+//                exchange refuses the claim, and nothing more is sent.
+//
+// So the exchange depends on both parties: the wallet starts with the one the
+// identity's level suggests (`oobExchangeFor`) and, when an attested claim is
+// refused as a version the service does not serve, claims again in the
+// operational exchange with a fresh `K_a` (a refused claim leaves nothing at
+// the service).
+//
+// cancel 0.1 belongs to both. The `Oob*` names below alias the attested
+// exchange's types; the operational exchange's login step 1 and step 2 carry
+// the same members (claim 0.4 widens `purpose` to `deviceEnrol`, which
+// `checkStep1` refuses; grant 0.5's payload is grant 0.4's, which is grant
+// 0.3's plus `purpose`).
 
 import { sameReference, stripScidSrc } from "@openvtc/vti-didcomm-js";
 
@@ -44,12 +75,18 @@ import {
 import { TYPE_URI as OOB_GRANT, type Payload as GrantPayload } from "../specs/auth/oob/grant/0.3/payload.js";
 import { TYPE_URI as OOB_RESPOND, type Response as RespondResponse } from "../specs/auth/oob/respond/0.3/payload.js";
 import { TYPE_URI as OOB_CANCEL } from "../specs/auth/oob/cancel/0.1/payload.js";
+import { TYPE_URI as OOB_CLAIM_V0_4 } from "../specs/auth/oob/claim/0.4/payload.js";
+import { TYPE_URI as OOB_PROVE_V0_6 } from "../specs/auth/oob/prove/0.6/payload.js";
+import { TYPE_URI as OOB_IDENTIFY_V0_2 } from "../specs/auth/oob/identify/0.2/payload.js";
+import { TYPE_URI as OOB_GRANT_V0_5, type Payload as GrantPayloadV0_5 } from "../specs/auth/oob/grant/0.5/payload.js";
+import { TYPE_URI as OOB_RESPOND_V0_5 } from "../specs/auth/oob/respond/0.5/payload.js";
 import { isTrustTaskErrorType } from "../vta/protocol.js";
 import { TRUST_TASK_HTTPS_SERVICE_TYPE, trustTaskUrl } from "../vta/endpoint.js";
 import { withFetchTimeout, isFetchTimeout } from "../http/timeout-fetch.js";
 
 // ── Type URIs (contract C5) ──────────────────────────────────────────────────
 
+/** The attested exchange's Type URIs (see the module comment). */
 export const OOB_TYPES = {
   claim: OOB_CLAIM,
   prove: OOB_PROVE,
@@ -58,6 +95,51 @@ export const OOB_TYPES = {
   grant: OOB_GRANT,
   cancel: OOB_CANCEL,
 } as const;
+
+/** The operational exchange's Type URIs: the one an identity at key assurance
+ *  level 2 or 3 signs in with (see the module comment). */
+export const OOB_OPERATIONAL_TYPES = {
+  claim: OOB_CLAIM_V0_4,
+  prove: OOB_PROVE_V0_6,
+  identify: OOB_IDENTIFY_V0_2,
+  respond: OOB_RESPOND_V0_5,
+  grant: OOB_GRANT_V0_5,
+  cancel: OOB_CANCEL,
+} as const;
+
+/** Which of the two approver exchanges a sign-in runs. Fixed at the claim:
+ *  the service records it and declines a step of the other. */
+export type OobExchange = "attested" | "operational";
+
+/** The Type URIs of `exchange`. */
+export function oobTypes(exchange: OobExchange): {
+  readonly claim: string;
+  readonly prove: string;
+  readonly identify: string;
+  readonly respond: string;
+  readonly grant: string;
+  readonly cancel: string;
+} {
+  return exchange === "operational" ? OOB_OPERATIONAL_TYPES : OOB_TYPES;
+}
+
+/** The exchange a member's claim starts in: the operational one when the
+ *  identity separates its keys by role (`separatesKeysByRole` over its
+ *  verified DID document), since it could sign no grant in the attested one;
+ *  the attested one otherwise. Not the last word for level 1: a service whose
+ *  own keys are separated by role serves only the operational exchange, and
+ *  the caller claims again in it when an attested claim is refused as
+ *  `unsupportedVersion` / `unsupportedType`. */
+export function oobExchangeFor(separatesKeysByRole: boolean): OobExchange {
+  return separatesKeysByRole ? "operational" : "attested";
+}
+
+/** How the service signs its step 1, step 2 and other replies in `exchange`
+ *  (vti-oob-server `Exchange::step_proof`): `assertionMethod` in the attested
+ *  exchange, `authentication` in the operational one. */
+export function oobReplyPurpose(exchange: OobExchange): "authentication" | "assertionMethod" {
+  return exchange === "operational" ? "authentication" : "assertionMethod";
+}
 
 /** Families a wallet never delegates signing for, whatever a service offers
  *  (auth/oob/grant/0.3, wallet item 5): signing in, access control, consent. */
@@ -117,6 +199,10 @@ export type OobIdentifyPayload = IdentifyPayload;
 export type OobDecision = GrantPayload["decision"];
 
 export type OobGrantPayload = GrantPayload;
+
+/** The operational exchange's grant payload (grant 0.5, login): the attested
+ *  one plus `purpose`. */
+export type OobGrantPayloadV0_5 = GrantPayloadV0_5;
 
 export type OobRespondResult = RespondResponse;
 
@@ -344,8 +430,13 @@ function envelope<P>(type: string, issuer: string, recipient: string, payload: P
 
 /** `auth/oob/claim`: issuer `K_a`, recipient the community, a unique `id`, the
  *  handle as `parentThreadId` and as `payload.requestId` (contract C5). */
-export function buildClaim(kA: SigningIdentity, vtcDid: string, requestId: string): OobDocument<{ requestId: string }> {
-  return { ...envelope(OOB_TYPES.claim, kA.did, vtcDid, { requestId }), parentThreadId: requestId };
+export function buildClaim(
+  kA: SigningIdentity,
+  vtcDid: string,
+  requestId: string,
+  exchange: OobExchange = "attested",
+): OobDocument<{ requestId: string }> {
+  return { ...envelope(oobTypes(exchange).claim, kA.did, vtcDid, { requestId }), parentThreadId: requestId };
 }
 
 /** `auth/oob/identify`, unsigned: the member's DID as issuer. The VTA signs it
@@ -354,11 +445,14 @@ export function buildIdentify(
   memberDid: string,
   vtcDid: string,
   payload: OobIdentifyPayload,
+  exchange: OobExchange = "attested",
 ): OobDocument<OobIdentifyPayload> {
+  // Two digits for `login` in both exchanges (identify 0.2 admits four only
+  // for `deviceEnrol`, which this wallet never approves here).
   if (!/^[0-9]{2}$/.test(payload.enteredNumber)) {
     throw new OobReplyInvalidError("the number must be the two digits shown on the screen");
   }
-  return envelope(OOB_TYPES.identify, memberDid, vtcDid, payload);
+  return envelope(oobTypes(exchange).identify, memberDid, vtcDid, payload);
 }
 
 /** `auth/oob/prove`. Carries the handle as `parentThreadId` as well (C9:
@@ -368,17 +462,26 @@ export function buildProve(
   vtcDid: string,
   identify: OobDocument,
   requestId: string,
+  exchange: OobExchange = "attested",
 ): OobDocument<{ identify: OobDocument }> {
-  return { ...envelope(OOB_TYPES.prove, kA.did, vtcDid, { identify }), parentThreadId: requestId };
+  return { ...envelope(oobTypes(exchange).prove, kA.did, vtcDid, { identify }), parentThreadId: requestId };
 }
 
-/** `auth/oob/grant`, unsigned. The VTA signs it (for `assertionMethod`) only
- *  with the device's user-verification decision over its digest (C6). */
+/** `auth/oob/grant`, unsigned. The VTA signs it only with the device's
+ *  user-verification decision over its digest (C6): grant 0.3 for
+ *  `assertionMethod`, through `vault/sign-trust-task/0.2`; grant 0.5 for
+ *  `authentication`, through `vault/sign-trust-task/0.4` item 7a. The
+ *  operational exchange's grant carries `purpose: "login"`. */
 export function buildGrant(
   memberDid: string,
   vtcDid: string,
   payload: OobGrantPayload,
-): OobDocument<OobGrantPayload> {
+  exchange: OobExchange = "attested",
+): OobDocument<OobGrantPayload | OobGrantPayloadV0_5> {
+  if (exchange === "operational") {
+    const v05: OobGrantPayloadV0_5 = { ...payload, purpose: "login" } as OobGrantPayloadV0_5;
+    return envelope(OOB_OPERATIONAL_TYPES.grant, memberDid, vtcDid, v05);
+  }
   return envelope(OOB_TYPES.grant, memberDid, vtcDid, payload);
 }
 
@@ -389,8 +492,9 @@ export function buildRespond(
   vtcDid: string,
   grant: OobDocument,
   requestId: string,
+  exchange: OobExchange = "attested",
 ): OobDocument<{ grant: OobDocument }> {
-  return { ...envelope(OOB_TYPES.respond, kA.did, vtcDid, { grant }), parentThreadId: requestId };
+  return { ...envelope(oobTypes(exchange).respond, kA.did, vtcDid, { grant }), parentThreadId: requestId };
 }
 
 export function buildCancel(kA: SigningIdentity, vtcDid: string, requestId: string): OobDocument<{ requestId: string }> {

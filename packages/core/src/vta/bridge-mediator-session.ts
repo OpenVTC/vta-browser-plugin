@@ -1,4 +1,5 @@
-import type { MediatorConnection } from "../didcomm/index.js";
+import { MediatorReplyTimeoutError, type MediatorConnection } from "../didcomm/index.js";
+import { VtaClientError } from "./errors.js";
 import type {
   DidcommMessageBridge,
   DidcommReply,
@@ -53,7 +54,17 @@ export class MediatorSessionBridge implements DidcommMessageBridge {
       reply.catch(() => {});
       throw err;
     }
-    return (await reply) as DidcommReply;
+    try {
+      return (await reply) as DidcommReply;
+    } catch (err) {
+      // Sent, and no reply in time: a lost reply, in the client's own code, so
+      // a caller can tell it from a refusal (an idempotent `Keyed` task may
+      // resend it under the same key; nothing else should).
+      if (err instanceof MediatorReplyTimeoutError) {
+        throw new VtaClientError("e.client.timeout", `didcomm: ${err.message}`);
+      }
+      throw err;
+    }
   }
 
   async send(outerPackedJwe: string): Promise<void> {

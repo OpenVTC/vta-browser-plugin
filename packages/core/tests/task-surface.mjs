@@ -596,7 +596,11 @@ test("coverage against the agent's surface is recorded, not discovered", () => {
   // agent offers, `vta/calendar/connectors/providers/list` (+1).
   // 295 → 296, resynced from vta-sdk 0.104.0 (canonical total 466): host-named
   // DIDs resolve through the agent, `vta/dids/resolve` (+1, SEC-4045).
-  const expected = 296;
+  // 296 → 297, resynced from vta-sdk 0.117.0 (canonical total 480) for the
+  // level-2 approval versions (grant 0.5, respond 0.5, decision 0.3,
+  // sign-trust-task 0.4, which add no family): the SDK now names
+  // `messaging/account/update`, which the Mediator Lens already sends (+1).
+  const expected = 297;
   assert.equal(
     implemented.size,
     expected,

@@ -282,6 +282,7 @@ import {
   type UvSettingsAgent,
 } from "./bridge-protocol.js";
 import { SignInFlows, type SignInUv, type SignInVaultEntry } from "./sign-in-flows.js";
+import { OOB_OPERATIONAL_TYPES } from "@openvtc/pnm-core/vtc";
 import { KeyAuthorizationFlows } from "./key-authorization-flows.js";
 import { StepUpFlows } from "./step-up-flows.js";
 import {
@@ -295,6 +296,7 @@ import {
   enrolWithApproval,
   UvKeyChangeUnavailableError,
   pinConsent,
+  pinUserVerification,
   recordPrfEnrolment,
   uvEnrolledKey,
   uvEnrolmentOrRecovered,
@@ -303,6 +305,11 @@ import {
 } from "./sign-in-uv.js";
 import { bindProfile, profileLabelFor } from "./first-use-profile.js";
 import {
+  buildUserVerificationDecision,
+  vaultSignRefusal,
+  UV_REFUSAL_INVALID,
+  signWithUserVerificationRequest,
+  vaultSignWithUserVerification,
   buildUvConsentDecision,
   collectPages,
   ensureDeviceRegistered,
@@ -1972,16 +1979,41 @@ const signInFlows = new SignInFlows({
     signGrant: (entryId, unsigned, uv) =>
       asEnrolledDevice(vtaDid, restBaseUrl, async () => {
         const { session, holder, service } = await getVtaSession(vtaDid, restBaseUrl);
-        const sign = async () => {
-          const consent = uv ? await uvConsentFor(vtaDid, restBaseUrl, service.did, uv) : undefined;
-          return vaultSignGrant(session, {
-            holder,
-            service,
-            entryId,
-            unsignedGrant: unsigned as unknown as TrustTaskEnvelope,
-            ...(consent ? { consent } : {}),
-          });
-        };
+        // grant 0.5 (an identity at key level 2 or 3): signed for
+        // `authentication` through `vault/sign-trust-task/0.4`, on item 7a's
+        // user verification of exactly this envelope. grant 0.3: through
+        // 0.2, with the `org.openvtc.uv-consent` decision.
+        const sign =
+          unsigned.type === OOB_OPERATIONAL_TYPES.grant
+            ? async () => {
+                const userVerification = uv
+                  ? await userVerificationFor(vtaDid, restBaseUrl, service.did, uv)
+                  : undefined;
+                // Built once per approval: the payload and its idempotency key
+                // travel together, so a resend after a lost reply is the same
+                // request and returns the same signature.
+                const request = signWithUserVerificationRequest({
+                  entryId,
+                  unsignedEnvelope: unsigned as unknown as TrustTaskEnvelope,
+                  ...(userVerification ? { userVerification } : {}),
+                });
+                return vaultSignWithUserVerification(session, {
+                  holder,
+                  service,
+                  request,
+                  what: "auth/oob/grant/0.5",
+                });
+              }
+            : async () => {
+                const consent = uv ? await uvConsentFor(vtaDid, restBaseUrl, service.did, uv) : undefined;
+                return vaultSignGrant(session, {
+                  holder,
+                  service,
+                  entryId,
+                  unsignedGrant: unsigned as unknown as TrustTaskEnvelope,
+                  ...(consent ? { consent } : {}),
+                });
+              };
         try {
           return await sign();
         } catch (err) {
@@ -1990,7 +2022,7 @@ const signInFlows = new SignInFlows({
           // the key already in hand, and try once more. The refusal did not
           // spend the grant. Only the passkey's key is in hand: a PIN or a
           // phone is set up again by the person.
-          if (!uv || !("prfOutput" in uv) || vaultOobRefusal(err) !== OOB_NO_UV_KEY) throw err;
+          if (!uv || !("prfOutput" in uv) || !uvKeyNotHeld(err)) throw err;
           await enrolUvKeyAt(vtaDid, restBaseUrl, uv.prfOutput, true);
           return sign();
         }
@@ -2025,6 +2057,44 @@ async function uvConsentFor(
   }
   if ("pin" in uv) return pinConsent(signInUvDeps(), vtaDid, restBaseUrl, serviceDid, uv.pin, uv.payloadDigest, uv.pinKey);
   return { remote: true };
+}
+
+/**
+ * Whether the agent refused a passkey approval because it does not hold this
+ * device's UV key as the one that signed: `oobNoUvKey` on the 0.2 path, and on
+ * 0.4 a `userVerificationInvalid` with no `attemptsRemaining` (a wrong PIN
+ * carries a count; a decision by a UV key the agent no longer holds — the row
+ * replaced, a restore — does not). Either way the refusal spent nothing, and
+ * the PRF output in hand can enrol the key again; replacing a key the agent
+ * does hold still needs that key's approval, which the agent enforces.
+ */
+function uvKeyNotHeld(err: unknown): boolean {
+  if (vaultOobRefusal(err) === OOB_NO_UV_KEY) return true;
+  const refusal = vaultSignRefusal(err);
+  return refusal?.reason === UV_REFUSAL_INVALID && refusal.attemptsRemaining === undefined;
+}
+
+/**
+ * Item 7a form 1 for one approval at `vault/sign-trust-task/0.4`: a
+ * `task-consent/decision/0.3` over the envelope's digest, signed by the
+ * device's UV key unsealed with this approval's PRF output (no evidence), or
+ * by this device with the PIN's `pin` evidence. A remote approval (form 2) is
+ * not served by the agent yet; the sign-in flow never asks for one here.
+ */
+async function userVerificationFor(
+  vtaDid: string,
+  restBaseUrl: string | undefined,
+  serviceDid: string,
+  uv: SignInUv,
+): Promise<TrustTaskEnvelope> {
+  if ("prfOutput" in uv) {
+    const uvKey = (await signInUvKey(new IndexedDBKVStore(), { vtaDid, prfOutput: uv.prfOutput })).signing;
+    return buildUserVerificationDecision({ signer: uvKey, vtaDid: serviceDid, payloadDigest: uv.payloadDigest });
+  }
+  if ("pin" in uv) {
+    return pinUserVerification(signInUvDeps(), vtaDid, restBaseUrl, serviceDid, uv.pin, uv.payloadDigest, uv.pinKey);
+  }
+  throw new Error("this approval needs this browser's passkey or a PIN: the agent takes no remote approval for it yet");
 }
 
 /** The vault entry whose principal is `asDid`: the identity a page asked the
