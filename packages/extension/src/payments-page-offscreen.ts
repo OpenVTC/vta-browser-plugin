@@ -19,6 +19,7 @@ import {
   buildPaymentApproverFinish,
   buildPaymentApproverStart,
   paymentApproverEnrolledOf,
+  paymentApproverHeldOf,
   paymentApproverStartOf,
   postCommunityTask,
   type OobDocument,
@@ -41,6 +42,7 @@ function refusalWords(e: unknown, community: string): Error {
     approverAlreadyBound: `This wallet's approver is already bound at ${community} — to you, where it approves your payments already, or to another identity you use there.`,
     approverNotDistinct: `${community} will not take this wallet's approver: it is a key you already sign with there.`,
     enrollmentNotFound: `The enrolment at ${community} lapsed before it finished. Try again.`,
+    enrollmentCoolingOff: `Your last approval device at ${community} was removed less than 72 hours ago, so a new one cannot be added yet.`,
     statementInvalid: `${community} did not accept this wallet's proof. Try again.`,
     walletUnavailable: `${community} does not hold payment cards.`,
     permissionDenied: `${community} doesn't count you as an active member signing as yourself.`,
@@ -97,13 +99,20 @@ export async function runPaymentsPageOp(
         op.hostDid,
       );
     }
-    return paymentApproverEnrolledOf(
-      await asMember(
+    let finished: unknown;
+    try {
+      finished = await asMember(
         buildPaymentApproverFinish(op.member, op.hostDid, op.enrollmentId, op.approverDid, op.statement, op.label),
         "payments/community/approvers/enrol/finish",
-      ),
-      op.approverDid,
-    );
+      );
+    } catch (e) {
+      // Held for one of the member's existing devices (rule 7): an answer, not
+      // a failure. The background keeps the enrolment and the page shows the link.
+      const handoff = paymentApproverHeldOf(e);
+      if (handoff) return { held: { stepUpHandoff: handoff } };
+      throw e;
+    }
+    return paymentApproverEnrolledOf(finished, op.approverDid);
   } catch (e) {
     throw refusalWords(e, name);
   }

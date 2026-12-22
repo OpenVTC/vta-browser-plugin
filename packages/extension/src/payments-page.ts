@@ -22,7 +22,19 @@
 //
 // Only then does the member's agent sign `start`, the approver sign its
 // enrolment statement over the start's challenge (bound to its enrolment id),
-// and the member's agent sign `finish`. The approver key is the wallet's own
+// and the member's agent sign `finish`.
+//
+// The member's first device is bound on that `finish`. A later one is **held**
+// by the community until a device the member already has approves it
+// (`enrol/finish` rule 7): the wallet keeps what it sent (`HeldEnrolment`, in
+// session storage, since the worker may be torn down while the member walks to
+// their phone) and answers the page `held`, with the community's hand-off. The
+// page shows the `step-up` link; once the member says they approved it, it
+// calls again with `resume`, and the wallet sends the **same** `finish` again —
+// passing gates 1–3 again, for the same page, community and member, at most
+// `MAX_RESENDS` times and only until `heldUntil`. Nothing is signed by the
+// approver on a resume, so the person is not asked again: they decided at the
+// first call, and the device being added cannot approve itself. The approver key is the wallet's own
 // for this community, chosen by the audience — never named by the page — and
 // it never leaves the offscreen document. An error is a sentence.
 //
@@ -32,6 +44,8 @@
 import type {
   OffscreenPaymentsPageOp,
   OffscreenPaymentsPageResponse,
+  PagePaymentApproverHeld,
+  PagePaymentApproverResult,
   PagePaymentApproverView,
   PaymentsPageOp,
   RuntimePaymentsPageResponse,
@@ -48,6 +62,28 @@ export interface ActiveVta {
 
 /** What the approver's offscreen half answers (`OFFSCREEN_STEP_UP_APPROVER`). */
 export type ApproverReply = { ok: true; result: Record<string, unknown> } | { ok: false; error: string; code?: string };
+
+/** What the wallet sent for an enrolment the community holds, kept until it
+ *  binds, is refused, or lapses. Not secret: the statement is bound to this
+ *  enrolment and this community. */
+export interface HeldEnrolment {
+  origin: string;
+  hostDid: string;
+  member: string;
+  enrollmentId: string;
+  approverDid: string;
+  statement: Record<string, unknown>;
+  label?: string;
+  /** Epoch milliseconds. */
+  heldUntil: number;
+  resends: number;
+}
+
+/** How long the community holds a later enrolment (VTC `HELD_TTL_SECS`). */
+export const HELD_FOR_MS = 15 * 60 * 1000;
+/** Each resend that is held again writes a notice to the member's devices, so
+ *  a page may not resend without end. */
+export const MAX_RESENDS = 5;
 
 export interface PaymentsPageDeps {
   /** The agent that answers `origin`: the one its sign-in went through, else
@@ -67,6 +103,12 @@ export interface PaymentsPageDeps {
     params: { audience: string; subject: string; purpose: "enrol"; challenge: string; boundTo: string },
     prfOutputB64u: string,
   ): Promise<ApproverReply>;
+  /** Session storage for held enrolments, by enrolment id. */
+  held: {
+    get(enrollmentId: string): Promise<HeldEnrolment | undefined>;
+    put(h: HeldEnrolment): Promise<void>;
+    remove(enrollmentId: string): Promise<void>;
+  };
   now(): number;
 }
 
@@ -83,12 +125,15 @@ export function paymentsPageParamsRefusal(raw: unknown): string | null {
   const p = raw as Record<string, unknown>;
   if (p.op !== "enrolApprover") return "unknown payments operation";
   for (const k of Object.keys(p)) {
-    if (!["op", "hostDid", "member", "label"].includes(k)) return `enrolApprover takes no \`${k}\``;
+    if (!["op", "hostDid", "member", "label", "resume"].includes(k)) return `enrolApprover takes no \`${k}\``;
   }
   if (!isDid(p.hostDid)) return "hostDid must be a DID";
   if (p.member !== undefined && !isDid(p.member)) return "member must be a DID";
   if (p.label !== undefined && (typeof p.label !== "string" || p.label.length < 1 || p.label.length > 64)) {
     return "label must be 1–64 characters";
+  }
+  if (p.resume !== undefined && (typeof p.resume !== "string" || p.resume.length < 1 || p.resume.length > 128)) {
+    return "resume must be an enrolment id";
   }
   return null;
 }
@@ -128,7 +173,8 @@ export class PaymentsPageGates {
     try {
       const malformed = paymentsPageParamsRefusal(raw);
       if (malformed) return { ok: false, error: malformed, code: "invalidCall" };
-      return { ok: true, result: await this.enrol(origin, raw as PaymentsPageOp) };
+      const p = raw as PaymentsPageOp;
+      return { ok: true, result: p.resume !== undefined ? await this.resume(origin, p) : await this.enrol(origin, p) };
     } catch (e) {
       return pageFailure(e);
     }
@@ -168,7 +214,57 @@ export class PaymentsPageGates {
     return { vta, who };
   }
 
-  private async enrol(origin: string, p: PaymentsPageOp): Promise<PagePaymentApproverView> {
+  /** Send `finish` and read its answer: the device bound, or held (kept, and
+   *  the page told). Any refusal forgets the held enrolment. */
+  private async finish(vta: ActiveVta, h: HeldEnrolment): Promise<PagePaymentApproverResult> {
+    let res: unknown;
+    try {
+      res = await this.offscreen(vta, {
+        op: "finish",
+        hostDid: h.hostDid,
+        member: h.member,
+        enrollmentId: h.enrollmentId,
+        approverDid: h.approverDid,
+        statement: h.statement,
+        ...(h.label !== undefined ? { label: h.label } : {}),
+      });
+    } catch (e) {
+      await this.deps.held.remove(h.enrollmentId);
+      throw e;
+    }
+    const held = (res as { held?: { stepUpHandoff: PagePaymentApproverHeld["held"]["stepUpHandoff"] } }).held;
+    if (held) {
+      await this.deps.held.put(h);
+      return {
+        held: {
+          enrollmentId: h.enrollmentId,
+          stepUpHandoff: held.stepUpHandoff,
+          heldUntil: new Date(h.heldUntil).toISOString(),
+        },
+      };
+    }
+    await this.deps.held.remove(h.enrollmentId);
+    const a = (res as { approver: PagePaymentApproverView }).approver;
+    return { approverDid: a.approverDid, enrolledAt: a.enrolledAt, ...(a.label !== undefined ? { label: a.label } : {}) };
+  }
+
+  /** The same `finish` again, for the page, community and member it was held for. */
+  private async resume(origin: string, p: PaymentsPageOp): Promise<PagePaymentApproverResult> {
+    const { vta, who } = await this.gate(origin, p);
+    const h = await this.deps.held.get(p.resume!);
+    const lapsed = new PaymentsPageRefusal(
+      "That enrolment is no longer waiting here. Add this wallet again.",
+      "enrollmentNotFound",
+    );
+    if (!h || h.origin !== origin || h.hostDid !== p.hostDid || h.member !== who.did) throw lapsed;
+    if (this.deps.now() >= h.heldUntil || h.resends >= MAX_RESENDS) {
+      await this.deps.held.remove(h.enrollmentId);
+      throw lapsed;
+    }
+    return this.finish(vta, { ...h, resends: h.resends + 1 });
+  }
+
+  private async enrol(origin: string, p: PaymentsPageOp): Promise<PagePaymentApproverResult> {
     const { vta, who } = await this.gate(origin, p);
     // Gate 4: the decision and the gesture, before anything is signed. The
     // gesture unseals the approver; it does not depend on the challenge the
@@ -207,16 +303,16 @@ export class PaymentsPageGates {
     if (known !== undefined && approverDid !== known) {
       throw new PaymentsPageRefusal("The wallet's approver changed while you were deciding. Try again.", "unclassified");
     }
-    const enrolled = (await this.offscreen(vta, {
-      op: "finish",
+    return this.finish(vta, {
+      origin,
       hostDid: p.hostDid,
       member: who.did,
       enrollmentId: started.enrollmentId,
       approverDid,
       statement: signed.result.statement as Record<string, unknown>,
       ...(p.label !== undefined ? { label: p.label } : {}),
-    })) as { approver: PagePaymentApproverView };
-    const a = enrolled.approver;
-    return { approverDid: a.approverDid, enrolledAt: a.enrolledAt, ...(a.label !== undefined ? { label: a.label } : {}) };
+      heldUntil: this.deps.now() + HELD_FOR_MS,
+      resends: 0,
+    });
   }
 }

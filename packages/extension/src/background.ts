@@ -62,7 +62,7 @@ import {
   type MarksGrant,
 } from "./directory-page.js";
 import { GIT_CONSENT_PREFIX, GitPageGates, type GitConsentView } from "./git-page.js";
-import { PaymentsPageGates } from "./payments-page.js";
+import { PaymentsPageGates, type HeldEnrolment } from "./payments-page.js";
 import {
   NOTIFICATION_CONSENT_PREFIX,
   NotificationsPageGates,
@@ -3294,6 +3294,18 @@ const paymentsPageGates = new PaymentsPageGates({
     return known.ok ? String(known.result.approverDid) : undefined;
   },
   prompt: requestApproverConsent,
+  held: {
+    async get(enrollmentId) {
+      const key = `payments-held:${enrollmentId}`;
+      return (await chrome.storage.session.get(key))[key] as HeldEnrolment | undefined;
+    },
+    async put(h) {
+      await chrome.storage.session.set({ [`payments-held:${h.enrollmentId}`]: h });
+    },
+    async remove(enrollmentId) {
+      await chrome.storage.session.remove(`payments-held:${enrollmentId}`);
+    },
+  },
   signEnrol: (params, prfOutputB64u) => stepUpApproverOp({ op: "sign-enrol", params, prfOutputB64u }),
   now: () => Date.now(),
 });

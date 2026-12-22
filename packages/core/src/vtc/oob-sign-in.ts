@@ -144,10 +144,15 @@ export interface OobDocument<P = unknown> {
  */
 export class OobRefusedError extends Error {
   readonly code: string;
-  constructor(code: string, message: string) {
+  /** The refusal's `details`, as the community sent them, when it sent an
+   *  object. Unverified: read only what a later step checks again (a step-up
+   *  hand-off names a request the wallet reads and verifies afresh). */
+  readonly details?: Record<string, unknown>;
+  constructor(code: string, message: string, details?: Record<string, unknown>) {
     super(message);
     this.code = code;
     this.name = "OobRefusedError";
+    if (details !== undefined) this.details = details;
   }
 }
 
@@ -580,7 +585,9 @@ export async function postCommunityTask<P>(
       throw new OobRefusedError(`http-${res.status}`, `${label}: the community answered ${res.status} with no document`);
     }
     if (isTrustTaskErrorType(reply?.type)) {
-      const refusal = reply.payload as { code?: unknown; retryable?: unknown; retryAfter?: unknown } | undefined;
+      const refusal = reply.payload as
+        | { code?: unknown; retryable?: unknown; retryAfter?: unknown; details?: unknown }
+        | undefined;
       if (isIndeterminate(refusal) && resent < INDETERMINATE_RETRIES) {
         const wait = indeterminateWaitMs(refusal!, resent, now());
         // A document past its expiry would be refused for that, not checked again.
@@ -591,7 +598,15 @@ export async function postCommunityTask<P>(
         }
       }
       const code = refusal?.code;
-      throw new OobRefusedError(typeof code === "string" ? code : "taskFailed", `${label}: refused (${String(code)})`);
+      const details =
+        refusal?.details && typeof refusal.details === "object" && !Array.isArray(refusal.details)
+          ? (refusal.details as Record<string, unknown>)
+          : undefined;
+      throw new OobRefusedError(
+        typeof code === "string" ? code : "taskFailed",
+        `${label}: refused (${String(code)})`,
+        details,
+      );
     }
     break;
   }

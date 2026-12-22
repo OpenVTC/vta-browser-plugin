@@ -255,6 +255,25 @@ unchanged. It never answers an administrative act at the community.
 - **The key is the wallet's, by the audience**, never named by the page. When
   the wallet had one already, the device shown is the device enrolled, or
   nothing is sent.
+- **A later device waits for one the member has** (`enrol/finish` rule 7):
+  the community holds the `finish` and refuses it `permissionDenied` with a
+  `stepUpHandoff` for the member's existing devices only. The wallet answers
+  the page `{ held: { enrollmentId, stepUpHandoff, heldUntil } }`
+  (`paymentApproverHeldOf`; a page error carries no data, so this is a result),
+  and keeps what it sent (`HeldEnrolment`, `chrome.storage.session`,
+  `payments-held:<enrollmentId>`, trusted contexts only). The page shows the
+  `step-up` link; the other device answers it on the ordinary `step-up` link
+  path. Then the page calls again with `resume: enrollmentId`, and the wallet
+  sends the **identical** `finish` — after gates 1–3, for the same page origin,
+  community and member, before `heldUntil` (15 minutes, the community's hold)
+  and at most `MAX_RESENDS` times (each held resend writes a notice to the
+  member's devices). A resume prompts for nothing and the approver signs
+  nothing: the person decided at the first call, and a device cannot approve
+  its own enrolment. Never resend on a timer — a resend before the approval
+  only mints another pending step-up. Any refusal, or the binding, forgets it.
+- **The approver cannot read its notices unattended.** `approvers/notices` is
+  signed by the approver's own key, and every use of that key takes the
+  gesture, so the wallet does not poll it in the background.
 
 The community allows one rebinding of such a key: enrolled again as the same
 member's step-up approver (an invite, say, once they are an administrator). It
@@ -263,6 +282,7 @@ is never bound to another identity, and a removed one is never bound again —
 
 **What breaks it:** signing `start` before the person decides; letting a page
 name the approver or the member beyond picking among the wallet's identities;
-signing either document with anything but the member's own identity; or
+signing either document with anything but the member's own identity;
 treating a payment device as an answer to anything but the member's own
-payment. `extension/tests/payments-page.test.mts` pins these.
+payment; or letting a resume send anything but the stored `finish` for its own
+page and member. `extension/tests/payments-page.test.mts` pins these.

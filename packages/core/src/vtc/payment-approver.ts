@@ -17,7 +17,8 @@ import type {
   Response as EnrolFinishResponse,
 } from "../specs/affinidi/payments/community/approvers/enrol/finish/0.1/payload.js";
 
-import { OobReplyInvalidError, type OobDocument } from "./oob-sign-in.js";
+import { OobRefusedError, OobReplyInvalidError, type OobDocument } from "./oob-sign-in.js";
+import { STEP_UP_REQUESTS_SHOW_TYPE } from "./step-up-handoff.js";
 
 export type { EnrolStartResponse as PaymentApproverEnrolStart, EnrolFinishResponse as PaymentApproverEnrolled };
 export { ENROL_START as PAYMENT_APPROVER_ENROL_START, ENROL_FINISH as PAYMENT_APPROVER_ENROL_FINISH };
@@ -89,4 +90,30 @@ export function paymentApproverEnrolledOf(res: unknown, approverDid: string): En
   }
   if (typeof a.enrolledAt !== "string") throw new OobReplyInvalidError("approvers/enrol/finish: no enrolledAt");
   return { approver: a } as EnrolFinishResponse;
+}
+
+/** A hand-off the community gave for a held enrolment: the handle another of
+ *  the member's devices reads the pending step-up by. */
+export interface PaymentApproverHandoff {
+  handle: string;
+  expiresAt: string;
+  show: string;
+}
+
+/**
+ * The hand-off, when `e` is `enrol/finish` held for one of the member's
+ * existing approval devices (`enrol/finish` rule 7: a later device waits for
+ * one the member already has): `permissionDenied` carrying
+ * `details.stepUpHandoff`. `null` for any other refusal. The wallet only
+ * passes it on; the device that reads it verifies the request it names.
+ */
+export function paymentApproverHeldOf(e: unknown): PaymentApproverHandoff | null {
+  if (!(e instanceof OobRefusedError)) return null;
+  if (e.code.slice(e.code.lastIndexOf(":") + 1) !== "permissionDenied") return null;
+  const h = e.details?.stepUpHandoff as Record<string, unknown> | undefined;
+  if (!h || typeof h !== "object") return null;
+  if (h.show !== STEP_UP_REQUESTS_SHOW_TYPE) return null;
+  if (typeof h.handle !== "string" || !/^[A-Za-z0-9_-]{16,64}$/.test(h.handle)) return null;
+  if (typeof h.expiresAt !== "string" || Number.isNaN(Date.parse(h.expiresAt))) return null;
+  return { handle: h.handle, expiresAt: h.expiresAt, show: h.show };
 }

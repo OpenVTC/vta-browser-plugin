@@ -41,7 +41,7 @@ import type {
   PageVerifiedFieldsView,
   GitPageOp,
   PageGitLinkView,
-  PagePaymentApproverView,
+  PagePaymentApproverResult,
   PaymentsPageOp,
   ElectionsPageOp,
   PageElection,
@@ -300,8 +300,11 @@ export interface VtaWalletElections {
 /** `window.vtaWallet.payments`. */
 export interface VtaWalletPayments {
   /** Enrol this wallet as one of the member's payment approval devices at
-   *  `hostDid`. `label` names it in the member's list (1–64 characters). */
-  enrolApprover(p: { hostDid: string; member?: string; label?: string }): Promise<PagePaymentApproverView>;
+   *  `hostDid`. `label` names it in the member's list (1–64 characters).
+   *  Resolves with the device once bound, or with `held` when the community
+   *  waits for one of the member's existing devices to approve it; then call
+   *  again with `resume: held.enrollmentId` after they have. */
+  enrolApprover(p: { hostDid: string; member?: string; label?: string; resume?: string }): Promise<PagePaymentApproverResult>;
 }
 
 /** `window.vtaWallet.git`. */
@@ -958,11 +961,12 @@ if (!window.vtaWallet) {
     },
     payments: {
       enrolApprover: (p) =>
-        call<PagePaymentApproverView>("payments", {
+        call<PagePaymentApproverResult>("payments", {
           op: "enrolApprover",
           hostDid: p.hostDid,
           ...(p.member !== undefined ? { member: p.member } : {}),
           ...(p.label !== undefined ? { label: p.label } : {}),
+          ...(p.resume !== undefined ? { resume: p.resume } : {}),
         }),
     },
     elections: {

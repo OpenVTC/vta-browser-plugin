@@ -3089,7 +3089,11 @@ export const RUNTIME_PAYMENTS_PAGE = "vta-wallet/payments-page" as const;
 /** `member` is the DID the page says is signed in: a hint among the identities
  *  the wallet holds for this community. `label` names the device for the
  *  member's own list (1–64 characters). */
-export type PaymentsPageOp = { op: "enrolApprover"; hostDid: string; member?: string; label?: string };
+/** `resume`: the `enrollmentId` of an enrolment this wallet holds (one a
+ *  `held` answer named), to send its identical `finish` again once the member
+ *  approved it on a device they already have. Nothing new is signed by the
+ *  approver, and the person is not asked again. */
+export type PaymentsPageOp = { op: "enrolApprover"; hostDid: string; member?: string; label?: string; resume?: string };
 
 export interface RuntimePaymentsPageRequest {
   type: typeof RUNTIME_PAYMENTS_PAGE;
@@ -3105,7 +3109,23 @@ export interface PagePaymentApproverView {
   enrolledAt: string;
 }
 
-export type RuntimePaymentsPageResponse = { ok: true; result: PagePaymentApproverView } | PageFailure;
+/** The community holds the enrolment until one of the member's existing
+ *  approval devices approves it (`enrol/finish` rule 7). The page shows the
+ *  `step-up` link built from `stepUpHandoff` (to the community, VTI-LNK-127),
+ *  and calls `enrolApprover` again with `resume: enrollmentId` once the member
+ *  says they approved it there. The wallet keeps the enrolment until
+ *  `heldUntil`. */
+export interface PagePaymentApproverHeld {
+  held: {
+    enrollmentId: string;
+    stepUpHandoff: { handle: string; expiresAt: string; show: string };
+    heldUntil: string;
+  };
+}
+
+export type PagePaymentApproverResult = PagePaymentApproverView | PagePaymentApproverHeld;
+
+export type RuntimePaymentsPageResponse = { ok: true; result: PagePaymentApproverResult } | PageFailure;
 
 // ─── A member's elections for a page: `window.vtaWallet.elections` ─────────
 //
