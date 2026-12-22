@@ -14,7 +14,10 @@ import assert from "node:assert/strict";
 import * as x25519 from "@openvtc/vti-didcomm-js/x25519";
 import * as multibase from "@openvtc/vti-didcomm-js/multibase";
 
-import { Identity, connectMediatorSession } from "../dist/didcomm/index.js";
+import { Identity, MediatorReplyTimeoutError, connectMediatorSession } from "../dist/didcomm/index.js";
+import { MediatorSessionBridge } from "../dist/vta/bridge-mediator-session.js";
+import { VtaClientError } from "../dist/vta/errors.js";
+import { vaultSignWithUserVerification } from "../dist/vault/index.js";
 
 function keypairDid() {
   const kp = x25519.generateKeyPair();
@@ -162,6 +165,51 @@ test("a DIDComm reply that never comes reports the timeout too", async () => {
     conn.close();
     holder.dispose();
   }
+});
+
+test("a DIDComm reply timeout is typed at the connection and a lost reply (e.client.timeout) at the bridge", async () => {
+  const { conn, holder } = await connect({ accessExpiresAt: Math.floor(Date.now() / 1000) + 900 });
+  try {
+    await assert.rejects(conn.waitFor("thid-typed", 20), (e) => e instanceof MediatorReplyTimeoutError && /timeout waiting for response/.test(e.message));
+    const bridge = new MediatorSessionBridge(conn, 20);
+    await assert.rejects(
+      bridge.sendAndAwaitReply("{}", "thid-bridge", { timeoutMs: 20 }),
+      (e) => e instanceof VtaClientError && e.code === "e.client.timeout",
+    );
+  } finally {
+    conn.close();
+    holder.dispose();
+  }
+});
+
+test("vault/sign-trust-task/0.4 resends after a real DIDComm reply timeout, under the same key", async () => {
+  // The error the channel surfaces for a lost DIDComm reply, produced by the
+  // real connection and bridge rather than constructed by hand.
+  const { conn, holder } = await connect({ accessExpiresAt: Math.floor(Date.now() / 1000) + 900 });
+  let lost;
+  try {
+    lost = await new MediatorSessionBridge(conn, 20).sendAndAwaitReply("{}", "thid-lost", { timeoutMs: 20 }).catch((e) => e);
+  } finally {
+    conn.close();
+    holder.dispose();
+  }
+  const sent = [];
+  const channel = {
+    send: async (envelope) => {
+      sent.push(envelope);
+      if (sent.length === 1) throw lost;
+      return { signedEnvelope: { proof: {} } };
+    },
+  };
+  const request = { payload: { entryId: "e1", unsignedEnvelope: { type: "x" } }, idempotencyKey: "urn:uuid:k" };
+  await vaultSignWithUserVerification(channel, {
+    holder: { did: "did:key:z6MkHolder" },
+    service: { did: "did:webvh:QmVta:vta.example.org" },
+    request,
+    what: "grant",
+  });
+  assert.equal(sent.length, 2, "the lost reply was resent");
+  assert.equal(sent[0].idempotencyKey, sent[1].idempotencyKey);
 });
 
 test("a session closed under a waiter is not reported as a timeout", async () => {
