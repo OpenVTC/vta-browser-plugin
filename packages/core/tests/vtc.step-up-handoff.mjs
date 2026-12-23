@@ -10,8 +10,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  newApproverKey,
-  sendOob,
+  postCommunityTask,
   OobRefusedError,
   buildStepUpShow,
   checkStepUpShown,
@@ -105,10 +104,16 @@ function community(body) {
 const opts = (fetch) => ({ vtcDid: VTC, vtcDocument: vtcDoc, trustTaskEndpoint: ENDPOINT, fetch });
 const want = { vtcDid: VTC, vtcDocument: vtcDoc };
 
+/** The subject's key: the read is signed as the identity the wallet's
+ *  records hold for the community, never a key made for it (VTI-LNK-129). */
+const subjectKey = generateSigningIdentity();
+const subjectSigner = { ...subjectKey, did: SUBJECT, kid: `${SUBJECT}#key-1` };
+
 async function read(c) {
-  const kA = newApproverKey();
-  const reply = await sendOob(kA, buildStepUpShow(kA, VTC, HANDLE), opts(c.fetch), "show", "authentication");
-  return { kA, reply };
+  const doc = buildStepUpShow(SUBJECT, VTC, HANDLE);
+  await signTrustTask({ envelope: doc, signing: subjectSigner, proofPurpose: "authentication" });
+  const reply = await postCommunityTask(doc, opts(c.fetch), "show", "authentication");
+  return { reply };
 }
 
 test("VTI-LNK-125: a step-up link parses as the step-up flow, and needs an expiry", () => {
@@ -133,13 +138,13 @@ test("VTI-LNK-128 – 129: the flow's reasons map to the outcomes the chapter gi
   for (const r of ["not-in-records", "not-the-subject", "binding-mismatch"]) assert.equal(outcomeOf(r), "invalid");
 });
 
-test("VTI-LNK-054 / 129: the first request carries the handle twice, from a fresh key", async () => {
+test("VTI-LNK-054 / 129: the first request carries the handle twice, issued by the subject", async () => {
   const c = community(async () => ({ payload: { request: await requestDoc(), operation: OP } }));
-  const { kA } = await read(c);
+  await read(c);
   const [sent] = c.seen;
   assert.equal(sent.type, STEP_UP_REQUESTS_SHOW_TYPE);
-  assert.equal(sent.issuer, kA.did);
-  assert.match(kA.did, /^did:key:z6Mk/);
+  assert.equal(sent.issuer, SUBJECT, "the step-up's subject, not a key made for the read");
+  assert.equal(buildStepUpShow(SUBJECT, VTC, HANDLE).proof, undefined, "built unsigned, for the agent to sign");
   assert.equal(sent.recipient, VTC);
   assert.equal(sent.parentThreadId, HANDLE);
   assert.deepEqual(sent.payload, { handle: HANDLE });

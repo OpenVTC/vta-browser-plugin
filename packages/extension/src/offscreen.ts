@@ -1830,7 +1830,7 @@ const stepUpFlows = new StepUpFlows({
 async function doStepUpFlow(req: OffscreenStepUpFlowRequest): Promise<OffscreenStepUpFlowResponse> {
   switch (req.op) {
     case "read":
-      return { ok: true, result: await stepUpFlows.read(req.link, req.vtaDid, req.restBaseUrl) };
+      return { ok: true, result: await stepUpFlows.read(req.link, req.vtaDid, req.restBaseUrl, req.entryId) };
     case "answer":
       return { ok: true, result: await stepUpFlows.answer(req.flowId, req.statement) };
     case "end":

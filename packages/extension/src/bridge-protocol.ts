@@ -4345,8 +4345,12 @@ export type OffscreenRoomOffersResponse = { ok: true; result: unknown } | { ok: 
 //       `sign-in-flows.ts`.)
 //
 //   background ──OFFSCREEN_STEP_UP_FLOW──▶ offscreen
-//       `read`: the offscreen document reads the step-up from the community
-//       and checks it (`step-up-flows.ts`). The background then raises the
+//       `read`: the offscreen document reads the step-up from the community,
+//       signed as the person's identity there, and checks it
+//       (`step-up-flows.ts`). Where the wallet holds more than one identity at
+//       the community it sends nothing and answers `choose`; the background
+//       asks the person which (`kind=step-up-identity`), then reads again
+//       with that `entryId` (VTI-LNK-129). The background then raises the
 //       approver prompt with what was read, and on approval has the approver
 //       sign (`OFFSCREEN_STEP_UP_APPROVER`, `sign-step-up`). `answer`: the
 //       approve-response the person's agent signs as the subject, sent to the
@@ -4372,8 +4376,21 @@ export type RuntimeStepUpLinkResponse =
 
 export const OFFSCREEN_STEP_UP_FLOW = "offscreen/step-up-flow" as const;
 
+/** `chrome.storage.session` key prefix for the identity chooser a `step-up`
+ *  link raises when the wallet holds more than one identity at the community
+ *  (VTI-LNK-129): the record is a {@link StepUpIdentityChoiceView}. */
+export const STEP_UP_IDENTITY_CHOICE_PREFIX = "step-up-identity-choice:" as const;
+
+/** What the identity chooser shows: the community, and the wallet's own
+ *  records of its identities there. The chosen `entryId` comes back as the
+ *  consent result's `selectedDid` slot, and is held to this list. */
+export interface StepUpIdentityChoiceView {
+  vtcDid: string;
+  identities: Array<{ entryId: string; label: string }>;
+}
+
 export type OffscreenStepUpFlowOp =
-  | { op: "read"; link: string; vtaDid: string; restBaseUrl?: string }
+  | { op: "read"; link: string; vtaDid: string; restBaseUrl?: string; entryId?: string }
   | { op: "answer"; flowId: string; statement: Record<string, unknown> }
   | { op: "end"; flowId: string };
 

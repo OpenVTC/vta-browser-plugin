@@ -127,13 +127,26 @@ sign-in window). `background.ts::runStepUpLink` drives it:
 
 1. `OFFSCREEN_STEP_UP_FLOW` `read` (`step-up-flows.ts`): only a community the
    wallet holds a `didSelfIssued` identity at (`isEntryFor`), or nothing is
-   sent (`not-in-records`); its DID document resolved and verified;
-   `auth/step-up/requests/show/0.1` from a fresh key with the handle
-   (`core/vtc/step-up-handoff.ts`); the returned `request` must be an
-   approve-request the community signed, to its subject, unexpired, and bound
-   to the returned operation (`binding-mismatch`); the subject must be one of
-   the wallet's identities there (`not-the-subject`). `notFound` is
-   `step-up-gone` (outcome `expired`).
+   sent (`not-in-records`). Where it holds more than one, the read sends
+   nothing and answers `choose`; the background asks the person which
+   (`requestStepUpIdentityChoice`, `kind=step-up-identity`,
+   `step-up-identity-choice.tsx`, the labels the wallet's own records hold)
+   and reads again with that `entryId`, held to the identities offered
+   (VTI-LNK-129). Then its DID document resolved and verified;
+   `auth/step-up/requests/show/0.1` **issued by that identity and signed by
+   the agent as it** (`signTaskAsEntry`, `authentication`, checked unchanged
+   by `assertSignedAsSent`), with the handle
+   (`core/vtc/step-up-handoff.ts`). Never a key made for the read: the
+   community answers a handle only to a reading signed by its step-up's
+   subject, and refuses any other as an unknown handle without spending it
+   (VTI-LNK-126), so a fresh key would never be answered — and one that
+   *was* answered would be a community letting anyone who saw the link take
+   the step-up. The returned `request` must be an approve-request the
+   community signed, to its subject, unexpired, and bound to the returned
+   operation (`binding-mismatch`); the subject must be the identity the read
+   was signed as (`not-the-subject`). `notFound` is `step-up-gone` (outcome
+   `expired`), and the read is **never retried as another identity**
+   (VTI-LNK-129).
 2. The same `check-step-up`, approver prompt (`via: { kind: "link" }`: the
    identity from the wallet's own record, the reason labelled as signed by the
    community) and `sign-step-up` as `approveStepUp`. There is no page and no
@@ -146,6 +159,9 @@ The outcome is a notification, since the popup closes when the prompt opens.
 
 **What breaks it:** showing anything from the link or the link's producer as
 what is being approved; reading a step-up for a community not in the records;
+signing the read with anything but the identity the records hold there
+(`newApproverKey`, a holder key, a session key); picking among several
+identities for the person, or trying the next after a refusal;
 skipping the binding recompute; answering through anything but the
 community's own endpoint; or letting a page send `RUNTIME_PASTED_LINK`.
 `core/tests/vtc.step-up-handoff.mjs` and `extension/tests/step-up-flows.test.mts`
