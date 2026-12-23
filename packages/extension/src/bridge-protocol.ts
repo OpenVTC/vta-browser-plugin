@@ -2108,6 +2108,8 @@ export interface OffscreenDisclosureStepUpRequest {
     previewId: string;
     previewRetained: boolean;
     unverifiedApproveRequest: Record<string, unknown>;
+    /** The refusal's `details.expects`, unverified; absent when it had none. */
+    expects?: unknown;
   };
 }
 

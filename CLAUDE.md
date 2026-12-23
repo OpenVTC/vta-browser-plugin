@@ -323,7 +323,10 @@ consent surface that opens its own window — the disclosure prompt did, with no
   for `authentication` (VTI-KEY-089), whenever it is named, never downgraded;
   0.7 (`assertionMethod`) when the request names no version, because the
   did-hosting control plane accepts only 0.7 and the wallet's `rp-login`
-  step-up answers it. `check-task-versions.mjs` names these slugs; no other
+  step-up answers it. The VTA's disclosure refusal names both in
+  `details.expects`. The VTC step-up link has no `expects`: its version is
+  the `requests/show` version's (show 0.1 → 0.7), so pinning show 0.2, which
+  fixes 0.8, is one entry in `ANSWER_FOR_SHOW` (`vtc/step-up-handoff.ts`). `check-task-versions.mjs` names these slugs; no other
   slug gets a second version by analogy. `tests/specs.generated.mjs`
   regenerates into a temp directory and fails on any drift or hand edit.
   `trust-tasks list` shows which pins the registry has superseded; check what

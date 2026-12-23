@@ -17,8 +17,11 @@ For history before this file, see `git log` on `packages/core`.
   did-hosting control plane accepts only 0.7), and a refusal, before the human
   is asked, when it names neither. `performRpStepUp` / `verifyRpStepUpRequest`
   take `expects`; `buildStepUpApproval` takes `responseType` and signs for the
-  purpose that version's type decides. The lock pins approve-response at 0.7
-  and 0.8 (the recorded multi-version exception).
+  purpose that version's type decides. A disclosure step-up reads the agent's
+  `details.expects` the same way (`DisclosureStepUpRequired.expects`,
+  `verifyDisclosureStepUp`'s `responseType`, `approveDisclosureStepUp`'s
+  `responseType`). The lock pins approve-response at 0.7 and 0.8 (the
+  recorded multi-version exception).
 - **`writeMessageAsMember`** writes a chat message to a room as the member:
   the text with no `title`, plus `kind: "message"` and `writtenAt` where the
   room's profile lists them (`MESSAGE_KIND`). A room listing neither takes it

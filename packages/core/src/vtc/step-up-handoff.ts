@@ -31,8 +31,26 @@ import {
   type Response as ShowResponse,
 } from "../specs/auth/step-up/requests/show/0.1/payload.js";
 import { TYPE_URI as APPROVE_REQUEST } from "../specs/auth/step-up/approve-request/0.5/payload.js";
-import { TYPE_URI as APPROVE_RESPONSE } from "../specs/auth/step-up/approve-response/0.7/payload.js";
+import { STEP_UP_APPROVE_RESPONSE_0_7, type StepUpApproveResponseType } from "../vta/step-up.js";
 import { assertSignedByCommunity, OobReplyInvalidError, type OobDocument } from "./oob-sign-in.js";
+
+/**
+ * The approve-response a hand-off is answered with, by the `requests/show`
+ * version that read it. Not negotiated: neither show version carries an
+ * `expects`, so the version is the show specification's own. show 0.1 names
+ * approve-response 0.7 (`assertionMethod`); show 0.2 fixes it at 0.8
+ * (producer item 5, `authentication`, VTI-KEY-089). Pinning show 0.2 is
+ * therefore one more entry here — show 0.2 → `STEP_UP_APPROVE_RESPONSE_0_8` —
+ * and nothing else: `buildStepUpAnswer` takes the type from this table, and
+ * the agent signs it for the purpose that type decides.
+ */
+const ANSWER_FOR_SHOW = {
+  [REQUESTS_SHOW]: STEP_UP_APPROVE_RESPONSE_0_7,
+} as const satisfies Record<string, StepUpApproveResponseType>;
+
+/** The approve-response this build answers a hand-off with: the pinned show
+ *  version's ({@link ANSWER_FOR_SHOW}). */
+const APPROVE_RESPONSE: StepUpApproveResponseType = ANSWER_FOR_SHOW[REQUESTS_SHOW];
 
 export { REQUESTS_SHOW as STEP_UP_REQUESTS_SHOW_TYPE, APPROVE_RESPONSE as STEP_UP_APPROVE_RESPONSE_TYPE };
 
@@ -144,8 +162,8 @@ export async function checkStepUpShown(
 }
 
 /** The approve-response the subject signs: approved, with the approver's
- *  statement as evidence (approve-response 0.7). Unsigned; the person's agent
- *  signs it as the subject. */
+ *  statement as evidence, at the version the show it was read with fixes
+ *  (0.7 for show 0.1). Unsigned; the person's agent signs it as the subject. */
 export function buildStepUpAnswer(
   vtcDid: string,
   shown: ShownStepUp,
