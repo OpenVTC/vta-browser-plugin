@@ -5329,6 +5329,9 @@ async function doApproveSessionStepUp(
   // lapses on its TTL. The page sends the signed approve-response itself.
   const outcome = await performRpStepUp({
     approveRequest: req.params.approveRequest,
+    // Which version answers it — the RP's own list, read in core; absent
+    // means 0.7.
+    ...(req.params.expects !== undefined ? { expects: req.params.expects } : {}),
     signing,
     rpDid: req.params.rpDid,
     // The enrolled set plus the RP this origin signed in to: signing in is

@@ -16,8 +16,8 @@
 // 2. **The approve-response around a statement is signed only for the
 //    statement just issued.** `pageSignRefusal` refuses every
 //    `auth/step-up/approve-*` document a page asks to have signed, because an
-//    approval is built by the wallet's own ceremony. approve-response 0.7 with
-//    `approverSigned` evidence is that ceremony's second half: the console
+//    approval is built by the wallet's own ceremony. approve-response 0.7 or
+//    0.8 with `approverSigned` evidence is that ceremony's second half: the console
 //    wraps the statement `approveStepUp` returned and has the wallet sign it as
 //    the subject. So it is signable exactly when it carries, unchanged, a
 //    statement this wallet issued to this origin moments ago, for the same
@@ -34,17 +34,19 @@
 //    statement's subject — once (`decisionResponseRefusal`).
 
 import { displayText } from "./prompt-text.js";
-import { APPROVER_RESPONSE_TYPE, jcsCanonicalize } from "@openvtc/pnm-core";
+import { APPROVER_RESPONSE_TYPES, jcsCanonicalize } from "@openvtc/pnm-core";
 
 import type { PageRpPin } from "./page-task-policy.js";
 
-/** The approve-response version this wallet speaks, taken from core's lock
- *  rather than spelled here, so the two cannot disagree after a pin move. */
-export const APPROVE_RESPONSE = APPROVER_RESPONSE_TYPE;
+/** The approve-response versions this wallet speaks (0.7 and 0.8), taken from
+ *  core's lock rather than spelled here, so the two cannot disagree after a
+ *  pin move. The page picks the one the relying party's `expects` named; the
+ *  signature's purpose follows the type it picked, never the page. */
+export const APPROVE_RESPONSE_TYPES = APPROVER_RESPONSE_TYPES;
 
 /** Any version of approve-response. Used only to *route* a document claiming
  *  `approverSigned` evidence to `approverResponseRefusal`, which then refuses a
- *  version other than {@link APPROVE_RESPONSE} by name — instead of letting it
+ *  version not in {@link APPROVE_RESPONSE_TYPES} by name — instead of letting it
  *  fall through to `pageSignRefusal`, whose reason (use `approveSessionStepUp`) is wrong
  *  for this caller. */
 const APPROVE_RESPONSE_FAMILY = "https://trusttasks.org/spec/auth/step-up/approve-response/";
@@ -108,7 +110,7 @@ export function pageApproverAudienceRefusal(
   return null;
 }
 
-/** The statement id an approve-response 0.7 carries, or `null`. */
+/** The statement id an approve-response carries, or `null`. */
 export function approverResponseStatementId(envelope: unknown): string | null {
   const ev = (envelope as { payload?: { evidence?: { statement?: { id?: unknown } } } })?.payload
     ?.evidence;
@@ -142,9 +144,10 @@ export function approverResponseRefusal(
     payload?: unknown;
     proof?: unknown;
   };
-  if (doc.type !== APPROVE_RESPONSE) {
+  if (typeof doc.type !== "string" || !APPROVE_RESPONSE_TYPES.includes(doc.type)) {
     return refuse(
-      `its type is ${String(doc.type)}; this wallet signs approver statements only as ${APPROVE_RESPONSE}`,
+      `its type is ${String(doc.type)}; this wallet signs approver statements only as ` +
+        APPROVE_RESPONSE_TYPES.join(" or "),
     );
   }
   if (doc.proof !== undefined) return refuse("it is already signed");
@@ -179,7 +182,7 @@ export function approverResponseRefusal(
     return refuse("its sessionId is not the one the approved request named");
   }
   // Signed as the subject — the outer proof must be the subject's own DID
-  // (approve-response 0.7, consumer step 1a), never the approver's.
+  // (approve-response 0.7 and 0.8, consumer step 1a), never the approver's.
   if (asDid !== issued.subject) return refuse("it must be signed as its subject");
   if (doc.issuer !== undefined && doc.issuer !== issued.subject) {
     return refuse("its issuer is not its subject");

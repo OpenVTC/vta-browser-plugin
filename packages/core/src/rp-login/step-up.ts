@@ -5,13 +5,15 @@
 // key its login bound — and hands the wallet only what came back: the RP's
 // signed `approve-request/0.5`, a single-use challenge bound to that session
 // and its subject. The wallet verifies it, asks the human, and returns its
-// signed `approve-response/0.7`. The console sends the decision and renews the
+// signed `approve-response` — 0.7, or 0.8 when the relying party's `expects`
+// names it (VTI-KEY-089). The console sends the decision and renews the
 // session with its own session key.
 //
 //   1. verify the approve-request (signed by the RP, addressed to and naming
 //      this holder, not lapsed)
 //   2. the human decides, on the verified reason
-//   3. sign the approve-response (`assertionMethod`, as the holder)
+//   3. sign the approve-response, as the holder (`assertionMethod` for 0.7,
+//      `authentication` for 0.8)
 //
 // The wallet is never given the session's access or refresh token, and sends
 // nothing to the RP: a session key may never sign an approval, so the
@@ -23,9 +25,11 @@ import type { TrustTask } from "../vta/protocol.js";
 import type { ChannelSigner } from "../vta/trust-task.js";
 import {
   buildStepUpApproval,
+  stepUpApproveResponseTypeFor,
   verifyStepUpApproveRequest,
   type StepUpApproveRequest,
   type StepUpApproveResponsePayload,
+  type StepUpApproveResponseType,
 } from "../vta/step-up.js";
 
 export * from "../vta/step-up.js";
@@ -45,6 +49,12 @@ export interface RpStepUpRequestArgs {
   /** Executors this wallet is enrolled with; the approve-request's proven
    *  signer must be one of them. */
   enrolledExecutorDids: readonly string[];
+  /** The approve-response versions the relying party expects, as the hold
+   *  that carried the request listed them (`trust-task-next-step` `expects`:
+   *  type URIs or `{ typeUri }` entries). Absent: 0.7. Naming 0.8 gets 0.8;
+   *  naming neither is refused before the human is asked
+   *  ({@link stepUpApproveResponseTypeFor}). */
+  expects?: unknown;
   /** Defaults to now. Injected for tests. */
   now?: Date;
 }
@@ -52,6 +62,8 @@ export interface RpStepUpRequestArgs {
 /** An approve-request that has passed every check in {@link verifyRpStepUpRequest}. */
 export interface VerifiedStepUpRequest {
   request: StepUpApproveRequest;
+  /** The approve-response version that answers it. */
+  responseType: StepUpApproveResponseType;
   /** The proven signer of the approve-request — the RP. */
   issuer: string;
   expiresAt?: string;
@@ -65,7 +77,9 @@ export interface VerifiedStepUpRequest {
  *  - it is an approve-request/0.5 whose own proof verifies, signed by an
  *    enrolled executor that is the RP itself;
  *  - it is addressed to the holder and names the holder as its subject;
- *  - it has not lapsed.
+ *  - it has not lapsed;
+ *  - its `expects`, when given, names an approve-response version this
+ *    wallet answers with.
  *
  * The session it is bound to is the RP's statement, inside the RP's
  * signature: the wallet echoes it into the approve-response, and the RP
@@ -91,8 +105,12 @@ export async function verifyRpStepUpRequest(
   if (verified.request.subject !== args.signing.did) {
     refuse(`it names subject ${verified.request.subject}, not ${args.signing.did}`);
   }
+  // Decided before the human is asked: a request expecting only a version
+  // this wallet cannot make would be refused after they approved.
+  const responseType = stepUpApproveResponseTypeFor(args.expects);
   return {
     request: verified.request,
+    responseType,
     issuer: verified.issuer,
     ...(verified.expiresAt !== undefined ? { expiresAt: verified.expiresAt } : {}),
   };
@@ -131,7 +149,8 @@ export interface PerformRpStepUpArgs extends RpStepUpRequestArgs {
 export type PerformRpStepUpResult =
   | {
       ok: true;
-      /** The signed approve-response/0.7, for the page to send to the RP. */
+      /** The signed approve-response (0.7 or 0.8, as the RP expects), for
+       *  the page to send to the RP. */
       approveResponse: TrustTask<StepUpApproveResponsePayload> & { proof?: unknown };
     }
   | {
@@ -187,6 +206,7 @@ export async function performRpStepUp(args: PerformRpStepUpArgs): Promise<Perfor
     rpDid: args.rpDid,
     request: verified.request,
     approved: true,
+    responseType: verified.responseType,
   });
   mark("sign approval");
   return { ok: true, approveResponse };

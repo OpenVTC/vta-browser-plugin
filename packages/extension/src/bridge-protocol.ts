@@ -94,8 +94,9 @@ export interface DidcommLoginParams {
  *  itself (`auth/step-up/start/0.2`, signed by the session key its login
  *  bound) and passes what the RP answered: its signed `approve-request/0.5`,
  *  a single-use challenge bound to that session and its subject. The wallet
- *  verifies it, asks the human, and returns its signed
- *  `approve-response/0.7`; the page sends that and renews the session itself.
+ *  verifies it, asks the human, and returns its signed `approve-response` —
+ *  0.7, or 0.8 when `expects` names it (VTI-KEY-089); the page sends that and
+ *  renews the session itself.
  *  The wallet is given no session token and contacts no one. The holder that
  *  signs is the active connection's; the page does not choose it. */
 export interface ApproveSessionStepUpParams {
@@ -105,6 +106,12 @@ export interface ApproveSessionStepUpParams {
   rpDid: string;
   /** The RP's signed `approve-request/0.5`, as the page received it. */
   approveRequest: Record<string, unknown>;
+  /** The approve-response versions the RP expects, when it said: the
+   *  `expects` list of the hold that carried the request (type URIs or
+   *  `{ typeUri }` entries), passed unchanged. Omitted: 0.7, the version every
+   *  RP accepts. Naming 0.8 gets a 0.8 answer, signed for `authentication`;
+   *  naming neither 0.7 nor 0.8 is refused before the human is asked. */
+  expects?: unknown[];
 }
 
 /** Result of `approveSessionStepUp`: the signed approve-response, for the

@@ -15,12 +15,16 @@
 // in it to be one of the lock's versions of that slug. A slug the lock does not
 // pin at all is an error too, unless it is listed below with its reason.
 //
-// The exception (CLAUDE.md, "Repo mechanics"): wallet sign-in's approval
-// versions are decided per identity by its key-assurance level and by what the
-// community serves — the attested `auth/oob` exchange (grant 0.3 through
-// `vault/sign-trust-task/0.2`) and the operational one (grant 0.5 through
-// 0.4) are both current. Those slugs, and only those, may hold two pinned
-// versions; the lock pinning a second version of any other slug fails here.
+// The exception (CLAUDE.md, "Repo mechanics"): approval versions whose choice
+// depends on the counterparty. Wallet sign-in's are decided per identity by
+// its key-assurance level and by what the community serves — the attested
+// `auth/oob` exchange (grant 0.3 through `vault/sign-trust-task/0.2`) and the
+// operational one (grant 0.5 through 0.4) are both current. A step-up is
+// answered with the `auth/step-up/approve-response` version the relying party
+// expects — 0.8 (`authentication`, VTI-KEY-089) where it names it, 0.7 where
+// it names none, which is all the did-hosting control plane accepts. Those
+// slugs, and only those, may hold two pinned versions; the lock pinning a
+// second version of any other slug fails here.
 //
 // Usage (after `npm run build`): node packages/extension/scripts/check-task-versions.mjs
 
@@ -51,6 +55,7 @@ const MULTI_VERSION = new Set([
   "auth/oob/prove",
   "auth/oob/grant",
   "auth/oob/respond",
+  "auth/step-up/approve-response",
   "task-consent/decision",
   "vault/sign-trust-task",
 ]);
@@ -69,7 +74,7 @@ for (const block of readFileSync(LOCK, "utf8").split("[[task]]").slice(1)) {
 for (const [slug, versions] of pinned) {
   if (versions.size > 1 && !MULTI_VERSION.has(slug)) {
     lockProblems.push(
-      `trust-tasks.lock pins ${slug} at ${[...versions].join(", ")}; only the sign-in approval slugs ` +
+      `trust-tasks.lock pins ${slug} at ${[...versions].join(", ")}; only the approval slugs ` +
         "CLAUDE.md names may hold more than one version",
     );
   }

@@ -313,9 +313,11 @@ export async function verifyDisclosureStepUp(
  * step-up gates for its window on the strength of a decision the holder made
  * about a card number.
  *
- * The agent serves 0.7 and nothing older (0.3 introduced `recorded`, VTI
- * #1316; 0.4 and 0.6 were dropped in VTI #2346), and the did-hosting control
- * plane `rp-login` answers cuts over to 0.7 with it: one builder, one version.
+ * The agent serves 0.7 and 0.8 and nothing older (0.3 introduced `recorded`,
+ * VTI #1316; 0.4 and 0.6 were dropped in VTI #2346). Its disclosure refusal
+ * carries the approve-request alone, naming no response version, so this
+ * answers with the builder's default, 0.7 — the version an answer takes when
+ * the request does not say (`stepUpApproveResponseTypeFor`).
  */
 export async function approveDisclosureStepUp(args: {
   signing: SigningIdentity;
