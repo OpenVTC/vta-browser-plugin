@@ -353,6 +353,8 @@ import type { StepUpReadResult, StepUpAnswerResult } from "./step-up-flows.js";
 import {
   RUNTIME_PASTED_LINK,
   OFFSCREEN_STEP_UP_FLOW,
+  STEP_UP_IDENTITY_CHOICE_PREFIX,
+  type StepUpIdentityChoiceView,
   type RuntimePastedLinkRequest,
   type RuntimeStepUpLinkResponse,
   type OffscreenStepUpFlowOp,
@@ -4256,6 +4258,39 @@ function stepUpReasonMessage(reason: Parameters<typeof outcomeOf>[0]): string {
   return triggerLinkMessage(outcomeOf(reason)) ?? "This code can't be used.";
 }
 
+/** Ask the person which of the wallet's identities at a community reads a
+ *  step-up (VTI-LNK-129). Resolves to the chosen vault entry's id, held to the
+ *  identities offered, or `null` when the person cancelled or closed the
+ *  window. */
+async function requestStepUpIdentityChoice(view: StepUpIdentityChoiceView): Promise<string | null> {
+  const consentId = crypto.randomUUID();
+  const key = `${STEP_UP_IDENTITY_CHOICE_PREFIX}${consentId}`;
+  await chrome.storage.session.set({ [key]: view });
+  const url = `${chrome.runtime.getURL("confirm.html")}?cid=${consentId}&kind=step-up-identity`;
+  const bounds = await consentWindowBounds(560);
+  return new Promise((resolve) => {
+    let settled = false;
+    const settle = (entryId: string | null) => {
+      if (settled) return;
+      settled = true;
+      pendingConsents.delete(consentId);
+      void chrome.storage.session.remove(key);
+      resolve(entryId);
+    };
+    pendingConsents.set(consentId, (approved, _remember, _prf, selected) => {
+      const offered = view.identities.some((i) => i.entryId === selected);
+      settle(approved && typeof selected === "string" && offered ? selected : null);
+    });
+    openConsentWindow({
+      url,
+      bounds,
+      deny: () => settle(null),
+      tag: "[pnm step-up]",
+      what: "step-up identity window",
+    });
+  });
+}
+
 async function runStepUpLink(link: string): Promise<RuntimeStepUpLinkResponse> {
   const parsed = parseTriggerLink(link, { now: Math.floor(Date.now() / 1000) });
   if (!parsed.ok) return { ok: false, error: stepUpReasonMessage(parsed.reason) };
@@ -4263,14 +4298,28 @@ async function runStepUpLink(link: string): Promise<RuntimeStepUpLinkResponse> {
   const active = await readActiveConnection();
   if (!active.ok) return { ok: false, error: active.error };
 
-  const read = await stepUpFlowOp({
-    op: "read",
-    link,
-    vtaDid: active.conn.vtaDid,
-    ...(active.conn.restBaseUrl ? { restBaseUrl: active.conn.restBaseUrl } : {}),
-  });
+  const readAs = (entryId?: string) =>
+    stepUpFlowOp({
+      op: "read",
+      link,
+      vtaDid: active.conn.vtaDid,
+      ...(active.conn.restBaseUrl ? { restBaseUrl: active.conn.restBaseUrl } : {}),
+      ...(entryId !== undefined ? { entryId } : {}),
+    });
+  let read = await readAs();
   if (!read.ok) return { ok: false, error: read.error };
-  const shown = read.result as StepUpReadResult;
+  let shown = read.result as StepUpReadResult;
+  // VTI-LNK-129: more than one identity there, so nothing was sent; the
+  // person chooses which one reads the step-up. The read goes once, as that
+  // identity — a refusal is never retried as another.
+  if (shown.ok === "choose") {
+    const entryId = await requestStepUpIdentityChoice({ vtcDid: shown.vtcDid, identities: shown.identities });
+    if (entryId === null) return { ok: true, result: { outcome: "declined" } };
+    read = await readAs(entryId);
+    if (!read.ok) return { ok: false, error: read.error };
+    shown = read.result as StepUpReadResult;
+  }
+  if (shown.ok === "choose") return { ok: false, error: stepUpReasonMessage("not-in-records") };
   if (!shown.ok) {
     console.warn("[pnm step-up] read refused", { reason: shown.reason });
     return { ok: false, error: stepUpReasonMessage(shown.reason) };

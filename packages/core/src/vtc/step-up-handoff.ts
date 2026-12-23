@@ -6,10 +6,15 @@
 // module is what the wallet does with that link once it has decided the
 // community is one it holds an identity at:
 //
-//   1. `buildStepUpShow`: `auth/step-up/requests/show/0.1`, from a key made
-//      for this exchange, carrying the handle as `handle` and as
-//      `parentThreadId` (VTI-LNK-054, 129). `sendOob` signs and posts it and
-//      checks the reply is the community's.
+//   1. `buildStepUpShow`: `auth/step-up/requests/show/0.1`, issued by the
+//      identity the wallet's records hold for the community — the step-up's
+//      subject — carrying the handle as `handle` and as `parentThreadId`
+//      (VTI-LNK-054, 129). The person's agent signs it as that identity, for
+//      `authentication`. Never a key made for the exchange: the community
+//      answers a handle only to a reading signed by its step-up's subject, and
+//      refuses any other as it refuses an unknown handle, without spending it
+//      (VTI-LNK-126). Signing as the subject links nothing new — the community
+//      already knows that identity as the step-up's subject.
 //   2. `checkStepUpShown`: the reply's `request` is a document in its own
 //      right — signed by the community, addressed to the step-up's subject,
 //      unexpired — and its `boundTo` is recomputed from the returned operation
@@ -20,7 +25,6 @@
 //      back through the link's producer (VTI-LNK-131).
 
 import { vtcStepUpBoundTo } from "../trust-tasks/domain-digest.js";
-import type { SigningIdentity } from "../siop/self-issued.js";
 import {
   TYPE_URI as REQUESTS_SHOW,
   type Payload as ShowPayload,
@@ -55,14 +59,16 @@ function envelope<P>(type: string, issuer: string, recipient: string, payload: P
   };
 }
 
-/** `auth/step-up/requests/show/0.1`: issuer the exchange's own key, recipient
- *  the community, the handle as `payload.handle` and as `parentThreadId`. */
+/** `auth/step-up/requests/show/0.1`, unsigned: issuer the identity the
+ *  wallet's records hold for the community (`subjectDid`, VTI-LNK-129),
+ *  recipient the community, the handle as `payload.handle` and as
+ *  `parentThreadId`. The person's agent signs it as that identity. */
 export function buildStepUpShow(
-  kA: SigningIdentity,
+  subjectDid: string,
   vtcDid: string,
   handle: string,
 ): OobDocument<ShowPayload> {
-  return { ...envelope<ShowPayload>(REQUESTS_SHOW, kA.did, vtcDid, { handle }), parentThreadId: handle };
+  return { ...envelope<ShowPayload>(REQUESTS_SHOW, subjectDid, vtcDid, { handle }), parentThreadId: handle };
 }
 
 /** A step-up, read and checked. */

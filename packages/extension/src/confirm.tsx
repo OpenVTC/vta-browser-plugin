@@ -27,6 +27,7 @@ import { SIGN_DOCUMENT_PREFIX } from "./approver-policy.js";
 import { runApproverUnlockCeremony } from "./webauthn-prf-unlock.js";
 import { DisclosureConsent } from "./disclosure-consent.js";
 import { ApproverConsent } from "./approver-consent.js";
+import { StepUpIdentityChoice } from "./step-up-identity-choice.js";
 import { RoomConsent } from "./room-consent.js";
 import { DirectoryConsent } from "./directory-consent.js";
 import { GitConsent } from "./git-consent.js";
@@ -61,6 +62,10 @@ const isDisclosureConsent = params.get("kind") === "disclosure";
 // `approveDecision`, `attestApprover`, and the one-off approver setup): a community's approver
 // signs a statement after a biometric. See `approver-consent.tsx`.
 const isStepUpApproverConsent = params.get("kind") === "approver";
+// `kind=step-up-identity` selects which of the wallet's identities at a
+// community reads a step-up a `step-up` link names, where it holds more than
+// one (VTI-LNK-129, `step-up-identity-choice.tsx`). Nothing is signed here.
+const isStepUpIdentityChoice = params.get("kind") === "step-up-identity";
 // `kind=room` selects a data-room prompt: sharing rooms with a portal page, or
 // one write to a room (`room-consent.tsx`).
 const isRoomConsent = params.get("kind") === "room";
@@ -1579,6 +1584,11 @@ if (root) {
               ...(ok && sessionGrant === true ? { sessionGrant: true } : {}),
             })
           }
+        />
+      ) : isStepUpIdentityChoice ? (
+        <StepUpIdentityChoice
+          consentId={consentId}
+          decide={(entryId) => decide(entryId !== null, false, undefined, entryId ?? undefined)}
         />
       ) : isStepUpApproverConsent ? (
         <ApproverConsent consentId={consentId} decide={(ok, prf) => decide(ok, false, prf)} />

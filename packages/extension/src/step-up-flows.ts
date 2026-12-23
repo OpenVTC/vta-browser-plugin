@@ -9,11 +9,19 @@
 //
 //   read    parse the link (step-up only) → is the community one the wallet
 //           holds an identity at (VTI-LNK-128; nothing is sent to one that is
-//           not) → resolve and verify its DID document → `requests/show` from
-//           a key made for this read (VTI-LNK-054, 129) → the reply's request
-//           is the community's, to its subject, unexpired, and bound to the
-//           returned operation (VTI-LNK-130) → the subject is one of the
-//           wallet's identities there.
+//           not) → where it holds more than one, the person chooses which,
+//           before anything is sent (VTI-LNK-129) → resolve and verify its DID
+//           document → `requests/show` issued by that identity and signed by
+//           the person's agent as it, for `authentication` (VTI-LNK-054, 129)
+//           → the reply's request is the community's, to its subject,
+//           unexpired, and bound to the returned operation (VTI-LNK-130) → the
+//           subject is the identity the read was signed as.
+//
+// The read is signed as the subject, never by a key made for it: the
+// community answers a handle only to its step-up's subject, and refuses any
+// other reading as it refuses an unknown handle, without spending it
+// (VTI-LNK-126). A refusal ends the read — it is `step-up-gone`, and the
+// wallet never tries the handle again as another identity (VTI-LNK-129).
 //   answer  the approve-response, signed by the person's agent as the subject,
 //           sent to the community directly — never back to whoever made the
 //           link (VTI-LNK-131).
@@ -33,8 +41,6 @@ import {
 import {
   resolveCommunityDocument,
   selectSignInServices,
-  newApproverKey,
-  sendOob,
   postCommunityTask,
   assertSignedAsSent,
   buildStepUpShow,
@@ -75,9 +81,21 @@ export interface StepUpReadView {
   operation: ShownStepUp["operation"];
 }
 
+/** One of the wallet's identities at the community, offered for the person
+ *  to read the step-up as: the vault entry and the name the wallet's own
+ *  record holds for it — never a name from the link or the community. */
+export interface StepUpIdentityChoice {
+  entryId: string;
+  label: string;
+}
+
 export type StepUpReadResult =
   | { ok: true; view: StepUpReadView }
-  | { ok: false; reason: TriggerLinkReason };
+  | { ok: false; reason: TriggerLinkReason }
+  /** The wallet holds more than one identity at the community: nothing has
+   *  been sent, and the read goes again with the one the person chooses
+   *  (VTI-LNK-129). */
+  | { ok: "choose"; vtcDid: string; identities: StepUpIdentityChoice[] };
 
 export type StepUpAnswerResult = { ok: true } | { ok: false; reason: TriggerLinkReason | "refused"; code?: string };
 
@@ -96,8 +114,9 @@ export class StepUpFlows {
 
   constructor(private readonly deps: StepUpFlowDeps) {}
 
-  /** Read the step-up a link names, and check it (VTI-LNK-128 – 130). */
-  async read(link: string, vtaDid: string, restBaseUrl?: string): Promise<StepUpReadResult> {
+  /** Read the step-up a link names, as the identity `entryId` names when the
+   *  person has chosen one, and check it (VTI-LNK-128 – 130). */
+  async read(link: string, vtaDid: string, restBaseUrl?: string, entryId?: string): Promise<StepUpReadResult> {
     const methods = this.deps.contactMethods ?? CONTACT_METHODS;
     const parsed = parseTriggerLink(link, { now: Math.floor(this.deps.now() / 1000), contactMethods: methods });
     if (!parsed.ok) return { ok: false, reason: parsed.reason };
@@ -110,6 +129,23 @@ export class StepUpFlows {
     const vta = this.deps.vta(vtaDid, restBaseUrl);
     const entries = (await vta.listIdentities()).filter((e) => isEntryFor(e, vtcDid));
     if (entries.length === 0) return { ok: false, reason: "not-in-records" };
+    // VTI-LNK-129: the read is the subject's, so it is signed as the identity
+    // the records hold there. Of several, the person chooses — before anything
+    // is sent, so the choice is never "whichever the community answers".
+    let entry: SignInVaultEntry | undefined;
+    if (entryId !== undefined) {
+      entry = entries.find((e) => e.id === entryId);
+      if (!entry) return { ok: false, reason: "not-in-records" };
+    } else if (entries.length === 1) {
+      entry = entries[0];
+    } else {
+      return {
+        ok: "choose",
+        vtcDid,
+        identities: entries.map((e) => ({ entryId: e.id, label: e.label })),
+      };
+    }
+    const subjectDid = entry!.principalDid as string;
 
     const resolved = await resolveCommunityDocument(parsed.link.from.value, {
       ...(this.deps.resolveDid ? { resolveDid: this.deps.resolveDid } : {}),
@@ -126,12 +162,18 @@ export class StepUpFlows {
       now: this.deps.now,
     };
 
-    const kA = newApproverKey();
     let shown: ShownStepUp;
     try {
-      const reply = await sendOob<Parameters<typeof checkStepUpShown>[0]>(
-        kA,
-        buildStepUpShow(kA, vtcDid, parsed.link.id),
+      // Signed by the person's agent as the subject, for `authentication`
+      // (the purpose its type is signed for), and checked unchanged.
+      const unsigned = buildStepUpShow(subjectDid, vtcDid, parsed.link.id);
+      const signed = assertSignedAsSent(
+        unsigned,
+        await vta.signTask(entry!.id, unsigned),
+        proofPurposeForDocumentType(unsigned.type),
+      );
+      const reply = await postCommunityTask<Parameters<typeof checkStepUpShown>[0]>(
+        signed as OobDocument,
         opts,
         "step-up request",
         "authentication",
@@ -150,9 +192,10 @@ export class StepUpFlows {
       return { ok: false, reason: "did-document-unverified" };
     }
 
-    // VTI-LNK-130: the subject must be an identity the wallet holds there.
-    const entry = entries.find((e) => e.principalDid === shown.subject);
-    if (!entry) return { ok: false, reason: "not-the-subject" };
+    // VTI-LNK-130: the subject must be the identity the read was signed as.
+    // A community answers only its step-up's subject, so anything else is a
+    // reply this wallet did not ask for.
+    if (shown.subject !== subjectDid) return { ok: false, reason: "not-the-subject" };
 
     const flowId = globalThis.crypto.randomUUID();
     this.flows.set(flowId, {
@@ -161,7 +204,7 @@ export class StepUpFlows {
       vtcDid,
       vtcDocument: resolved.doc,
       trustTaskEndpoint: services.services.trustTaskEndpoint,
-      entry,
+      entry: entry!,
       shown,
     });
     return {
@@ -169,7 +212,7 @@ export class StepUpFlows {
       view: {
         flowId,
         vtcDid,
-        identityLabel: entry.label,
+        identityLabel: entry!.label,
         portalOrigin: services.services.portalOrigin,
         request: shown.request,
         operation: shown.operation,

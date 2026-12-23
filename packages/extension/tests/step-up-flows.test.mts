@@ -2,7 +2,8 @@
 // 131), against a fake community and a fake agent.
 //
 // Pinned: nothing is sent to a community the wallet holds no identity at; the
-// read goes from a fresh key with the handle; what comes back is the
+// read is signed by the agent as the identity the wallet holds there — of
+// several, the one the person chose, and nothing is sent before they choose; what comes back is the
 // community's signed request to the subject, bound to the returned operation;
 // a subject the wallet holds no identity for there stops the flow; the answer
 // is signed by the agent as the subject and sent to the community, never
@@ -11,7 +12,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { generateSigningIdentity, signTrustTask, vtcStepUpBoundTo } from "@openvtc/pnm-core";
+import {
+  generateSigningIdentity,
+  proofPurposeForDocumentType,
+  signTrustTask,
+  vtcStepUpBoundTo,
+} from "@openvtc/pnm-core";
 import { StepUpFlows, STEP_UP_NOT_FOUND } from "../src/step-up-flows.ts";
 import type { SignInVaultEntry } from "../src/sign-in-flows.ts";
 
@@ -136,7 +142,7 @@ function world(
       listIdentities: async () => opts.entries ?? [aliceEntry],
       signTask: async (entryId, unsigned) => {
         signedByAgent.push({ entryId, doc: unsigned as unknown as Record<string, unknown> });
-        return { ...(unsigned as object), proof: { proofPurpose: "assertionMethod" } };
+        return { ...(unsigned as object), proof: { proofPurpose: proofPurposeForDocumentType(unsigned.type) } };
       },
     }),
   });
@@ -157,17 +163,22 @@ test("VTI-LNK-128: a link on another flow is not a step-up", async () => {
   assert.equal(w.sent.length, 0);
 });
 
-test("VTI-LNK-129 – 131: read from a fresh key, shown from the community's own request, answered as the subject", async () => {
+test("VTI-LNK-129 – 131: read as the subject, shown from the community's own request, answered as the subject", async () => {
   const w = world();
   const r = await w.flows.read(LINK, "did:web:vta.example");
   assert.equal(r.ok, true);
-  if (!r.ok) return;
+  if (r.ok !== true) return;
   const [read] = w.sent;
   assert.equal(read!.url, ENDPOINT);
   assert.equal(read!.doc.type, SHOW);
-  assert.match(String(read!.doc.issuer), /^did:key:z6Mk/);
+  assert.equal(read!.doc.issuer, ALICE, "issued by the subject, never a key made for the read");
   assert.equal(read!.doc.parentThreadId, HANDLE);
   assert.deepEqual(read!.doc.payload, { handle: HANDLE });
+  assert.deepEqual((read!.doc.proof as Record<string, unknown>).proofPurpose, "authentication");
+  // The agent signed the read as the identity's own entry.
+  const [readSigned] = w.signedByAgent;
+  assert.equal(readSigned!.entryId, "e-alice");
+  assert.equal(readSigned!.doc.type, SHOW);
 
   assert.equal(r.view.vtcDid, VTC);
   assert.equal(r.view.identityLabel, "Alice at Example Community", "the wallet's own record");
@@ -177,7 +188,7 @@ test("VTI-LNK-129 – 131: read from a fresh key, shown from the community's own
 
   const answer = await w.flows.answer(r.view.flowId, { id: "urn:uuid:statement" });
   assert.deepEqual(answer, { ok: true });
-  const [agent] = w.signedByAgent;
+  const agent = w.signedByAgent[1];
   assert.equal(agent!.entryId, "e-alice");
   assert.equal(agent!.doc.type, APPROVE_RESPONSE);
   assert.equal(agent!.doc.issuer, ALICE);
@@ -193,7 +204,7 @@ test("VTI-LNK-129 – 131: read from a fresh key, shown from the community's own
   assert.deepEqual(await w.flows.answer(r.view.flowId, {}), { ok: false, reason: "step-up-gone" });
 });
 
-test("VTI-LNK-130: a subject the wallet holds no identity for there stops the flow", async () => {
+test("VTI-LNK-130: a reply naming a subject other than the identity the read was signed as stops the flow", async () => {
   const w = world({ subject: "did:webvh:QmBob:members.example.org:bob" });
   const r = await w.flows.read(LINK, "did:web:vta.example");
   assert.deepEqual(r, { ok: false, reason: "not-the-subject" });
@@ -215,8 +226,52 @@ test("a declined flow is forgotten: nothing more is sent", async () => {
   const w = world();
   const r = await w.flows.read(LINK, "did:web:vta.example");
   assert.equal(r.ok, true);
-  if (!r.ok) return;
+  if (r.ok !== true) return;
   w.flows.end(r.view.flowId);
   assert.deepEqual(await w.flows.answer(r.view.flowId, {}), { ok: false, reason: "step-up-gone" });
   assert.equal(w.sent.length, 1);
+});
+
+const bobEntry: SignInVaultEntry = {
+  id: "e-bob",
+  label: "Work identity at Example Community",
+  secretKind: "didSelfIssued",
+  principalDid: "did:webvh:QmBob:members.example.org:bob",
+  targets: [{ kind: "did", did: VTC }],
+};
+
+test("VTI-LNK-129: of several identities there, the person chooses before anything is sent", async () => {
+  const w = world({ entries: [aliceEntry, bobEntry] });
+  const r = await w.flows.read(LINK, "did:web:vta.example");
+  assert.deepEqual(r, {
+    ok: "choose",
+    vtcDid: VTC,
+    identities: [
+      { entryId: "e-alice", label: "Alice at Example Community" },
+      { entryId: "e-bob", label: "Work identity at Example Community" },
+    ],
+  });
+  assert.equal(w.sent.length, 0, "nothing sent before the person chose");
+  assert.equal(w.signedByAgent.length, 0);
+
+  const chosen = await w.flows.read(LINK, "did:web:vta.example", undefined, "e-alice");
+  assert.equal(chosen.ok, true);
+  assert.equal(w.sent.length, 1);
+  assert.equal(w.sent[0]!.doc.issuer, ALICE);
+  assert.equal(w.signedByAgent[0]!.entryId, "e-alice");
+});
+
+test("VTI-LNK-129: an identity not held at that community is never read as", async () => {
+  const w = world({ entries: [aliceEntry, { ...bobEntry, targets: [{ kind: "did", did: "did:web:other.example" }] }] });
+  const r = await w.flows.read(LINK, "did:web:vta.example", undefined, "e-bob");
+  assert.deepEqual(r, { ok: false, reason: "not-in-records" });
+  assert.equal(w.sent.length, 0);
+});
+
+test("VTI-LNK-129: a refused read is not tried again as another identity", async () => {
+  const w = world({ entries: [aliceEntry, bobEntry], show: "notFound" });
+  const r = await w.flows.read(LINK, "did:web:vta.example", undefined, "e-bob");
+  assert.deepEqual(r, { ok: false, reason: "step-up-gone" });
+  assert.equal(w.sent.length, 1, "one read, as the chosen identity only");
+  assert.equal(w.sent[0]!.doc.issuer, bobEntry.principalDid);
 });
