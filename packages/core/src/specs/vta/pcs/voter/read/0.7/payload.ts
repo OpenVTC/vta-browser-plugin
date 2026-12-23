@@ -115,83 +115,14 @@ export type Response = VTAPCSVoterReadResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "ReadDocument": {
-      "description": "A complete, signed vtc/elections/list/0.5, vtc/elections/show/0.6 or vtc/elections/tombstones/show/0.1 request document, ready to send to the community unchanged.",
-      "properties": {
-        "id": {
-          "pattern": "^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
-          "type": "string"
-        },
-        "type": {
-          "enum": [
-            "https://trusttasks.org/spec/vtc/elections/list/0.5",
-            "https://trusttasks.org/spec/vtc/elections/show/0.6",
-            "https://trusttasks.org/spec/vtc/elections/tombstones/show/0.1"
-          ],
-          "type": "string"
-        },
-        "issuer": {
-          "description": "The request's `member`.",
-          "maxLength": 2048,
-          "minLength": 1,
-          "type": "string"
-        },
-        "recipient": {
-          "description": "The request's `community`.",
-          "maxLength": 2048,
-          "minLength": 1,
-          "type": "string"
-        },
-        "issuedAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "expiresAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "payload": {
-          "description": "The request's `payload`, exactly — and, where the request named `membershipCredential`, with `presentation` added: the engine's presentation of that credential, bound to this document.",
-          "type": "object"
-        },
-        "proof": {
-          "description": "A Data Integrity proof by an `authentication` key of `issuer`.",
-          "type": "object"
-        }
-      },
-      "required": [
-        "id",
-        "type",
-        "issuer",
-        "recipient",
-        "issuedAt",
-        "payload",
-        "proof"
-      ],
-      "title": "ReadDocument",
-      "type": "object"
-    },
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The signed read, to send to the community.",
-      "properties": {
-        "document": {
-          "$ref": "#/$defs/ReadDocument"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "document"
-      ],
-      "title": "VTA PCS — Voter Read — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -280,10 +211,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA PCS — Voter Read — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "ReadDocument": {
       "description": "A complete, signed vtc/elections/list/0.5, vtc/elections/show/0.6 or vtc/elections/tombstones/show/0.1 request document, ready to send to the community unchanged.",
@@ -372,7 +303,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

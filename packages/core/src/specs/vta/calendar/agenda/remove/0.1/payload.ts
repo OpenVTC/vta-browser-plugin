@@ -78,37 +78,14 @@ export type Response = VTACalendarAgendaRemoveResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The success response to a vta/calendar/agenda/remove/0.1 request. Carried in a Trust Task document whose type is https://trusttasks.org/spec/vta/calendar/agenda/remove/0.1#response.",
-      "properties": {
-        "removed": {
-          "const": true,
-          "description": "The session is off the agenda.",
-          "type": "boolean"
-        },
-        "seatReleased": {
-          "description": "A held seat was released at the community. Absent means false.",
-          "type": "boolean"
-        },
-        "document": {
-          "description": "On an `anonymous` event: the signed vtc/events/sessions/seats/anonymous/release document for the client to send unchanged (VTI-EVT-214).",
-          "type": "object"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "removed"
-      ],
-      "title": "VTA Calendar — Agenda — Remove — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -180,10 +157,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA Calendar — Agenda — Remove — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -222,38 +199,11 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
       },
       "title": "Ext",
       "type": "object"
-    },
-    "EventSessionId": {
-      "description": "Opaque identifier of one session of one event: `ses_` followed by 16 to 64 base64url characters. Random and unique within the community.",
-      "pattern": "^ses_[A-Za-z0-9_-]{16,64}$",
-      "title": "EventSessionId",
-      "type": "string"
-    },
-    "EventId": {
-      "description": "Opaque identifier of an event: `evt_` followed by 16 to 64 base64url characters. Random, community-scoped, never reused (VTI-EVT-001).",
-      "pattern": "^evt_[A-Za-z0-9_-]{16,64}$",
-      "title": "EventId",
-      "type": "string"
-    },
-    "VtaCalendarDid": {
-      "description": "A DID: a community, or an identifier of the principal's.",
-      "maxLength": 2048,
-      "minLength": 7,
-      "pattern": "^did:[a-z0-9]+:",
-      "title": "VtaCalendarDid",
-      "type": "string"
-    },
-    "VtaCalendarContextId": {
-      "description": "A trust context of the VTA, by its identifier.",
-      "maxLength": 256,
-      "minLength": 1,
-      "title": "VtaCalendarContextId",
-      "type": "string"
     }
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

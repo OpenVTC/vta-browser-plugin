@@ -82,8 +82,13 @@ export type Response = AuthStepUpRequestShowResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Handle": {
       "description": "A single-use reference to one pending step-up, minted by the relying party with at least 128 bits of entropy and carried as base64url without padding. It names the request; it is not the request's challenge, and knowing it authorizes nothing but this one read.",
@@ -115,51 +120,6 @@ export const PAYLOAD_SCHEMA = {
         "show"
       ],
       "title": "Handoff",
-      "type": "object"
-    },
-    "Operation": {
-      "additionalProperties": false,
-      "description": "The operation the step-up is bound to, exactly as the relying party received it.",
-      "properties": {
-        "type": {
-          "description": "The operation's Type URI, as the document the relying party refused named it.",
-          "maxLength": 2048,
-          "minLength": 1,
-          "type": "string"
-        },
-        "payload": {
-          "description": "The operation's payload, member for member as received, so that the approver's agent can show it and — where it knows how the relying party derives `boundTo` — recompute the binding.",
-          "type": "object"
-        }
-      },
-      "required": [
-        "type",
-        "payload"
-      ],
-      "title": "Operation",
-      "type": "object"
-    },
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The pending step-up and the operation it is bound to. Failures use trust-task-error, not this shape.",
-      "properties": {
-        "request": {
-          "description": "A complete auth/step-up/approve-request/0.5 Trust Task document, issued and signed by the relying party, whose recipient is the step-up's subject and whose payload is the request the operation's producer received inline — the same challenge, boundTo, accepts and approvers. The agent verifies it as a document in its own right — envelope, proof and payload against that specification's schema — over the members exactly as received: its proof covers every member, so it is deliberately an open object here rather than a typed one a binding could narrow.",
-          "type": "object"
-        },
-        "operation": {
-          "$ref": "#/$defs/Operation"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "request",
-        "operation"
-      ],
-      "title": "Auth — Step-up Request Show — response payload",
       "type": "object"
     },
     "Ext": {
@@ -190,43 +150,11 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Auth — Step-up Request Show — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Handle": {
-      "description": "A single-use reference to one pending step-up, minted by the relying party with at least 128 bits of entropy and carried as base64url without padding. It names the request; it is not the request's challenge, and knowing it authorizes nothing but this one read.",
-      "pattern": "^[A-Za-z0-9_-]{22,86}$",
-      "title": "Handle",
-      "type": "string"
-    },
-    "Handoff": {
-      "additionalProperties": false,
-      "description": "What a relying party MAY carry as `details.stepUpHandoff` beside an inline `details.stepUpRequest` (auth/step-up/approve-request/0.5, Inline delivery), so that a producer which cannot obtain the evidence itself can hand the step-up to the subject's approver agent. Not a payload of this task: defined here so producers and consumers share one shape.",
-      "properties": {
-        "handle": {
-          "$ref": "#/$defs/Handle"
-        },
-        "expiresAt": {
-          "description": "The instant after which the relying party answers the handle with `notFound`: no later than the pending step-up's own expiry.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "show": {
-          "const": "https://trusttasks.org/spec/auth/step-up/requests/show/0.1",
-          "description": "The Type URI the approver's agent sends with the handle.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "handle",
-        "expiresAt",
-        "show"
-      ],
-      "title": "Handoff",
-      "type": "object"
-    },
     "Operation": {
       "additionalProperties": false,
       "description": "The operation the step-up is bound to, exactly as the relying party received it.",
@@ -285,7 +213,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

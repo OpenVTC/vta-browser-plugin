@@ -79,8 +79,13 @@ export type Response = VTACredentialsIssueResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "GovernancePolicyClaims": {
       "$anchor": "governancePolicyClaims",
@@ -120,27 +125,6 @@ export const PAYLOAD_SCHEMA = {
       "title": "GovernancePolicyClaims",
       "type": "object"
     },
-    "Response": {
-      "$anchor": "response",
-      "allOf": [
-        {
-          "$ref": "#/$defs/IssuedCredentialBase"
-        }
-      ],
-      "description": "The success response to a vta/credentials/issue request. Carried in a Trust Task document whose type is https://trusttasks.org/spec/vta/credentials/issue/0.1#response.\n\nComposed from the shared IssuedCredential rather than restating it: that definition is the issuance receipt every issuer returns, and duplicating it here let the two drift silently. `unevaluatedProperties` closes the object after the `allOf` is applied, which is what makes the composition possible at all — `additionalProperties` is evaluated per-subschema against the whole object and would reject `supersedes` and `ext`.",
-      "properties": {
-        "supersedes": {
-          "description": "credentialId of the previously-active credential this issuance revoked, for claims profiles with a single-active rule (GovernancePolicyCredential). Mirrors policy/activate's previousPolicyId: it makes the rotation auditable and reversible. Absent when nothing was displaced.",
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext",
-          "description": "Ecosystem-defined extension members per SPEC.md §4.5.1."
-        }
-      },
-      "title": "VTA Credentials Issue — response payload",
-      "unevaluatedProperties": false
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -150,43 +134,6 @@ export const PAYLOAD_SCHEMA = {
       },
       "title": "Ext",
       "type": "object"
-    },
-    "IssuedCredentialBase": {
-      "$anchor": "issuedCredentialBase",
-      "description": "The members of an issuance receipt, deliberately left **open** so a consuming specification can `$ref` it under `allOf` and add its own, then close the result with `unevaluatedProperties: false`.\n\nA closure inside this definition would defeat that. Both `additionalProperties` and `unevaluatedProperties` are evaluated against the whole instance from within the subschema that declares them, and neither can see members the *outer* schema matched — so either one here rejects the consumer's extras. Only an `unevaluatedProperties` at the outer level sees everything the composition matched. Use `IssuedCredential` where a closed standalone shape is wanted.",
-      "properties": {
-        "credentialId": {
-          "$ref": "#/$defs/CredentialId"
-        },
-        "credential": {
-          "description": "The issued Verifiable Credential (W3C VC Data Model 2.0), signed by the issuer's key. Opaque to the framework.",
-          "type": "object"
-        },
-        "issuedAt": {
-          "description": "When the credential was minted.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "expiresAt": {
-          "description": "When the credential's validUntil falls due.",
-          "format": "date-time",
-          "type": "string"
-        }
-      },
-      "required": [
-        "credentialId",
-        "credential",
-        "expiresAt"
-      ],
-      "title": "IssuedCredentialBase",
-      "type": "object"
-    },
-    "CredentialId": {
-      "$anchor": "credentialId",
-      "description": "Stable identifier for an issued credential — the handle for revocation and audit. Opaque to the holder: it MUST be echoed verbatim when revoking and MUST NOT be parsed.",
-      "minLength": 1,
-      "title": "CredentialId",
-      "type": "string"
     }
   },
   "$id": "https://trusttasks.org/spec/vta/credentials/issue/0.2",
@@ -229,49 +176,11 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA Credentials Issue — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "GovernancePolicyClaims": {
-      "$anchor": "governancePolicyClaims",
-      "additionalProperties": false,
-      "description": "Claims profile activated by credentialType \"GovernancePolicyCredential\": the issuing authority attests the complete governing parameter document for a domain, so that enforcement components load policy out of the credential and attestations cite a policyHash whose issuance chain a verifier can check. When the request's credentialType is GovernancePolicyCredential, payload.claims MUST validate against this definition; the consumer refuses a mismatch with vta/credentials/issue:profileViolation.",
-      "properties": {
-        "domain": {
-          "description": "The domain (scope of enforcement) the policy governs — the identifier attestations bind to. Opaque to the framework; typically a DID or a deployment-scoped domain name.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "contextId": {
-          "description": "Trust context the domain belongs to, when the issuing VTA partitions per context.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "policy": {
-          "description": "The complete governing parameter document (for an LLM gateway: model allowlist, budget caps, upstream pin, privacy tier, …). Opaque to the framework. The enforcing component MUST load its runtime policy from this object — citing the credential while enforcing locally-held configuration defeats the profile's purpose.",
-          "minProperties": 1,
-          "type": "object"
-        },
-        "policyHash": {
-          "description": "Multibase-encoded multihash over the JCS (RFC 8785) canonicalization of `policy`. This is the value attestations cite; the consumer MUST verify it matches `policy` before minting and refuse a mismatch with profileViolation.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "policyMediaType": {
-          "description": "Media type of the `policy` document. Default application/json.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "domain",
-        "policy",
-        "policyHash"
-      ],
-      "title": "GovernancePolicyClaims",
-      "type": "object"
-    },
     "Response": {
       "$anchor": "response",
       "allOf": [
@@ -343,7 +252,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

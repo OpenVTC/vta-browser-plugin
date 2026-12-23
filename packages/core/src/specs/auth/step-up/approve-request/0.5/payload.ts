@@ -116,37 +116,14 @@ export type Response = AuthStepUpApproveRequestResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Synchronous ack from the approver acknowledging it received the request and will (or will not) deliver an approve-response. Carried in a Trust Task document whose type is https://trusttasks.org/spec/auth/step-up/approve-request/0.5#response.",
-      "properties": {
-        "status": {
-          "description": "`accepted` means the approver received the request and will return an approve-response (typically via DIDComm). `refused` means it will not — `reason` MUST be set.",
-          "enum": [
-            "accepted",
-            "refused"
-          ],
-          "type": "string"
-        },
-        "reason": {
-          "description": "Required when status is `refused`.",
-          "maxLength": 1024,
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "status"
-      ],
-      "title": "Auth Step-up Approve Request — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -319,10 +296,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Auth — Step-up Approve Request",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -361,91 +338,11 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
       },
       "title": "Ext",
       "type": "object"
-    },
-    "ApproverDid": {
-      "description": "A step-up approver, as an Ed25519 `did:key` (`z6Mk…`). `did:key` only, because its document is a function of the key and resolves with no network, so verifying an approver's statement never depends on a fetch, and a key whose DID document could be rewritten after enrolment would not be the key that was enrolled. Distinct from the subject's DID, from every verification method in the subject's DID document, and from every key the subject can sign operations with at the relying party.",
-      "maxLength": 128,
-      "minLength": 16,
-      "pattern": "^did:key:z6Mk[1-9A-HJ-NP-Za-km-z]+$",
-      "title": "ApproverDid",
-      "type": "string"
-    },
-    "CredentialRequestOptions": {
-      "$anchor": "credentialRequestOptions",
-      "additionalProperties": false,
-      "description": "Server-issued options for `navigator.credentials.get({ publicKey: ... })`.",
-      "properties": {
-        "extensions": {
-          "description": "Client extension inputs, per the WebAuthn Level 2 `AuthenticationExtensionsClientInputs` dictionary.\n\nThis component states that it mirrors the W3C dictionary, and that dictionary defines `extensions`. Omitting it while closing the object with `additionalProperties: false` made the two claims contradict each other: a server emitting standard WebAuthn options could not conform, and the widely-used server libraries emit this member by default.\n\nStructure is deliberately unconstrained. The set of extensions is open and registered outside this framework, so enumerating them here would date the schema against a registry it does not own — and a closed list would reproduce the original defect one revision later.",
-          "type": "object"
-        },
-        "challenge": {
-          "description": "base64url-encoded one-time nonce.",
-          "type": "string"
-        },
-        "timeout": {
-          "minimum": 1,
-          "type": "integer"
-        },
-        "rpId": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "allowCredentials": {
-          "items": {
-            "$ref": "#/$defs/CredentialDescriptor"
-          },
-          "type": "array"
-        },
-        "userVerification": {
-          "enum": [
-            "discouraged",
-            "preferred",
-            "required"
-          ]
-        }
-      },
-      "required": [
-        "challenge"
-      ],
-      "title": "PublicKeyCredentialRequestOptions",
-      "type": "object"
-    },
-    "CredentialDescriptor": {
-      "$anchor": "credentialDescriptor",
-      "additionalProperties": false,
-      "properties": {
-        "type": {
-          "const": "public-key"
-        },
-        "id": {
-          "description": "base64url-encoded credential id.",
-          "type": "string"
-        },
-        "transports": {
-          "items": {
-            "enum": [
-              "usb",
-              "nfc",
-              "ble",
-              "internal",
-              "hybrid"
-            ]
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "type",
-        "id"
-      ],
-      "title": "PublicKeyCredentialDescriptor",
-      "type": "object"
     }
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

@@ -91,49 +91,14 @@ export type Response = PersonaDisclosurePresentResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to persona/disclosure/present. Type https://trusttasks.org/spec/persona/disclosure/present/1.0#response.",
-      "properties": {
-        "disclosureId": {
-          "$ref": "#/$defs/Ulid",
-          "description": "Names the append-only record this disclosure wrote, so the holder can find it again in their history."
-        },
-        "artifact": {
-          "description": "The signed disclosure, in the renderer's format. Opaque to this task: the maintainer signs it, the producer relays it, and neither the schema nor the maintainer reinterprets it once formed.",
-          "type": "string"
-        },
-        "subject": {
-          "description": "The identifier the artifact was issued under — pairwise by default, so this disclosure cannot be joined to another by subject alone.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "credentialId": {
-          "description": "Present only when a durable credential was minted. It is in the holder's own vault, appears in their credential list, and can be revoked — which is the obligation they took on by asking for it.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "disclosedAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "disclosureId",
-        "artifact",
-        "subject",
-        "disclosedAt"
-      ],
-      "title": "Persona Disclosure Present — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -194,10 +159,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Persona Disclosure Present — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -258,7 +223,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

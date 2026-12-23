@@ -82,41 +82,14 @@ export type Response = VTADIDsResolveResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to vta/dids/resolve: the W3C DID Resolution result. Type https://trusttasks.org/spec/vta/dids/resolve/0.1#response. Failures use trust-task-error, not this shape.",
-      "properties": {
-        "didDocument": {
-          "description": "The resolved DID document, as the method produced it and the VTA verified it. Members are owned by DID Core and the method, and carried verbatim.",
-          "maxProperties": 64,
-          "type": "object"
-        },
-        "didDocumentMetadata": {
-          "description": "The W3C DID Resolution document metadata (created, updated, deactivated, versionId, nextUpdate, nextVersionId, equivalentId, canonicalId and method-defined members), carried verbatim. A deactivated DID is a success with deactivated: true here.",
-          "maxProperties": 32,
-          "type": "object"
-        },
-        "didResolutionMetadata": {
-          "description": "The W3C DID Resolution resolution metadata (contentType and method-defined members), carried verbatim. Never carries an error member: a failed resolution is a trust-task-error.",
-          "maxProperties": 32,
-          "type": "object"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "didDocument",
-        "didDocumentMetadata",
-        "didResolutionMetadata"
-      ],
-      "title": "VTA DIDs — Resolve — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -161,10 +134,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA DIDs — Resolve — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -211,7 +184,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's
@@ -226,6 +199,7 @@ export const SPEC = {
   isRecipientRequired: true,
   isIssuedAtRequired: false,
   payloadSchema: PAYLOAD_SCHEMA,
+  maxDocumentBytes: 8192,
 } as const;
 
 /**
@@ -240,4 +214,5 @@ export const RESPONSE_SPEC = {
   isRecipientRequired: true,
   isIssuedAtRequired: false,
   payloadSchema: RESPONSE_PAYLOAD_SCHEMA,
+  maxDocumentBytes: 262144,
 } as const;

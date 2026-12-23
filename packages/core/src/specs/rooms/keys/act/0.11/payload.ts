@@ -103,8 +103,13 @@ export type Response = RoomsKeysActResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "UnsignedRoomRequest": {
       "$anchor": "unsigned-room-request",
@@ -169,46 +174,6 @@ export const PAYLOAD_SCHEMA = {
         "payload"
       ],
       "title": "Unsigned room request",
-      "type": "object"
-    },
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to rooms/keys/act. Type https://trusttasks.org/spec/rooms/keys/act/0.11#response. The request, completed as the member, for the caller to send to its recipient unaltered.",
-      "properties": {
-        "principal": {
-          "description": "The member the recipient signed as: the completed document's `issuer`.",
-          "maxLength": 2048,
-          "pattern": "^did:",
-          "type": "string"
-        },
-        "document": {
-          "description": "The supplied document with `issuer` set to the member, `payload.presentation` inserted where the type takes one, and the member's Data Integrity `proof` (`proofPurpose: authentication`). Every other member is unchanged.",
-          "required": [
-            "id",
-            "type",
-            "issuer",
-            "recipient",
-            "issuedAt",
-            "payload",
-            "proof"
-          ],
-          "type": "object"
-        },
-        "expiresAt": {
-          "description": "When the inserted presentation's leaf lapses. Absent when the type takes no presentation.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "principal",
-        "document"
-      ],
-      "title": "Rooms Keys Act — response payload",
       "type": "object"
     },
     "Ext": {
@@ -241,76 +206,11 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Rooms Keys Act — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "UnsignedRoomRequest": {
-      "$anchor": "unsigned-room-request",
-      "additionalProperties": false,
-      "description": "A Trust Task document of a type in the rooms/keys/act table, built by the member's client: no proof, and no presentation in its payload. The recipient validates the payload against the named type's own schema; this one fixes only the envelope.",
-      "not": {
-        "required": [
-          "proof"
-        ]
-      },
-      "properties": {
-        "id": {
-          "description": "The request's identifier, set by the client. The host keys duplicate-execution protection on it.",
-          "maxLength": 512,
-          "minLength": 1,
-          "type": "string"
-        },
-        "type": {
-          "description": "The room request's Type URI: a rooms/* request, or one of the community types: vtc/rooms/offers/{list,accept} or vtc/rooms/memberships/list. Only the types in this task's table are completed; any other is `typeNotActable`.",
-          "maxLength": 2048,
-          "pattern": "^https://trusttasks\\.org/spec/(rooms|vtc/rooms/(offers|memberships))/",
-          "type": "string"
-        },
-        "issuer": {
-          "description": "The member to act as, and this task's subject (subjectPath /document/issuer). REQUIRED for a type that names no room (rooms/blobs/chunk/0.1, rooms/blobs/upload/{commit,abort}/0.2), where it is the member whose request opened the transfer; REQUIRED for the community types (vtc/rooms/offers/list/0.1, 0.2, 0.3 and 0.4, vtc/rooms/offers/accept/0.1, vtc/rooms/memberships/list/0.1 and 0.2), where it is the DID the community addressed its offers to; REQUIRED where the caller may act as more than one member of the room; optional where it may act as exactly one. A rule over two members this schema does not express: the recipient refuses an absent issuer it needs with principalAmbiguous. Never the client's own identifier.",
-          "maxLength": 2048,
-          "pattern": "^did:",
-          "type": "string"
-        },
-        "recipient": {
-          "description": "The room's host, or for the community types the community that made the offers: the party the completed document is for. Covered by the member's proof.",
-          "maxLength": 2048,
-          "pattern": "^did:",
-          "type": "string"
-        },
-        "issuedAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "expiresAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "threadId": {
-          "maxLength": 512,
-          "minLength": 1,
-          "type": "string"
-        },
-        "payload": {
-          "description": "The request's payload, as the named type's schema defines it but without `presentation`: the recipient inserts the member's own, narrowed to the table's action, where the type takes one, and refuses a payload that already carries one. For vtc/rooms/offers/accept/0.1 a `keyPackage`, where present, MUST be one the recipient minted with rooms/keys/key-package at 0.1 or 0.2 (Recipient item 10).",
-          "type": "object"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "id",
-        "type",
-        "recipient",
-        "issuedAt",
-        "payload"
-      ],
-      "title": "Unsigned room request",
-      "type": "object"
-    },
     "Response": {
       "$anchor": "response",
       "additionalProperties": false,
@@ -364,7 +264,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's
@@ -379,6 +279,7 @@ export const SPEC = {
   isRecipientRequired: true,
   isIssuedAtRequired: true,
   payloadSchema: PAYLOAD_SCHEMA,
+  maxDocumentBytes: 327680,
 } as const;
 
 /**
@@ -393,4 +294,5 @@ export const RESPONSE_SPEC = {
   isRecipientRequired: true,
   isIssuedAtRequired: true,
   payloadSchema: RESPONSE_PAYLOAD_SCHEMA,
+  maxDocumentBytes: 393216,
 } as const;

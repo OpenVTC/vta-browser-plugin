@@ -78,42 +78,14 @@ export type Response = MessagingShowQueueStatusResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The success response to a messaging/queue/status request. Carried in a Trust Task document whose type is https://trusttasks.org/spec/messaging/queue/status/0.1#response.",
-      "properties": {
-        "queues": {
-          "$ref": "#/$defs/QueueSummary"
-        },
-        "receivePeers": {
-          "description": "Top senders into the receive queue. Present only when includePeers was requested.",
-          "items": {
-            "$ref": "#/$defs/PeerDepth"
-          },
-          "type": "array"
-        },
-        "sendPeers": {
-          "description": "Top recipients holding the send queue. Present only when includePeers was requested.",
-          "items": {
-            "$ref": "#/$defs/PeerDepth"
-          },
-          "type": "array"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext",
-          "description": "Ecosystem-defined extension members per SPEC.md §4.5.1."
-        }
-      },
-      "required": [
-        "queues"
-      ],
-      "title": "Messaging — Show Queue Status — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -124,117 +96,10 @@ export const PAYLOAD_SCHEMA = {
       "title": "Ext",
       "type": "object"
     },
-    "PeerDepth": {
-      "additionalProperties": false,
-      "description": "The share of one queue attributable to one counterparty: in a send queue, the recipient; in a receive queue, the sender.",
-      "properties": {
-        "peer": {
-          "$ref": "#/$defs/Vid",
-          "description": "The counterparty's identifier, in the same form the mediator uses for accounts."
-        },
-        "count": {
-          "minimum": 0,
-          "type": "integer"
-        },
-        "bytes": {
-          "minimum": 0,
-          "type": "integer"
-        },
-        "oldestAgeSeconds": {
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "peer",
-        "count",
-        "bytes"
-      ],
-      "title": "PeerDepth",
-      "type": "object"
-    },
     "Vid": {
       "description": "A Verifiable Identifier (SPEC §4.8). For a mediator-served account this is the account's controlling DID, carried verbatim and compared by exact string equality. For privacy — and because some mediators key accounts by a one-way hash and never hold the full DID — a stable hash of the DID (e.g. its SHA-256 digest) is an equally valid value here: producer and consumer simply agree on the same opaque identifier and compare by exact string equality. The field carries whichever form the issuing mediator uses.",
       "minLength": 1,
       "title": "Vid",
-      "type": "string"
-    },
-    "QueueSummary": {
-      "additionalProperties": false,
-      "description": "Both queues of one account.",
-      "properties": {
-        "did": {
-          "$ref": "#/$defs/Vid"
-        },
-        "accountType": {
-          "$ref": "#/$defs/AccountType"
-        },
-        "receive": {
-          "$ref": "#/$defs/QueueDepth"
-        },
-        "send": {
-          "$ref": "#/$defs/QueueDepth"
-        }
-      },
-      "required": [
-        "did",
-        "receive",
-        "send"
-      ],
-      "title": "QueueSummary",
-      "type": "object"
-    },
-    "QueueDepth": {
-      "additionalProperties": false,
-      "description": "The depth of one queue and its effective limit.",
-      "properties": {
-        "count": {
-          "description": "Messages currently in the queue.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "bytes": {
-          "description": "Total stored size of those messages, in bytes.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "limit": {
-          "description": "The effective message-count limit for this queue after account overrides and mediator defaults are applied; -1 = unlimited.",
-          "minimum": -1,
-          "type": "integer"
-        },
-        "saturation": {
-          "description": "count ÷ limit. Absent when the limit is unlimited. May exceed 1 when a limit was lowered below the current depth.",
-          "minimum": 0,
-          "type": "number"
-        },
-        "oldestAgeSeconds": {
-          "description": "Age of the oldest message in the queue, in seconds. Absent when the queue is empty or the mediator did not measure it.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "deliveredUnacked": {
-          "description": "Messages in the queue whose state is `delivered` — handed out but not yet deleted by the recipient. Absent when the mediator did not measure it.",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "count",
-        "bytes"
-      ],
-      "title": "QueueDepth",
-      "type": "object"
-    },
-    "AccountType": {
-      "description": "The account's role at the mediator. `standard` is an ordinary served account; `admin`/`rootAdmin` may administer other accounts; `mediator` is the mediator's own account. Only a rootAdmin may assign or modify the rootAdmin role.",
-      "enum": [
-        "standard",
-        "admin",
-        "rootAdmin",
-        "mediator"
-      ],
-      "title": "AccountType",
       "type": "string"
     }
   },
@@ -259,10 +124,10 @@ export const PAYLOAD_SCHEMA = {
   },
   "title": "Messaging — Show Queue Status — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -423,7 +288,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

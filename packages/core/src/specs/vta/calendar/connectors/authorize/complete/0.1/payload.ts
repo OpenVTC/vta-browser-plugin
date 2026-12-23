@@ -72,27 +72,14 @@ export type Response = VTACalendarConnectorsAuthorizeCompleteResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The success response to a vta/calendar/connectors/authorize/complete/0.1 request. Carried in a Trust Task document whose type is https://trusttasks.org/spec/vta/calendar/connectors/authorize/complete/0.1#response.",
-      "properties": {
-        "connector": {
-          "$ref": "#/$defs/VtaCalendarConnector"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "connector"
-      ],
-      "title": "VTA Calendar — Connectors — Authorize — Complete — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -102,233 +89,6 @@ export const PAYLOAD_SCHEMA = {
       },
       "title": "Ext",
       "type": "object"
-    },
-    "VtaCalendarConnector": {
-      "additionalProperties": false,
-      "description": "A calendar connector as the VTA holds it. Never a credential, the provider account's name or address — a CalDAV connector's server and user name included (VTI-CAL-106) — or anything the provider answered beyond the state below.",
-      "properties": {
-        "connectorId": {
-          "$ref": "#/$defs/VtaCalendarConnectorId"
-        },
-        "contextId": {
-          "$ref": "#/$defs/VtaCalendarContextId"
-        },
-        "provider": {
-          "$ref": "#/$defs/VtaCalendarConnectorProvider"
-        },
-        "label": {
-          "description": "The principal's own name for the connector.",
-          "maxLength": 120,
-          "minLength": 1,
-          "type": "string"
-        },
-        "state": {
-          "$ref": "#/$defs/VtaCalendarConnectorState"
-        },
-        "coverage": {
-          "items": {
-            "$ref": "#/$defs/VtaCalendarConnectorCoverage"
-          },
-          "maxItems": 32,
-          "type": "array"
-        },
-        "busy": {
-          "$ref": "#/$defs/VtaCalendarConnectorBusy"
-        },
-        "pendingWrites": {
-          "description": "Changes waiting to be written to the provider.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "lastWriteAt": {
-          "$ref": "#/$defs/VtaCalendarInstant"
-        },
-        "lastReadAt": {
-          "$ref": "#/$defs/VtaCalendarInstant"
-        },
-        "lastFault": {
-          "$ref": "#/$defs/VtaCalendarConnectorFault"
-        },
-        "createdAt": {
-          "$ref": "#/$defs/VtaCalendarInstant"
-        },
-        "updatedAt": {
-          "$ref": "#/$defs/VtaCalendarInstant"
-        }
-      },
-      "required": [
-        "connectorId",
-        "contextId",
-        "provider",
-        "label",
-        "state",
-        "coverage",
-        "busy",
-        "pendingWrites",
-        "createdAt",
-        "updatedAt"
-      ],
-      "title": "VtaCalendarConnector",
-      "type": "object"
-    },
-    "VtaCalendarConnectorFault": {
-      "additionalProperties": false,
-      "description": "The last failure, as a class and an instant — never the provider's message, which can carry an account name (VTI-CAL-106).",
-      "properties": {
-        "code": {
-          "description": "`providerRefused`: the provider answered a request with a refusal other than below. `providerUnreachable`: no answer. `rateLimited`: the provider asked the VTA to slow down. `grantRevoked`: the OAuth grant was revoked or expired. `calendarMissing`: the connector's own calendar was deleted at the provider. `credentialRejected`: the CalDAV password was refused.",
-          "enum": [
-            "providerRefused",
-            "providerUnreachable",
-            "rateLimited",
-            "grantRevoked",
-            "calendarMissing",
-            "credentialRejected"
-          ],
-          "type": "string"
-        },
-        "occurredAt": {
-          "$ref": "#/$defs/VtaCalendarInstant"
-        }
-      },
-      "required": [
-        "code",
-        "occurredAt"
-      ],
-      "title": "VtaCalendarConnectorFault",
-      "type": "object"
-    },
-    "VtaCalendarInstant": {
-      "description": "An RFC 3339 instant in UTC, whole seconds.",
-      "format": "date-time",
-      "title": "VtaCalendarInstant",
-      "type": "string"
-    },
-    "VtaCalendarConnectorBusy": {
-      "additionalProperties": false,
-      "description": "Whether the VTA reads free/busy back from the provider (VTI-CAL-110 – 114), from which of the principal's provider calendars, and in which trust contexts what it reads counts as busy.",
-      "properties": {
-        "enabled": {
-          "description": "True reads free/busy back; false stops at once and discards what was read.",
-          "type": "boolean"
-        },
-        "calendars": {
-          "description": "The provider's identifiers of the calendars to read free/busy from. Absent or empty: the principal's primary calendar only. The connector's own calendar is never read (VTI-CAL-112).",
-          "items": {
-            "maxLength": 1024,
-            "minLength": 1,
-            "type": "string"
-          },
-          "maxItems": 20,
-          "type": "array",
-          "uniqueItems": true
-        },
-        "contextIds": {
-          "description": "The trust contexts in which what is read counts as busy. Absent or empty: the connector's own context only (VTI-CAL-113).",
-          "items": {
-            "$ref": "#/$defs/VtaCalendarContextId"
-          },
-          "maxItems": 32,
-          "type": "array",
-          "uniqueItems": true
-        }
-      },
-      "required": [
-        "enabled"
-      ],
-      "title": "VtaCalendarConnectorBusy",
-      "type": "object"
-    },
-    "VtaCalendarContextId": {
-      "description": "A trust context of the VTA, by its identifier.",
-      "maxLength": 256,
-      "minLength": 1,
-      "title": "VtaCalendarContextId",
-      "type": "string"
-    },
-    "VtaCalendarConnectorCoverage": {
-      "additionalProperties": false,
-      "description": "What the connector writes of one trust context's calendar: a `write` mode for the context, and optionally a different one for named communities in it. A community not named takes the context's mode; events the principal hosts and events a person invited them to take the context's mode.",
-      "properties": {
-        "contextId": {
-          "$ref": "#/$defs/VtaCalendarContextId"
-        },
-        "write": {
-          "$ref": "#/$defs/VtaCalendarConnectorWrite"
-        },
-        "communities": {
-          "description": "Communities in the context written differently from `write`.",
-          "items": {
-            "$ref": "#/$defs/VtaCalendarConnectorCommunityWrite"
-          },
-          "maxItems": 64,
-          "type": "array"
-        }
-      },
-      "required": [
-        "contextId",
-        "write"
-      ],
-      "title": "VtaCalendarConnectorCoverage",
-      "type": "object"
-    },
-    "VtaCalendarConnectorCommunityWrite": {
-      "additionalProperties": false,
-      "description": "One community's write mode within a covered context.",
-      "properties": {
-        "community": {
-          "$ref": "#/$defs/VtaCalendarDid"
-        },
-        "write": {
-          "$ref": "#/$defs/VtaCalendarConnectorWrite"
-        }
-      },
-      "required": [
-        "community",
-        "write"
-      ],
-      "title": "VtaCalendarConnectorCommunityWrite",
-      "type": "object"
-    },
-    "VtaCalendarConnectorWrite": {
-      "description": "What the VTA writes of a community's entries (VTI-CAL-103). `off`: nothing. `busy`: each entry's times, marked busy, with no title. `titles`: each entry's title and times. Nothing more is ever written (VTI-CAL-104).",
-      "enum": [
-        "off",
-        "busy",
-        "titles"
-      ],
-      "title": "VtaCalendarConnectorWrite",
-      "type": "string"
-    },
-    "VtaCalendarDid": {
-      "description": "A DID: a community, or an identifier of the principal's.",
-      "maxLength": 2048,
-      "minLength": 7,
-      "pattern": "^did:[a-z0-9]+:",
-      "title": "VtaCalendarDid",
-      "type": "string"
-    },
-    "VtaCalendarConnectorState": {
-      "description": "`authorizing`: waiting for the principal to grant access at the provider. `active`: writing and reading as configured. `failing`: the provider refused or could not be reached; the VTA keeps retrying (VTI-CAL-108). `reauthorizationRequired`: the provider no longer honours the grant; nothing is written or read until it is granted again. `removing`: the VTA is removing what it wrote; the connector then disappears.",
-      "enum": [
-        "authorizing",
-        "active",
-        "failing",
-        "reauthorizationRequired",
-        "removing"
-      ],
-      "title": "VtaCalendarConnectorState",
-      "type": "string"
-    },
-    "VtaCalendarConnectorProvider": {
-      "description": "`google`: Google Calendar API, authorized by OAuth 2.0. `microsoft`: Microsoft Graph (Microsoft 365, Outlook.com), authorized by OAuth 2.0. `caldav`: a CalDAV server (RFC 4791) — Apple iCloud, Fastmail, Nextcloud and others — authorized by an app-specific password.",
-      "enum": [
-        "google",
-        "microsoft",
-        "caldav"
-      ],
-      "title": "VtaCalendarConnectorProvider",
-      "type": "string"
     },
     "VtaCalendarConnectorId": {
       "description": "A connector, by the identifier the VTA gave it.",
@@ -374,10 +134,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA Calendar — Connectors — Authorize — Complete — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -643,7 +403,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

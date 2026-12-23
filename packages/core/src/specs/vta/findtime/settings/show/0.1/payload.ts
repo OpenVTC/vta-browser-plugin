@@ -65,32 +65,14 @@ export type Response = VTAFindTimeSettingsShowResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The success response to a vta/findtime/settings/show/0.1 request. Carried in a Trust Task document whose type is https://trusttasks.org/spec/vta/findtime/settings/show/0.1#response.",
-      "properties": {
-        "choices": {
-          "description": "The choices held for the context.",
-          "items": {
-            "$ref": "#/$defs/VtaFindTimeSetting"
-          },
-          "maxItems": 500,
-          "type": "array"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "choices"
-      ],
-      "title": "VTA Find Time — Settings — Show — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -101,61 +83,11 @@ export const PAYLOAD_SCHEMA = {
       "title": "Ext",
       "type": "object"
     },
-    "VtaFindTimeSetting": {
-      "additionalProperties": false,
-      "description": "The principal's choice to let the VTA answer one host's requests to find a time from their calendar (VTI-PEV-060).",
-      "properties": {
-        "contextId": {
-          "$ref": "#/$defs/VtaFindTimeContextId",
-          "description": "The trust context of the identifier the host invites."
-        },
-        "host": {
-          "$ref": "#/$defs/VtaFindTimeDid",
-          "description": "The host whose requests the VTA may answer."
-        },
-        "enabled": {
-          "type": "boolean"
-        },
-        "alsoCount": {
-          "description": "Other trust contexts whose entries count as busy (VTI-PEV-062, VTI-CAL-064). Absent or empty: only `contextId`'s.",
-          "items": {
-            "$ref": "#/$defs/VtaFindTimeContextId"
-          },
-          "maxItems": 32,
-          "type": "array",
-          "uniqueItems": true
-        },
-        "updatedAt": {
-          "$ref": "#/$defs/EventInstant"
-        }
-      },
-      "required": [
-        "contextId",
-        "host",
-        "enabled"
-      ],
-      "title": "VtaFindTimeSetting",
-      "type": "object"
-    },
     "VtaFindTimeContextId": {
       "description": "A trust context of the VTA, by its identifier.",
       "maxLength": 256,
       "minLength": 1,
       "title": "VtaFindTimeContextId",
-      "type": "string"
-    },
-    "VtaFindTimeDid": {
-      "description": "A DID: the host (a persona identifier the principal holds) or an invitee's identifier.",
-      "maxLength": 2048,
-      "minLength": 7,
-      "pattern": "^did:[a-z0-9]+:",
-      "title": "VtaFindTimeDid",
-      "type": "string"
-    },
-    "EventInstant": {
-      "description": "An RFC 3339 instant in UTC, whole seconds, such as `2026-11-30T18:30:00Z`.",
-      "format": "date-time",
-      "title": "EventInstant",
       "type": "string"
     }
   },
@@ -176,10 +108,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA Find Time — Settings — Show — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -274,7 +206,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

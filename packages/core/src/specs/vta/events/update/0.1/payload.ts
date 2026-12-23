@@ -73,32 +73,14 @@ export type Response = VTAEventsUpdateResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The success response to a vta/events/update/0.1 request. Carried in a Trust Task document whose type is https://trusttasks.org/spec/vta/events/update/0.1#response.",
-      "properties": {
-        "event": {
-          "$ref": "#/$defs/VtaEvent"
-        },
-        "notificationsRevised": {
-          "description": "Invitation notifications revised because `sequence` changed (VTI-PEV-012).",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "event"
-      ],
-      "title": "VTA Events — Update — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -107,105 +89,6 @@ export const PAYLOAD_SCHEMA = {
         "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
       },
       "title": "Ext",
-      "type": "object"
-    },
-    "VtaEvent": {
-      "additionalProperties": false,
-      "description": "An event a VTA holds for its principal, outside any community (VTI-PEV-001). As the principal's clients see it.",
-      "properties": {
-        "eventId": {
-          "$ref": "#/$defs/EventId"
-        },
-        "contextId": {
-          "$ref": "#/$defs/VtaEventContextId",
-          "description": "The trust context the event is held in: the host's (VTI-PEV-001)."
-        },
-        "host": {
-          "$ref": "#/$defs/VtaEventDid",
-          "description": "The persona identifier the event is held under. Invitations name it as the thing's holder (VTI-NTF-068) and invitees address it."
-        },
-        "kind": {
-          "$ref": "#/$defs/EventKind"
-        },
-        "status": {
-          "$ref": "#/$defs/EventLifecycle"
-        },
-        "title": {
-          "$ref": "#/$defs/EventTitle"
-        },
-        "description": {
-          "$ref": "#/$defs/EventDescription"
-        },
-        "when": {
-          "$ref": "#/$defs/When"
-        },
-        "placeSummary": {
-          "$ref": "#/$defs/PlaceSummary"
-        },
-        "access": {
-          "$ref": "#/$defs/AccessDetails",
-          "description": "Released only to the principal and to invitees whose registration is `going` (VTI-PEV-024). Present only in vta/events/show."
-        },
-        "registration": {
-          "$ref": "#/$defs/RegistrationSettings"
-        },
-        "roster": {
-          "$ref": "#/$defs/VtaEventRoster"
-        },
-        "suggestedReminderMinutes": {
-          "$ref": "#/$defs/VtaEventReminderList"
-        },
-        "goingCount": {
-          "description": "Places taken: `going` registrations and their guests.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "invitationCount": {
-          "description": "Invitations in force.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "full": {
-          "description": "True when `going` registrations and their guests reach `capacity`.",
-          "type": "boolean"
-        },
-        "sequence": {
-          "description": "Raised on every change of time, access details, status or kind after publication (VTI-EVT-006).",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "cancelReason": {
-          "maxLength": 500,
-          "type": "string"
-        },
-        "publishedAt": {
-          "$ref": "#/$defs/EventInstant"
-        },
-        "cancelledAt": {
-          "$ref": "#/$defs/EventInstant"
-        },
-        "createdAt": {
-          "$ref": "#/$defs/EventInstant"
-        },
-        "updatedAt": {
-          "$ref": "#/$defs/EventInstant"
-        }
-      },
-      "required": [
-        "eventId",
-        "contextId",
-        "host",
-        "kind",
-        "status",
-        "title",
-        "when",
-        "registration",
-        "roster",
-        "sequence",
-        "createdAt",
-        "updatedAt"
-      ],
-      "title": "VtaEvent",
       "type": "object"
     },
     "VtaEventReminderList": {
@@ -232,21 +115,6 @@ export const PAYLOAD_SCHEMA = {
         "hidden"
       ],
       "title": "VtaEventRoster",
-      "type": "string"
-    },
-    "VtaEventDid": {
-      "description": "A DID: the event's host (a persona identifier the principal holds), or an invitee's identifier.",
-      "maxLength": 2048,
-      "minLength": 7,
-      "pattern": "^did:[a-z0-9]+:",
-      "title": "VtaEventDid",
-      "type": "string"
-    },
-    "VtaEventContextId": {
-      "description": "A trust context of the VTA, by its identifier.",
-      "maxLength": 256,
-      "minLength": 1,
-      "title": "VtaEventContextId",
       "type": "string"
     },
     "EventInstant": {
@@ -575,16 +443,6 @@ export const PAYLOAD_SCHEMA = {
       "title": "EventTitle",
       "type": "string"
     },
-    "EventLifecycle": {
-      "description": "`draft`: seen only by its hosts, changes freely, takes no registrations. `published`: seen by its audience, takes registrations; its roster setting is fixed. `cancelled`: will not happen; kept so registrants and their agents see it was cancelled, and takes no registrations. Whether a published event has ended is read from its time, never stored (VTI-EVT-004).",
-      "enum": [
-        "draft",
-        "published",
-        "cancelled"
-      ],
-      "title": "EventLifecycle",
-      "type": "string"
-    },
     "EventKind": {
       "description": "`event`: anything that happens at a time — a meetup, a workshop, a social. `meeting`: an event that may also carry an agenda, a chair, a quorum, minutes and motions; tasks that only mean something for a meeting refuse an event. Fixed for the event's life (VTI-EVT-003).",
       "enum": [
@@ -645,10 +503,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA Events — Update — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -1177,7 +1035,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

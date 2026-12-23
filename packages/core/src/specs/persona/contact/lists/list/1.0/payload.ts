@@ -66,35 +66,14 @@ export type Response = PersonaContactListsListResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to persona/contact/lists/list. Type https://trusttasks.org/spec/persona/contact/lists/list/1.0#response. Lists ordered by `order`, ties by `name`; members are found with persona/contact/list and `listId`.",
-      "properties": {
-        "lists": {
-          "items": {
-            "$ref": "#/$defs/ContactList"
-          },
-          "maxItems": 500,
-          "type": "array"
-        },
-        "nextCursor": {
-          "maxLength": 4096,
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "lists"
-      ],
-      "title": "Persona Contact Lists List — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -104,75 +83,6 @@ export const PAYLOAD_SCHEMA = {
       },
       "title": "Ext",
       "type": "object"
-    },
-    "ContactList": {
-      "additionalProperties": false,
-      "description": "One of the holder's lists, as their agent keeps it. A list is context-scoped, like the contacts it holds: it may hold contacts known by any persona in its context, and contacts from any number of communities, but never a contact of another context.",
-      "properties": {
-        "listId": {
-          "$ref": "#/$defs/ListId"
-        },
-        "name": {
-          "$ref": "#/$defs/ListName"
-        },
-        "colour": {
-          "$ref": "#/$defs/ListColour"
-        },
-        "order": {
-          "$ref": "#/$defs/ListOrder"
-        },
-        "contactCount": {
-          "description": "How many of the context's contacts are on the list now.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "createdAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "updatedAt": {
-          "description": "When the list's name, colour or order last changed. Adding a contact to the list or removing one does not move it.",
-          "format": "date-time",
-          "type": "string"
-        }
-      },
-      "required": [
-        "listId",
-        "name",
-        "order",
-        "contactCount",
-        "createdAt",
-        "updatedAt"
-      ],
-      "title": "ContactList",
-      "type": "object"
-    },
-    "ListOrder": {
-      "description": "Where the holder wants a list among their lists: ascending, ties broken by `name`. A sort key, not a position, so moving one list does not renumber the others; gaps are expected.",
-      "maximum": 1000000,
-      "minimum": 0,
-      "title": "ListOrder",
-      "type": "integer"
-    },
-    "ListColour": {
-      "description": "A colour the holder picked for a list, as a six-digit lowercase sRGB hex value (`#1f8a70`). A rendering hint: a consumer MAY map it to the nearest colour of its own palette that keeps contrast in light and dark themes, and MUST NOT rely on colour alone to tell lists apart.",
-      "pattern": "^#[0-9a-f]{6}$",
-      "title": "ListColour",
-      "type": "string"
-    },
-    "ListName": {
-      "description": "The holder's name for one of their lists (\"Mentors\", \"Met at the spring meetup\"), on one line: no control characters. Unique within a context, compared exactly.",
-      "maxLength": 64,
-      "minLength": 1,
-      "pattern": "^[^\\u0000-\\u001F\\u007F]+$",
-      "title": "ListName",
-      "type": "string"
-    },
-    "ListId": {
-      "description": "Identifier of one of the holder's contact lists: a ULID in Crockford base32, uppercase, assigned by the agent when the list is created. Meaningful only inside the context that holds the list; it is never sent to anyone but the holder's own clients.",
-      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
-      "title": "ListId",
-      "type": "string"
     }
   },
   "$id": "https://trusttasks.org/spec/persona/contact/lists/list/1.0",
@@ -203,10 +113,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Persona Contact Lists List — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -316,7 +226,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

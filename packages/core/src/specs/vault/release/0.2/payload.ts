@@ -84,39 +84,14 @@ export type Response = VaultReleaseResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "properties": {
-        "sealedSecret": {
-          "$ref": "#/$defs/SealedEnvelope",
-          "description": "Pluggable cipher envelope. Cleartext is a `vault/_shared/0.1/vault-secret#/$defs/VaultSecret`. Consumers reject envelope kinds they don't implement with `vault/release:envelopeUnsupported`."
-        },
-        "secretKind": {
-          "$ref": "#/$defs/SecretKind",
-          "description": "Discriminator so the consumer can pre-allocate the right type before unsealing."
-        },
-        "ttlSeconds": {
-          "description": "Cache TTL the consumer MUST enforce — wipe the cleartext after this many seconds, even if the user has not finished interacting with it.",
-          "maximum": 600,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "sealedSecret",
-        "secretKind",
-        "ttlSeconds"
-      ],
-      "title": "Vault Release — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -125,112 +100,6 @@ export const PAYLOAD_SCHEMA = {
         "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
       },
       "title": "Ext",
-      "type": "object"
-    },
-    "SecretKind": {
-      "description": "Discriminator for the secret type stored in the entry. Definitions:\n- `password` — username + password (+ optional TOTP seed).\n- `passkey` — WebAuthn discoverable credential (private key + rpId + userHandle).\n- `oauthTokens` — OAuth 2.0 refresh + access token bundle for a specific provider.\n- `didSelfIssued` — Self-Issued OpenID Provider v2 (SIOP) credential: the entry points at a DID + signing key already managed by the VTA.\n- `didcommPeer` — DIDComm peer identity used to authenticate against a DIDComm-speaking relying party.\n- `bearerToken` — opaque bearer token carried in a maintainer-named header (covers API tokens, long-lived JWTs, personal-access tokens).\n- `sshKey` — SSH private key + comment.\n- `custom` — arbitrary structured fields; release-time consumer responsible for interpretation.",
-      "enum": [
-        "password",
-        "passkey",
-        "oauthTokens",
-        "didSelfIssued",
-        "didcommPeer",
-        "bearerToken",
-        "sshKey",
-        "custom"
-      ],
-      "title": "SecretKind",
-      "type": "string"
-    },
-    "SealedEnvelope": {
-      "description": "Discriminated by `envelope`. Exactly one variant matches per document.",
-      "oneOf": [
-        {
-          "$ref": "#/$defs/DidcommAuthcryptEnvelope"
-        },
-        {
-          "$ref": "#/$defs/HpkeArmoredEnvelope"
-        },
-        {
-          "$ref": "#/$defs/TspMessageEnvelope"
-        }
-      ],
-      "title": "SealedEnvelope"
-    },
-    "TspMessageEnvelope": {
-      "additionalProperties": false,
-      "description": "Trust Spanning Protocol message (https://trustoverip.github.io/tswg-tsp-specification/). Reserved variant; no OpenVTC component reads or emits this today. Listed in the union so implementations can declare intent to use TSP in discovery and so consumers reject `tspMessage` envelopes explicitly (`envelopeUnsupported`) until they're wired up — rather than silently failing in DIDComm parsing.",
-      "properties": {
-        "envelope": {
-          "const": "tspMessage"
-        },
-        "message": {
-          "description": "Base64url-encoded TSP message bytes. Format reference: https://trustoverip.github.io/tswg-tsp-specification/#message-format",
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "envelope",
-        "message"
-      ],
-      "title": "TspMessageEnvelope",
-      "type": "object"
-    },
-    "HpkeArmoredEnvelope": {
-      "additionalProperties": false,
-      "description": "OpenPGP-style ASCII-armored HPKE bundle — the existing OpenVTC sealed-transfer wire form (X25519-HKDF-SHA256 KEM + ChaCha20-Poly1305 AEAD, framed in armor with Bundle-Id / Digest-Algo headers and a CRC24 checksum). Producer assertion (`didSigned` / `attested` / `pinnedOnly`) is the integrity / authenticity anchor.\n\nNo open-source implementation reads this yet outside vta-sdk's `sealed_transfer` crate; new code SHOULD prefer the DIDComm variant. Defined here for parity with the existing offline-bundle / cross-VTA workflows that the design plan reserves for M5+.",
-      "properties": {
-        "envelope": {
-          "const": "hpkeArmored"
-        },
-        "armored": {
-          "description": "ASCII-armored bundle text. Multi-line base64 with framing headers + CRC24.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "recipientKeyId": {
-          "description": "did:key identifier of the X25519 public key the envelope was sealed to. The recipient uses this to select the matching private key.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "producerAssertion": {
-          "default": "didSigned",
-          "description": "Producer-assertion mode per the sealed-transfer framework. `didSigned` = Ed25519 signature by issuer; `attested` = TEE attestation quote (e.g. Nitro); `pinnedOnly` = OOB SHA-256 digest only (dev/test, NOT for production).",
-          "enum": [
-            "didSigned",
-            "attested",
-            "pinnedOnly"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "envelope",
-        "armored",
-        "recipientKeyId"
-      ],
-      "title": "HpkeArmoredEnvelope",
-      "type": "object"
-    },
-    "DidcommAuthcryptEnvelope": {
-      "additionalProperties": false,
-      "description": "DIDComm v2 authcrypt JWE (ECDH-1PU + A256CBC-HS512, X25519/P-256 key agreement). Sender authentication is the JWE's `skid` — the producer's DID#keyAgreement. The maintainer's keyAgreement key is the recipient. Cleartext is JCS-canonical JSON of the variant's payload type.\n\nM2A is the only implementation today; this is also the canonical default for new code.",
-      "properties": {
-        "envelope": {
-          "const": "didcommAuthcrypt"
-        },
-        "jwe": {
-          "description": "Compact DIDComm v2 JWE (base64url-encoded, dot-separated). Unpacks via the framework's standard DIDComm machinery; cleartext is the payload-specific JSON.",
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "envelope",
-        "jwe"
-      ],
-      "title": "DidcommAuthcryptEnvelope",
       "type": "object"
     },
     "StepUpProof": {
@@ -428,10 +297,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Vault Release — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -578,169 +447,11 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
       ],
       "title": "DidcommAuthcryptEnvelope",
       "type": "object"
-    },
-    "StepUpProof": {
-      "additionalProperties": false,
-      "properties": {
-        "kind": {
-          "enum": [
-            "webauthnUv",
-            "pushApproval",
-            "totp"
-          ],
-          "type": "string"
-        },
-        "proof": {
-          "description": "Format depends on kind: WebAuthn assertion (base64url), DIDComm approval-response message id, or 6–8-digit TOTP code.",
-          "type": "string"
-        },
-        "challengeId": {
-          "description": "Maintainer-issued challenge id the proof responds to.",
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "kind",
-        "proof",
-        "challengeId"
-      ],
-      "title": "StepUpProof",
-      "type": "object"
-    },
-    "ConsumerContext": {
-      "additionalProperties": false,
-      "properties": {
-        "deviceId": {
-          "description": "Device-binding id assigned at registration. The maintainer cross-checks this against the authenticated transport identity.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "lastUserVerificationAt": {
-          "description": "Most recent local user-verification on the consumer device (WebAuthn UV, biometric unlock). The maintainer's policy may require this to be within N seconds.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "networkClass": {
-          "description": "Producer-supplied network classification. Advisory.",
-          "enum": [
-            "unknown",
-            "home",
-            "corp",
-            "public",
-            "vpn"
-          ],
-          "type": "string"
-        }
-      },
-      "title": "ConsumerContext",
-      "type": "object"
-    },
-    "SiteTarget": {
-      "description": "A single binding target for a vault entry. Tagged union over the discriminator `kind`. A VaultEntry's `targets` array MAY mix any number of these.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "webOrigin"
-            },
-            "origin": {
-              "description": "Web origin per RFC 6454 (scheme + host + optional port), e.g. \"https://github.com\". Compared by exact string equality after canonicalisation (lowercase host, default port elided). Consumers wanting subdomain coverage SHOULD add multiple targets, not encode a wildcard.",
-              "format": "uri",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "origin"
-          ],
-          "title": "WebOrigin",
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "did"
-            },
-            "did": {
-              "description": "DID identifying the relying party (e.g. did:web:rp.example). The vault maintainer is responsible for any DID resolution required to act on this entry.",
-              "minLength": 1,
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "did"
-          ],
-          "title": "Did",
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "iosApp"
-            },
-            "bundleId": {
-              "description": "iOS bundle identifier in reverse-DNS form (e.g. \"com.github.stwalkerster.codehub\"). Compared by exact string equality. Matches when an iOS Companion identifies the requesting app via its bundle id (typically via the OS Credential Manager integration).",
-              "minLength": 1,
-              "pattern": "^[A-Za-z0-9.-]+$",
-              "type": "string"
-            },
-            "teamId": {
-              "description": "Optional Apple Developer Team identifier (10-character alphanumeric). When supplied, the maintainer SHOULD also verify the team id of the requesting app before matching — defense in depth against bundle-id squatting on jailbroken devices.",
-              "minLength": 1,
-              "pattern": "^[A-Z0-9]+$",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "bundleId"
-          ],
-          "title": "IosApp",
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "androidApp"
-            },
-            "packageName": {
-              "description": "Android package name in reverse-DNS form (e.g. \"com.github.android\").",
-              "minLength": 1,
-              "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$",
-              "type": "string"
-            },
-            "sha256CertFingerprints": {
-              "description": "SHA-256 fingerprints of the app's signing certificates, in colon-separated hex (the format `apksigner` and the Play Console emit). At least one fingerprint MUST be present. The maintainer matches when ANY of the provided fingerprints matches the requesting app's signature — this supports apps signed by multiple keys (e.g. during certificate rotation via Play App Signing).",
-              "items": {
-                "pattern": "^[0-9A-F]{2}(:[0-9A-F]{2}){31}$",
-                "type": "string"
-              },
-              "minItems": 1,
-              "type": "array",
-              "uniqueItems": true
-            }
-          },
-          "required": [
-            "kind",
-            "packageName",
-            "sha256CertFingerprints"
-          ],
-          "title": "AndroidApp",
-          "type": "object"
-        }
-      ],
-      "title": "SiteTarget"
     }
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

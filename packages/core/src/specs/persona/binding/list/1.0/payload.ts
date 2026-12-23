@@ -86,73 +86,14 @@ export type Response = PersonaBindingListResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to persona/binding/list. Type https://trusttasks.org/spec/persona/binding/list/1.0#response. Carries the same thin summary as persona/binding/get, for the same reason: an application needs to know which identity is in use, not what it contains.",
-      "properties": {
-        "personas": {
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "personaDid": {
-                "minLength": 1,
-                "type": "string"
-              },
-              "bound": {
-                "type": "boolean"
-              },
-              "label": {
-                "description": "The name the holder chose for this context to call the face. Absent when they chose none.",
-                "maxLength": 128,
-                "minLength": 1,
-                "type": "string"
-              },
-              "until": {
-                "description": "When this binding ends on its own. Absent when it lasts until changed.",
-                "format": "date-time",
-                "type": "string"
-              },
-              "profileName": {
-                "description": "The holder's OWN name for the bound face. A maintainer MUST omit it unless the caller is holder-authorized; see persona/binding/get.",
-                "maxLength": 128,
-                "type": "string"
-              },
-              "claimCount": {
-                "minimum": 0,
-                "type": "integer"
-              },
-              "isLocal": {
-                "description": "True when the bound profile is context-local rather than imported from the holder's pool. Worth surfacing: a local persona is one the application itself may have composed, and an application should be able to tell what it authored from what the holder pushed down.",
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "personaDid",
-              "bound"
-            ],
-            "type": "object"
-          },
-          "maxItems": 500,
-          "type": "array"
-        },
-        "nextCursor": {
-          "maxLength": 4096,
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "personas"
-      ],
-      "title": "Persona Binding List — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -192,10 +133,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Persona Binding List — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -274,7 +215,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

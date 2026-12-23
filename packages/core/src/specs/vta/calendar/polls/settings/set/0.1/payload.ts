@@ -104,65 +104,14 @@ export type Response = VTACalendarPollsSettingsSetResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "VtaCalendarPollAnswering": {
-      "additionalProperties": false,
-      "description": "The principal's choice to let the VTA answer one community's scheduling polls for them, from their calendar (VTI-CAL-062 – 066).",
-      "properties": {
-        "contextId": {
-          "$ref": "#/$defs/VtaCalendarContextId",
-          "description": "The trust context the principal holds their membership of the community in."
-        },
-        "community": {
-          "$ref": "#/$defs/VtaCalendarDid",
-          "description": "The community whose scheduling polls the VTA may answer."
-        },
-        "enabled": {
-          "description": "Whether the VTA answers this community's polls.",
-          "type": "boolean"
-        },
-        "alsoCount": {
-          "description": "Other trust contexts whose entries the VTA counts as busy when it answers (VTI-CAL-064). Absent or empty: only `contextId`'s.",
-          "items": {
-            "$ref": "#/$defs/VtaCalendarContextId"
-          },
-          "maxItems": 32,
-          "type": "array",
-          "uniqueItems": true
-        },
-        "updatedAt": {
-          "$ref": "#/$defs/VtaCalendarInstant",
-          "description": "When the choice was last changed."
-        }
-      },
-      "required": [
-        "contextId",
-        "community",
-        "enabled"
-      ],
-      "title": "VtaCalendarPollAnswering",
-      "type": "object"
-    },
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The success response to a vta/calendar/polls/settings/set/0.1 request. Carried in a Trust Task document whose type is https://trusttasks.org/spec/vta/calendar/polls/settings/set/0.1#response.",
-      "properties": {
-        "choice": {
-          "$ref": "#/$defs/VtaCalendarPollAnswering"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "choice"
-      ],
-      "title": "VTA Calendar — Polls — Settings — Set — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -172,12 +121,6 @@ export const PAYLOAD_SCHEMA = {
       },
       "title": "Ext",
       "type": "object"
-    },
-    "VtaCalendarInstant": {
-      "description": "An RFC 3339 instant in UTC, whole seconds.",
-      "format": "date-time",
-      "title": "VtaCalendarInstant",
-      "type": "string"
     },
     "VtaCalendarContextId": {
       "description": "A trust context of the VTA, by its identifier.",
@@ -232,10 +175,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA Calendar — Polls — Settings — Set — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "VtaCalendarPollAnswering": {
       "additionalProperties": false,
@@ -327,7 +270,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

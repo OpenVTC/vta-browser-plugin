@@ -80,35 +80,14 @@ export type Response = AuthPasskeyLoginStartResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Server-issued WebAuthn request options. Carried in a Trust Task document whose type is https://trusttasks.org/spec/auth/passkey/login/start/0.1#response.",
-      "properties": {
-        "authId": {
-          "description": "Opaque server handle correlating this start with the matching finish.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "options": {
-          "$ref": "#/$defs/CredentialRequestOptions",
-          "description": "PublicKeyCredentialRequestOptions for navigator.credentials.get."
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext",
-          "description": "Ecosystem-defined extension members per SPEC.md §4.5.1."
-        }
-      },
-      "required": [
-        "authId",
-        "options"
-      ],
-      "title": "Auth Passkey Login Start — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -117,78 +96,6 @@ export const PAYLOAD_SCHEMA = {
         "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
       },
       "title": "Ext",
-      "type": "object"
-    },
-    "CredentialRequestOptions": {
-      "$anchor": "credentialRequestOptions",
-      "additionalProperties": false,
-      "description": "Server-issued options for `navigator.credentials.get({ publicKey: ... })`.",
-      "properties": {
-        "extensions": {
-          "description": "Client extension inputs, per the WebAuthn Level 2 `AuthenticationExtensionsClientInputs` dictionary.\n\nThis component states that it mirrors the W3C dictionary, and that dictionary defines `extensions`. Omitting it while closing the object with `additionalProperties: false` made the two claims contradict each other: a server emitting standard WebAuthn options could not conform, and the widely-used server libraries emit this member by default.\n\nStructure is deliberately unconstrained. The set of extensions is open and registered outside this framework, so enumerating them here would date the schema against a registry it does not own — and a closed list would reproduce the original defect one revision later.",
-          "type": "object"
-        },
-        "challenge": {
-          "description": "base64url-encoded one-time nonce.",
-          "type": "string"
-        },
-        "timeout": {
-          "minimum": 1,
-          "type": "integer"
-        },
-        "rpId": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "allowCredentials": {
-          "items": {
-            "$ref": "#/$defs/CredentialDescriptor"
-          },
-          "type": "array"
-        },
-        "userVerification": {
-          "enum": [
-            "discouraged",
-            "preferred",
-            "required"
-          ]
-        }
-      },
-      "required": [
-        "challenge"
-      ],
-      "title": "PublicKeyCredentialRequestOptions",
-      "type": "object"
-    },
-    "CredentialDescriptor": {
-      "$anchor": "credentialDescriptor",
-      "additionalProperties": false,
-      "properties": {
-        "type": {
-          "const": "public-key"
-        },
-        "id": {
-          "description": "base64url-encoded credential id.",
-          "type": "string"
-        },
-        "transports": {
-          "items": {
-            "enum": [
-              "usb",
-              "nfc",
-              "ble",
-              "internal",
-              "hybrid"
-            ]
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "type",
-        "id"
-      ],
-      "title": "PublicKeyCredentialDescriptor",
       "type": "object"
     }
   },
@@ -217,10 +124,10 @@ export const PAYLOAD_SCHEMA = {
   },
   "title": "Auth — Passkey Login (start)",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -333,7 +240,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

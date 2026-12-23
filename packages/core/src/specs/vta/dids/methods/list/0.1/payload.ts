@@ -62,31 +62,14 @@ export type Response = VTADIDsMethodsResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to vta/dids/methods/list. Type https://trusttasks.org/spec/vta/dids/methods/list/0.1#response.",
-      "properties": {
-        "methods": {
-          "description": "One entry per DID method the VTA holds a profile for.",
-          "items": {
-            "$ref": "#/$defs/MethodInfo"
-          },
-          "type": "array"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "methods"
-      ],
-      "title": "VTA DIDs Methods — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -96,67 +79,6 @@ export const PAYLOAD_SCHEMA = {
       },
       "title": "Ext",
       "type": "object"
-    },
-    "MethodInfo": {
-      "additionalProperties": false,
-      "description": "One DID method a VTA holds a profile for, as it supports it now. CONVENTIONS.md §20.4.",
-      "properties": {
-        "method": {
-          "$ref": "#/$defs/DidMethodName",
-          "description": "The method's profile name."
-        },
-        "listed": {
-          "description": "Whether `vta/dids/list` summarises the method's identities (CONVENTIONS.md §20.1).",
-          "type": "boolean"
-        },
-        "creatable": {
-          "description": "Whether the VTA will create an identity of this method now: its build supports the method and its configuration has it switched on.",
-          "type": "boolean"
-        },
-        "classes": {
-          "description": "The DID classes a creation may state now. Empty where the method's creation states none, or where it is not `creatable`.",
-          "items": {
-            "$ref": "#/$defs/DidClass"
-          },
-          "type": "array"
-        },
-        "operations": {
-          "description": "The Trust Task type URIs the VTA serves for the method's identities, beyond this family's.",
-          "items": {
-            "format": "uri",
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "method",
-        "listed",
-        "creatable",
-        "classes",
-        "operations"
-      ],
-      "title": "MethodInfo",
-      "type": "object"
-    },
-    "DidClass": {
-      "description": "The DID class an identity was created in (VTI specification, DID classes, VTI-KEY-190 – 193), fixed for its life. `relationship`: an identifier for one relationship, one community or one trust context. `persona`: a person's own identity. `service`: the durable identity of a node or a service.",
-      "enum": [
-        "relationship",
-        "persona",
-        "service"
-      ],
-      "title": "DidClass",
-      "type": "string"
-    },
-    "DidMethodName": {
-      "description": "The DID method an identity uses, as the method profile that governs it is named: `webvh` for a did:webvh identity, `scid:vh` for the did:scid:vh:1 form of one, `webs` for did:webs. Deliberately a pattern and not an enumeration: a method is added by publishing its profile under method-profiles/, never by changing this schema. A VTA MUST refuse a method it holds no profile for, or whose profile declares it ineligible, with `vta/dids:methodNotEligible`.",
-      "pattern": "^[a-z0-9]+(:[a-z0-9]+)*$",
-      "title": "DidMethodName",
-      "type": "string"
     }
   },
   "$id": "https://trusttasks.org/spec/vta/dids/methods/list/0.1",
@@ -170,10 +92,10 @@ export const PAYLOAD_SCHEMA = {
   },
   "title": "VTA DIDs Methods — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -271,7 +193,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

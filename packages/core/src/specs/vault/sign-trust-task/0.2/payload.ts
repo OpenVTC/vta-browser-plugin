@@ -123,8 +123,13 @@ export type Response = VaultSignTrustTaskResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "UnsignedTrustTaskEnvelope": {
       "$anchor": "unsigned-envelope",
@@ -187,33 +192,6 @@ export const PAYLOAD_SCHEMA = {
         "payload"
       ],
       "title": "Unsigned Trust Task envelope",
-      "type": "object"
-    },
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "properties": {
-        "signedEnvelope": {
-          "description": "The supplied `unsignedEnvelope` with a Data Integrity `proof` attached. `proof.verificationMethod` is `<principalDid>#<signingKeyId>`; `proof.proofPurpose` is `assertionMethod` only when the envelope's `type` is a `https://trusttasks.org` request of `auth/step-up/approve-response`, `task-consent/decision` or `confirm/response` (the closed list of attestations), and `authentication` for every other, operational, document — decided by the maintainer from `type`, never by the consumer; `proof.cryptosuite` is `eddsa-jcs-2022`. All other members of the envelope (`id`, `type`, `issuer`, `recipient`, `issuedAt`, `expiresAt`, `payload`, `ext`) are unchanged from the request.",
-          "required": [
-            "id",
-            "type",
-            "issuer",
-            "recipient",
-            "issuedAt",
-            "payload",
-            "proof"
-          ],
-          "type": "object"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "signedEnvelope"
-      ],
-      "title": "Vault Sign Trust Task — response payload",
       "type": "object"
     },
     "Ext": {
@@ -316,74 +294,11 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Vault Sign Trust Task — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "UnsignedTrustTaskEnvelope": {
-      "$anchor": "unsigned-envelope",
-      "description": "Permissive shape for an unsigned Trust Task document — the framework-required members MUST be present, and `proof` MUST NOT be. The maintainer does not validate the inner `payload` against the embedded `type`'s schema; that validation is the recipient's responsibility.",
-      "not": {
-        "required": [
-          "proof"
-        ]
-      },
-      "properties": {
-        "id": {
-          "description": "Envelope identifier. Set by the producer of the inner task.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "threadId": {
-          "description": "Optional thread/correlation id, per framework §4.x.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "type": {
-          "description": "Type URI of the inner Trust Task (e.g. `https://trusttasks.org/spec/acl/grant/0.3`).",
-          "format": "uri",
-          "minLength": 1,
-          "type": "string"
-        },
-        "issuer": {
-          "description": "Issuer DID of the inner task. MUST equal the vault entry's principalDid — the maintainer rejects mismatches with `envelopeIssuerMismatch` rather than overwriting.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "recipient": {
-          "description": "Recipient DID — the relying party / audience the signed envelope will be delivered to.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "issuedAt": {
-          "description": "Producer's wall-clock when the inner task was constructed. Maintainer copies through; the proof's `created` is the maintainer's wall-clock at signing.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "expiresAt": {
-          "description": "Optional inner-task expiry. The maintainer rejects with `envelopeExpired` when this is in the past at sign time.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "payload": {
-          "description": "Inner task's payload object. Opaque to the maintainer — passed through unchanged into the signed envelope."
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "id",
-        "type",
-        "issuer",
-        "recipient",
-        "issuedAt",
-        "payload"
-      ],
-      "title": "Unsigned Trust Task envelope",
-      "type": "object"
-    },
     "Response": {
       "$anchor": "response",
       "additionalProperties": false,
@@ -420,68 +335,11 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
       },
       "title": "Ext",
       "type": "object"
-    },
-    "StepUpProof": {
-      "additionalProperties": false,
-      "properties": {
-        "kind": {
-          "enum": [
-            "webauthnUv",
-            "pushApproval",
-            "totp"
-          ],
-          "type": "string"
-        },
-        "proof": {
-          "description": "Format depends on kind: WebAuthn assertion (base64url), DIDComm approval-response message id, or 6–8-digit TOTP code.",
-          "type": "string"
-        },
-        "challengeId": {
-          "description": "Maintainer-issued challenge id the proof responds to.",
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "kind",
-        "proof",
-        "challengeId"
-      ],
-      "title": "StepUpProof",
-      "type": "object"
-    },
-    "ConsumerContext": {
-      "additionalProperties": false,
-      "properties": {
-        "deviceId": {
-          "description": "Device-binding id assigned at registration. The maintainer cross-checks this against the authenticated transport identity.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "lastUserVerificationAt": {
-          "description": "Most recent local user-verification on the consumer device (WebAuthn UV, biometric unlock). The maintainer's policy may require this to be within N seconds.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "networkClass": {
-          "description": "Producer-supplied network classification. Advisory.",
-          "enum": [
-            "unknown",
-            "home",
-            "corp",
-            "public",
-            "vpn"
-          ],
-          "type": "string"
-        }
-      },
-      "title": "ConsumerContext",
-      "type": "object"
     }
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

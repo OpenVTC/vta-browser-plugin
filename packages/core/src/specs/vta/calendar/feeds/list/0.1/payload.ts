@@ -80,38 +80,14 @@ export type Response = VTACalendarFeedsListResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The success response to a vta/calendar/feeds/list/0.1 request. Carried in a Trust Task document whose type is https://trusttasks.org/spec/vta/calendar/feeds/list/0.1#response.",
-      "properties": {
-        "items": {
-          "description": "The feeds, newest first, never with an address.",
-          "items": {
-            "$ref": "#/$defs/VtaCalendarFeed"
-          },
-          "maxItems": 100,
-          "type": "array"
-        },
-        "nextCursor": {
-          "description": "Present when more items remain; absent on the last page.",
-          "maxLength": 512,
-          "minLength": 1,
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "items"
-      ],
-      "title": "VTA Calendar — Feeds — List — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -121,112 +97,6 @@ export const PAYLOAD_SCHEMA = {
       },
       "title": "Ext",
       "type": "object"
-    },
-    "VtaCalendarFeed": {
-      "additionalProperties": false,
-      "description": "A feed for a calendar application (VTI-CAL-050 – 055), as a party with standing in every context it covers sees it. Never its address, which only feeds/create returns.",
-      "properties": {
-        "feedId": {
-          "$ref": "#/$defs/VtaCalendarFeedId"
-        },
-        "label": {
-          "description": "What the principal calls it: \"Phone calendar\". Plain text.",
-          "maxLength": 100,
-          "minLength": 1,
-          "type": "string"
-        },
-        "contextIds": {
-          "description": "The contexts the feed covers.",
-          "items": {
-            "$ref": "#/$defs/VtaCalendarContextId"
-          },
-          "maxItems": 32,
-          "minItems": 1,
-          "type": "array",
-          "uniqueItems": true
-        },
-        "detail": {
-          "$ref": "#/$defs/VtaCalendarFeedDetail"
-        },
-        "tiers": {
-          "description": "The tiers the feed carries.",
-          "items": {
-            "$ref": "#/$defs/VtaCalendarTier"
-          },
-          "maxItems": 2,
-          "minItems": 1,
-          "type": "array",
-          "uniqueItems": true
-        },
-        "createdAt": {
-          "$ref": "#/$defs/VtaCalendarInstant"
-        },
-        "expiresAt": {
-          "$ref": "#/$defs/VtaCalendarInstant"
-        },
-        "revokedAt": {
-          "$ref": "#/$defs/VtaCalendarInstant"
-        },
-        "lastFetchedAt": {
-          "$ref": "#/$defs/VtaCalendarInstant",
-          "description": "When a calendar application last read it (VTI-CAL-054)."
-        },
-        "fetchCount": {
-          "description": "How many times it has been read.",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "feedId",
-        "label",
-        "contextIds",
-        "detail",
-        "tiers",
-        "createdAt",
-        "expiresAt",
-        "fetchCount"
-      ],
-      "title": "VtaCalendarFeed",
-      "type": "object"
-    },
-    "VtaCalendarInstant": {
-      "description": "An RFC 3339 instant in UTC, whole seconds.",
-      "format": "date-time",
-      "title": "VtaCalendarInstant",
-      "type": "string"
-    },
-    "VtaCalendarTier": {
-      "description": "`mine`: an event the principal holds a registration for, read from its community as the member (VTI-CAL-011). `notified`: an event the VTA holds only an `event` notification for, shown only as the notification states it (VTI-CAL-020).",
-      "enum": [
-        "mine",
-        "notified"
-      ],
-      "title": "VtaCalendarTier",
-      "type": "string"
-    },
-    "VtaCalendarFeedDetail": {
-      "description": "What a feed carries of each `mine` entry (VTI-CAL-053). `busy`: only that time is taken. `titles`: the title and the times. `titlesAndPlaces`: also the place summary — never the access details. A `notified` entry is carried, where the feed includes the tier, only as busy time.",
-      "enum": [
-        "busy",
-        "titles",
-        "titlesAndPlaces"
-      ],
-      "title": "VtaCalendarFeedDetail",
-      "type": "string"
-    },
-    "VtaCalendarContextId": {
-      "description": "A trust context of the VTA, by its identifier.",
-      "maxLength": 256,
-      "minLength": 1,
-      "title": "VtaCalendarContextId",
-      "type": "string"
-    },
-    "VtaCalendarFeedId": {
-      "description": "Opaque identifier of a feed: `feed_` followed by 16 to 64 base64url characters. It is not the feed's address.",
-      "pattern": "^feed_[A-Za-z0-9_-]{16,64}$",
-      "title": "VtaCalendarFeedId",
-      "type": "string"
     }
   },
   "$id": "https://trusttasks.org/spec/vta/calendar/feeds/list/0.1",
@@ -256,10 +126,10 @@ export const PAYLOAD_SCHEMA = {
   },
   "title": "VTA Calendar — Feeds — List — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -409,7 +279,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's
