@@ -95,47 +95,14 @@ export type Response = VTAApplicationStateGetManyResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to vta/app-state/get-many. Type https://trusttasks.org/spec/vta/app-state/get-many/1.0#response. Every requested key appears in exactly one of `records`, `missing` or `deferred`, so a caller can account for all of them without comparing sets itself.",
-      "properties": {
-        "records": {
-          "description": "The records found, each with its `value`, in the order the keys were requested. May be empty.",
-          "items": {
-            "$ref": "#/$defs/AppStateRecord"
-          },
-          "type": "array"
-        },
-        "missing": {
-          "description": "Requested keys holding no record — and, unless `includeDeleted` was set, keys holding only a tombstone. Reported rather than silently omitted, so a caller need not diff the request against the response to notice.",
-          "items": {
-            "$ref": "#/$defs/Key"
-          },
-          "type": "array"
-        },
-        "deferred": {
-          "description": "Requested keys the maintainer did not evaluate because the response had reached its size budget. The caller re-requests exactly these. This exists because the per-record cap multiplied by the key ceiling exceeds any sane response limit, and the alternative — refusing the whole batch — would make a caller guess at a batch size instead of being told one.",
-          "items": {
-            "$ref": "#/$defs/Key"
-          },
-          "type": "array"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext",
-          "description": "Ecosystem-defined extension members per SPEC.md §4.5.1."
-        }
-      },
-      "required": [
-        "records",
-        "missing"
-      ],
-      "title": "VTA Application State Get-Many — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -153,70 +120,6 @@ export const PAYLOAD_SCHEMA = {
       "pattern": "^[^\\u0000]+$",
       "title": "Key",
       "type": "string"
-    },
-    "AppStateRecord": {
-      "additionalProperties": false,
-      "description": "A record as the maintainer holds it. `value` is absent in three distinct situations and a consumer MUST NOT conflate them: the record is a tombstone (`deleted` is true); the caller asked for a metadata-only view (`list` without `includeValues`); or the value genuinely is the JSON literal `null`, in which case `value` is PRESENT and null. This is why `deleted` is required rather than defaulted — a consumer that has to infer deletion from an absent value gets the tombstone case wrong exactly when convergence depends on it.",
-      "properties": {
-        "contextId": {
-          "description": "The VTA context the record is scoped to; the isolation boundary.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "namespace": {
-          "$ref": "#/$defs/Namespace"
-        },
-        "key": {
-          "$ref": "#/$defs/Key"
-        },
-        "version": {
-          "$ref": "#/$defs/Version",
-          "description": "The namespace counter value this record's most recent write took. Supply it as `expectedVersion` on the next write to make that write conditional on nothing having changed in between."
-        },
-        "value": {
-          "description": "The stored JSON, in whatever shape the owning application chose. Any JSON value, including `null`. The maintainer neither validates nor interprets it. Absent when this is a tombstone or a metadata-only view — see this definition's description for why that is not the same as a null value."
-        },
-        "valueBytes": {
-          "description": "Size of the stored value in bytes, measured as the maintainer measures it for the per-record cap (see `vta/app-state/put`). Present in metadata-only views so a consumer can decide what to fetch without fetching it; absent on a tombstone.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "deleted": {
-          "description": "True when this is a tombstone: the record was deleted, and this entry exists so that a consumer syncing incrementally learns of the deletion. Tombstones are reaped after the maintainer's retention window; see `vta/app-state/list`.",
-          "type": "boolean"
-        },
-        "createdAt": {
-          "description": "When the record was first created at this address. MAY be absent on a tombstone whose body has been discarded.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "updatedAt": {
-          "description": "When the write that produced this `version` was applied. For a tombstone, when the delete was applied.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "deletedAt": {
-          "description": "When the record was deleted. Present only when `deleted` is true; equal to `updatedAt` for a tombstone the maintainer has not since rewritten.",
-          "format": "date-time",
-          "type": "string"
-        }
-      },
-      "required": [
-        "contextId",
-        "namespace",
-        "key",
-        "version",
-        "deleted",
-        "updatedAt"
-      ],
-      "title": "AppStateRecord",
-      "type": "object"
-    },
-    "Version": {
-      "description": "A value of the namespace's monotonic write counter (see this schema's description). Server-assigned; a producer never chooses one.",
-      "minimum": 1,
-      "title": "Version",
-      "type": "integer"
     },
     "Namespace": {
       "description": "Scopes one application's records within a context, so several tools can share a context without colliding — `openvtc`, `cnm`, an agent runtime. The maintainer MUST NOT interpret the value; it is an opaque partition name. Namespaces are first-come and unreserved, so an application SHOULD pick a stable, specific one: a future per-namespace ACL would grant on this exact string, which makes renaming a namespace a migration rather than an edit.",
@@ -267,10 +170,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA Application State Get-Many — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -403,7 +306,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

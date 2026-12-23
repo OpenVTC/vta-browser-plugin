@@ -87,31 +87,14 @@ export type Response = VTAPCSVoterAcceptResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "properties": {
-        "electionId": {
-          "$ref": "#/$defs/ElectionId"
-        },
-        "ticketHeld": {
-          "const": true,
-          "description": "The engine now holds the voter's ticket for the election. The ticket itself is never returned."
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "electionId",
-        "ticketHeld"
-      ],
-      "title": "VTA PCS — Voter Accept — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -218,10 +201,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA PCS — Voter Accept — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -260,37 +243,11 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
       "pattern": "^[A-Za-z0-9._-]{1,128}$",
       "title": "ElectionId",
       "type": "string"
-    },
-    "VotingParameters": {
-      "additionalProperties": false,
-      "description": "The community's published voting parameters: the PCS suite and the voting verification key tickets are issued under (VTI-VOT-020). Distinct from its hidden-vetting helper key.",
-      "properties": {
-        "suite": {
-          "const": "ps-ddh-bls12381",
-          "type": "string"
-        },
-        "votingKey": {
-          "$ref": "#/$defs/Multibase"
-        }
-      },
-      "required": [
-        "suite",
-        "votingKey"
-      ],
-      "title": "VotingParameters",
-      "type": "object"
-    },
-    "Multibase": {
-      "description": "A binary value, multibase base58btc over the suite's canonical (compressed) encoding.",
-      "maxLength": 16384,
-      "pattern": "^z[1-9A-HJ-NP-Za-km-z]+$",
-      "title": "Multibase",
-      "type": "string"
     }
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

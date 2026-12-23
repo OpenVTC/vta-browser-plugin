@@ -83,57 +83,14 @@ export type Response = VTAWebVHDIDsRotateKeysResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to vta/webvh/dids/rotate-keys. Type https://trusttasks.org/spec/vta/webvh/dids/rotate-keys/1.0#response.",
-      "properties": {
-        "did": {
-          "type": "string"
-        },
-        "newVersionId": {
-          "description": "Version id of the appended entry.",
-          "type": "string"
-        },
-        "newScid": {
-          "description": "The DID's SCID. Unchanged by a rotation — a rotation appends to the log, it does not re-create it.",
-          "type": "string"
-        },
-        "newLogEntry": {
-          "description": "The appended entry.",
-          "type": "string"
-        },
-        "updateKeysCount": {
-          "minimum": 0,
-          "type": "integer"
-        },
-        "preRotationKeyCount": {
-          "minimum": 0,
-          "type": "integer"
-        },
-        "serverless": {
-          "description": "True when no hosting server holds this DID. **The caller must publish `newLogEntry` themselves** — until they do, the rotation has happened in the VTA and nowhere else, and resolvers still see the old keys.",
-          "type": "boolean"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "did",
-        "newVersionId",
-        "newScid",
-        "newLogEntry",
-        "updateKeysCount",
-        "preRotationKeyCount",
-        "serverless"
-      ],
-      "title": "VTA WebVH DIDs Rotate-Keys — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -172,10 +129,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA WebVH DIDs Rotate-Keys — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -238,7 +195,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

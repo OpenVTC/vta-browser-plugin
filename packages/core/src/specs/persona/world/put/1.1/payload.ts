@@ -95,45 +95,14 @@ export type Response = PersonaWorldPutResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to persona/world/put. Type https://trusttasks.org/spec/persona/world/put/1.1#response. A failed precondition is not a success: it is a trust-task-error carrying persona/world/put:versionConflict.",
-      "properties": {
-        "worldId": {
-          "$ref": "#/$defs/Ulid"
-        },
-        "version": {
-          "$ref": "#/$defs/Version"
-        },
-        "wasCreated": {
-          "description": "True when this write created the world, false when it replaced one. A producer that omitted `worldId` can still be told which happened, because a retried create with a supplied id is a replacement.",
-          "type": "boolean"
-        },
-        "createdAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "updatedAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "worldId",
-        "version",
-        "wasCreated",
-        "updatedAt"
-      ],
-      "title": "Persona World Put — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -143,12 +112,6 @@ export const PAYLOAD_SCHEMA = {
       },
       "title": "Ext",
       "type": "object"
-    },
-    "Version": {
-      "description": "A value of the store's monotonic write counter. Server-assigned; a producer never chooses one.",
-      "minimum": 1,
-      "title": "Version",
-      "type": "integer"
     },
     "Ulid": {
       "description": "A ULID in Crockford base32, uppercase. Used for `attributeId` and `profileId`. Chosen over a UUID because the leading 48 bits are a timestamp, so a key-ordered scan of the store is also creation-ordered and a `list` needs no secondary sort. Server-assigned on create; a producer MAY supply one to make a create idempotent, and a maintainer MUST reject a supplied value that already exists rather than silently overwriting.",
@@ -236,10 +199,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Persona — World Put — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -298,32 +261,11 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
       "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
       "title": "Ulid",
       "type": "string"
-    },
-    "ExpectedVersion": {
-      "description": "Optimistic-concurrency precondition. A positive value requires the record's current `version` to equal it exactly; zero means create-only and applies only when no live record exists at the address.",
-      "minimum": 0,
-      "title": "ExpectedVersion",
-      "type": "integer"
-    },
-    "WorldColour": {
-      "description": "A colour **name**, resolved by each consumer against its own palette — never a hex value or any other literal. Two reasons, and both are about the consumer rather than the holder. A literal cannot be legible in a terminal, in a light theme and in a dark one at once, so a stored `#8B0000` is a colour that is wrong somewhere and the holder has no way to know where. And a consumer that reserves colours to mean something — an error, a warning, an irreversible act — must be able to keep a holder's decorative choice out of that channel; it cannot do that with an arbitrary value, and it can do it trivially with a closed set it maps itself. The eight members are chosen to be distinguishable from one another and deliberately carry no status connotation: none is named for success, warning or danger.",
-      "enum": [
-        "slate",
-        "indigo",
-        "teal",
-        "moss",
-        "sand",
-        "clay",
-        "rose",
-        "plum"
-      ],
-      "title": "WorldColour",
-      "type": "string"
     }
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

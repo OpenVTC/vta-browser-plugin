@@ -124,181 +124,14 @@ export type Response = MessagingShowMediatorStatisticsResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The success response to a messaging/stats/show request. Carried in a Trust Task document whose type is https://trusttasks.org/spec/messaging/stats/show/0.1#response.",
-      "properties": {
-        "version": {
-          "description": "The mediator software's version string.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "startedAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "uptimeSeconds": {
-          "minimum": 0,
-          "type": "integer"
-        },
-        "connections": {
-          "additionalProperties": false,
-          "properties": {
-            "websocketActive": {
-              "minimum": 0,
-              "type": "integer"
-            },
-            "websocketMax": {
-              "description": "Configured ceiling; absent when unlimited.",
-              "minimum": 0,
-              "type": "integer"
-            }
-          },
-          "required": [
-            "websocketActive"
-          ],
-          "type": "object"
-        },
-        "totals": {
-          "additionalProperties": false,
-          "description": "Lifetime counters since the mediator's store was created. Monotonic; a client derives rates from successive readings.",
-          "properties": {
-            "receivedCount": {
-              "minimum": 0,
-              "type": "integer"
-            },
-            "receivedBytes": {
-              "minimum": 0,
-              "type": "integer"
-            },
-            "sentCount": {
-              "minimum": 0,
-              "type": "integer"
-            },
-            "sentBytes": {
-              "minimum": 0,
-              "type": "integer"
-            },
-            "deletedCount": {
-              "minimum": 0,
-              "type": "integer"
-            },
-            "deletedBytes": {
-              "minimum": 0,
-              "type": "integer"
-            },
-            "websocketOpened": {
-              "minimum": 0,
-              "type": "integer"
-            },
-            "websocketClosed": {
-              "minimum": 0,
-              "type": "integer"
-            },
-            "sessionsCreated": {
-              "minimum": 0,
-              "type": "integer"
-            },
-            "sessionsAuthenticated": {
-              "minimum": 0,
-              "type": "integer"
-            },
-            "invitationsCreated": {
-              "minimum": 0,
-              "type": "integer"
-            },
-            "invitationsClaimed": {
-              "minimum": 0,
-              "type": "integer"
-            }
-          },
-          "required": [
-            "receivedCount",
-            "receivedBytes",
-            "sentCount",
-            "sentBytes",
-            "deletedCount"
-          ],
-          "type": "object"
-        },
-        "forwarding": {
-          "additionalProperties": false,
-          "properties": {
-            "queueLength": {
-              "description": "Messages waiting to be forwarded to other mediators.",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "queueLimit": {
-              "minimum": 0,
-              "type": "integer"
-            },
-            "circuitBreaker": {
-              "description": "State of the store circuit breaker. `open` means the mediator is shedding store operations.",
-              "enum": [
-                "closed",
-                "open",
-                "halfOpen"
-              ],
-              "type": "string"
-            }
-          },
-          "required": [
-            "queueLength"
-          ],
-          "type": "object"
-        },
-        "queues": {
-          "additionalProperties": false,
-          "description": "Aggregate of the mediator's most recent queue survey. Absent when no survey has completed.",
-          "properties": {
-            "surveyedAt": {
-              "format": "date-time",
-              "type": "string"
-            },
-            "accounts": {
-              "description": "Accounts the survey covered.",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "truncated": {
-              "description": "The survey stopped before covering every account.",
-              "type": "boolean"
-            },
-            "receive": {
-              "$ref": "#/$defs/QueueDepth",
-              "description": "Totals across every surveyed receive queue; `saturation` is the maximum of any single queue."
-            },
-            "send": {
-              "$ref": "#/$defs/QueueDepth",
-              "description": "Totals across every surveyed send queue; `saturation` is the maximum of any single queue."
-            }
-          },
-          "required": [
-            "surveyedAt",
-            "accounts"
-          ],
-          "type": "object"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext",
-          "description": "Ecosystem-defined extension members per SPEC.md §4.5.1."
-        }
-      },
-      "required": [
-        "version",
-        "uptimeSeconds",
-        "connections",
-        "totals",
-        "forwarding"
-      ],
-      "title": "Messaging — Show Mediator Statistics — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -307,48 +140,6 @@ export const PAYLOAD_SCHEMA = {
         "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
       },
       "title": "Ext",
-      "type": "object"
-    },
-    "QueueDepth": {
-      "additionalProperties": false,
-      "description": "The depth of one queue and its effective limit.",
-      "properties": {
-        "count": {
-          "description": "Messages currently in the queue.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "bytes": {
-          "description": "Total stored size of those messages, in bytes.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "limit": {
-          "description": "The effective message-count limit for this queue after account overrides and mediator defaults are applied; -1 = unlimited.",
-          "minimum": -1,
-          "type": "integer"
-        },
-        "saturation": {
-          "description": "count ÷ limit. Absent when the limit is unlimited. May exceed 1 when a limit was lowered below the current depth.",
-          "minimum": 0,
-          "type": "number"
-        },
-        "oldestAgeSeconds": {
-          "description": "Age of the oldest message in the queue, in seconds. Absent when the queue is empty or the mediator did not measure it.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "deliveredUnacked": {
-          "description": "Messages in the queue whose state is `delivered` — handed out but not yet deleted by the recipient. Absent when the mediator did not measure it.",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "count",
-        "bytes"
-      ],
-      "title": "QueueDepth",
       "type": "object"
     }
   },
@@ -363,10 +154,10 @@ export const PAYLOAD_SCHEMA = {
   },
   "title": "Messaging — Show Mediator Statistics — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -595,7 +386,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

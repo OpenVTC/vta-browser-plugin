@@ -50,15 +50,7 @@ export interface TimelineEvent {
    * `composed` — the face was made. `worn` / `unworn` — a persona began or stopped wearing it in a context. `expired` — a binding's `until` passed. `disclosed` — it told a party something (`verifierDid`, `claimTypes`). `valueChanged` — a value it shows changed (`claimTypes`, `version`). `promoted` — it moved from one context into the pool. `retired` / `reinstated`.
    */
   kind:
-    | "composed"
-    | "worn"
-    | "unworn"
-    | "expired"
-    | "disclosed"
-    | "valueChanged"
-    | "promoted"
-    | "retired"
-    | "reinstated";
+    "composed" | "worn" | "unworn" | "expired" | "disclosed" | "valueChanged" | "promoted" | "retired" | "reinstated";
   contextId?: string;
   personaDid?: string;
   verifierDid?: string;
@@ -108,93 +100,14 @@ export type Response = PersonaProfileTimelineResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "TimelineEvent": {
-      "additionalProperties": false,
-      "description": "One thing that happened to a face. Which members are present depends on `kind`; none carries a value or a private label.",
-      "properties": {
-        "occurredAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "kind": {
-          "description": "`composed` — the face was made. `worn` / `unworn` — a persona began or stopped wearing it in a context. `expired` — a binding's `until` passed. `disclosed` — it told a party something (`verifierDid`, `claimTypes`). `valueChanged` — a value it shows changed (`claimTypes`, `version`). `promoted` — it moved from one context into the pool. `retired` / `reinstated`.",
-          "enum": [
-            "composed",
-            "worn",
-            "unworn",
-            "expired",
-            "disclosed",
-            "valueChanged",
-            "promoted",
-            "retired",
-            "reinstated"
-          ],
-          "type": "string"
-        },
-        "contextId": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "personaDid": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "verifierDid": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "claimTypes": {
-          "items": {
-            "$ref": "#/$defs/ClaimType"
-          },
-          "maxItems": 64,
-          "type": "array"
-        },
-        "version": {
-          "$ref": "#/$defs/Version"
-        }
-      },
-      "required": [
-        "occurredAt",
-        "kind"
-      ],
-      "title": "TimelineEvent",
-      "type": "object"
-    },
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to persona/profile/timeline. Type https://trusttasks.org/spec/persona/profile/timeline/1.1#response. Oldest first.",
-      "properties": {
-        "profileId": {
-          "$ref": "#/$defs/Ulid"
-        },
-        "events": {
-          "items": {
-            "$ref": "#/$defs/TimelineEvent"
-          },
-          "maxItems": 500,
-          "type": "array"
-        },
-        "nextCursor": {
-          "description": "Present when more events follow. Absent at the end — a producer MUST NOT infer the end from a short page.",
-          "maxLength": 4096,
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "profileId",
-        "events"
-      ],
-      "title": "Persona Profile Timeline — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -209,20 +122,6 @@ export const PAYLOAD_SCHEMA = {
       "description": "A ULID in Crockford base32, uppercase. Used for `attributeId` and `profileId`. Chosen over a UUID because the leading 48 bits are a timestamp, so a key-ordered scan of the store is also creation-ordered and a `list` needs no secondary sort. Server-assigned on create; a producer MAY supply one to make a create idempotent, and a maintainer MUST reject a supplied value that already exists rather than silently overwriting.",
       "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
       "title": "Ulid",
-      "type": "string"
-    },
-    "Version": {
-      "description": "A value of the store's monotonic write counter. Server-assigned; a producer never chooses one.",
-      "minimum": 1,
-      "title": "Version",
-      "type": "integer"
-    },
-    "ClaimType": {
-      "description": "The vocabulary token naming what a value IS — `name.legal`, `phone.mobile`, `address.postal`, `person.birthDate`. Dotted, most-general segment first, so that a consumer with no knowledge of the specific token can still group by its prefix.\n\nThe token is the maintainer's own; no external vocabulary is primary. External vocabularies (vCard/jCard, OIDC standard claims, schema.org) are mappings applied at PRESENTATION by a renderer, not at rest, so that a query written in any of them can be matched without the store having to live inside any one of them.\n\nThe `x:` prefix is an open extension namespace and is not decoration. The closest prior art — Windows CardSpace's self-issued card — supported exactly fifteen predefined claim types with no extensibility, and that is the specific way it failed the requirement a holder actually has. An `x:` attribute stores, composes, binds and discloses exactly like a known one; it renders generically and matches only an explicit query.",
-      "maxLength": 128,
-      "minLength": 1,
-      "pattern": "^(x:)?[a-z][a-zA-Z0-9]*(\\.[a-z][a-zA-Z0-9]*)*$",
-      "title": "ClaimType",
       "type": "string"
     }
   },
@@ -264,10 +163,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Persona Profile Timeline — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "TimelineEvent": {
       "additionalProperties": false,
@@ -386,7 +285,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

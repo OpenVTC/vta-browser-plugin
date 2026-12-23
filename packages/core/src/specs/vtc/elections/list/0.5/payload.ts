@@ -109,8 +109,13 @@ export type Response = VTCElectionsListResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "RegistrarState": {
       "description": "An election's state as its registrar holds it: the ballot box's `ElectionState` once the ballot box has registered the election, or, before that, `pendingRegistration` (the community is still delivering the registration) or `registrationRefused` (the ballot box refused it on a later delivery, and only a cancellation clears it). The first six values are the ballot box's `ElectionState` (voting/_shared/0.1).",
@@ -127,79 +132,6 @@ export const PAYLOAD_SCHEMA = {
       "title": "RegistrarState",
       "type": "string"
     },
-    "ElectionListItem": {
-      "additionalProperties": false,
-      "description": "One election as a list shows it. vtc/elections/show reads it whole.",
-      "properties": {
-        "electionId": {
-          "$ref": "#/$defs/ElectionId"
-        },
-        "title": {
-          "description": "The manifest's `title`, when it has one.",
-          "maxLength": 512,
-          "type": "string"
-        },
-        "state": {
-          "$ref": "#/$defs/RegistrarState"
-        },
-        "votingOpensAt": {
-          "format": "date-time",
-          "maxLength": 64,
-          "type": "string"
-        },
-        "votingClosesAt": {
-          "format": "date-time",
-          "maxLength": 64,
-          "type": "string"
-        },
-        "binding": {
-          "description": "The manifest's `binding`.",
-          "type": "boolean"
-        },
-        "ticketHeld": {
-          "description": "Whether the community has issued a ticket for this election to the caller. About the caller only, never anyone else.",
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "electionId",
-        "state",
-        "votingOpensAt",
-        "votingClosesAt",
-        "binding",
-        "ticketHeld"
-      ],
-      "title": "ElectionListItem",
-      "type": "object"
-    },
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to vtc/elections/list/0.5: one page of the elections the caller may see.",
-      "properties": {
-        "elections": {
-          "items": {
-            "$ref": "#/$defs/ElectionListItem"
-          },
-          "maxItems": 100,
-          "type": "array"
-        },
-        "nextCursor": {
-          "description": "Continuation token for the next page; pass it as `cursor`. Absent on the last page — never `null`.",
-          "maxLength": 512,
-          "minLength": 1,
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "elections"
-      ],
-      "title": "VTC Elections — List — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -209,12 +141,6 @@ export const PAYLOAD_SCHEMA = {
       },
       "title": "Ext",
       "type": "object"
-    },
-    "ElectionId": {
-      "description": "An election's identifier, unique within its community. A closed alphabet: it appears in the ticket class label `voter/<electionId>` and is framed into every hash a cast is bound to.",
-      "pattern": "^[A-Za-z0-9._-]{1,128}$",
-      "title": "ElectionId",
-      "type": "string"
     }
   },
   "$id": "https://trusttasks.org/spec/vtc/elections/list/0.5",
@@ -243,10 +169,10 @@ export const PAYLOAD_SCHEMA = {
   },
   "title": "VTC Elections — List — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "RegistrarState": {
       "description": "An election's state as its registrar holds it: the ballot box's `ElectionState` once the ballot box has registered the election, or, before that, `pendingRegistration` (the community is still delivering the registration) or `registrationRefused` (the ballot box refused it on a later delivery, and only a cancellation clears it). The first six values are the ballot box's `ElectionState` (voting/_shared/0.1).",
@@ -355,7 +281,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

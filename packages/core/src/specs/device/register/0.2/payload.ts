@@ -68,26 +68,14 @@ export type Response = DeviceRegisterResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "properties": {
-        "binding": {
-          "$ref": "#/$defs/DeviceBinding"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "binding"
-      ],
-      "title": "Device Register — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -97,118 +85,6 @@ export const PAYLOAD_SCHEMA = {
       },
       "title": "Ext",
       "type": "object"
-    },
-    "DeviceBinding": {
-      "additionalProperties": false,
-      "properties": {
-        "deviceId": {
-          "description": "Maintainer-assigned opaque id for this device. Stable across the device's lifetime — never re-used after disable or wipe.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "consumerDid": {
-          "description": "The long-term VTA-derived key (DID) the device authenticates with. Established via the ACL-swap pattern at registration.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "consumerKind": {
-          "$ref": "#/$defs/ConsumerKind"
-        },
-        "displayName": {
-          "description": "Human-readable name (e.g. \"Glenn's MacBook — Chrome\", \"iPhone 17\").",
-          "maxLength": 128,
-          "minLength": 1,
-          "type": "string"
-        },
-        "platform": {
-          "description": "Free-form platform descriptor (e.g. \"macOS 16 / Chrome 142\", \"iOS 19.1\", \"Android 16\", \"Linux/x86_64\"). Producer-supplied at registration; consumer-supplied updates are accepted on heartbeat.",
-          "type": "string"
-        },
-        "attestation": {
-          "$ref": "#/$defs/DeviceAttestation"
-        },
-        "pushCapable": {
-          "description": "Whether this device has a usable push channel — i.e. it has registered a push token with a push gateway and conveyed the resulting opaque WakeHandle to its VTA via device/set-wake (https://trusttasks.org/binding/push/0.1). Informational visibility for device/list only. The raw platform push token is held ONLY by the gateway; the maintainer/VTA holds the opaque WakeHandle and the VTA-owned trigger allowlist, never the token. Set from the presence of a current WakeHandle for this device.",
-          "type": "boolean"
-        },
-        "keyCustody": {
-          "$ref": "#/$defs/KeyCustody",
-          "description": "How the device custodies its private key material (tier + algorithms). Maintainer policy input, mirroring `attestation` — a maintainer MAY apply stricter policy to `software`-tier devices. See docs/design-notes/mobile-key-custody-profile.md."
-        },
-        "capabilities": {
-          "description": "Capability bitset granted to this device (mirrors the ACL-side scope). Returned for inspection; mutated only via acl/change-role or device/disable.",
-          "items": {
-            "$ref": "#/$defs/Capability"
-          },
-          "type": "array",
-          "uniqueItems": true
-        },
-        "registeredAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "lastSeenAt": {
-          "description": "Updated on every device/heartbeat and on any successful auth.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "disabledAt": {
-          "description": "Present when the device has been disabled (device/disable). Disabled devices cannot authenticate but their record is retained for audit.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "wipedAt": {
-          "description": "Present when a wipe has been issued (device/wipe). Distinct from disabledAt — a wiped device is also disabled, but wipe additionally communicates a wipe-cache instruction that the device may or may not have executed (see device/wipe).",
-          "format": "date-time",
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "deviceId",
-        "consumerKind",
-        "displayName",
-        "registeredAt",
-        "consumerDid"
-      ],
-      "title": "DeviceBinding",
-      "type": "object"
-    },
-    "Capability": {
-      "description": "Fine-grained capability flag scoped to the device's allowed contexts. See SPEC.md for the full semantics of each. Capability values are additive: a consumer MUST ignore a value it does not recognise rather than reject the binding, and MUST NOT treat an unrecognised value as conferring anything.",
-      "enum": [
-        "vaultRead",
-        "vaultWrite",
-        "proxyLogin",
-        "fillRelease",
-        "policyAdmin",
-        "deviceAdmin",
-        "sign",
-        "keyMint",
-        "signTrustTask",
-        "credentialWrite",
-        "memoryRead",
-        "memoryWrite",
-        "roomPresent",
-        "roomOpen",
-        "keyExport",
-        "signSshsig",
-        "signJws",
-        "signCsr",
-        "signDocument",
-        "externalAccountsManage",
-        "externalAuthUse",
-        "pcsVetter",
-        "pcsApplicant",
-        "witnessRequest",
-        "pcsVoter",
-        "pcsTrustee",
-        "credentialPresent"
-      ],
-      "title": "Capability",
-      "type": "string"
     },
     "KeyCustody": {
       "additionalProperties": false,
@@ -443,10 +319,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Device Register — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -784,7 +660,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

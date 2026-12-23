@@ -194,12 +194,7 @@ export type DeliveryState = "queued" | "delivered";
  * Producer-supplied attestation at registration time, verifiable by the maintainer against the platform's attestation infrastructure. Tagged union over the discriminator `kind`.
  */
 export type DeviceAttestation =
-  | WebAuthnAttestation
-  | AppleAppAttest
-  | PlayIntegrity
-  | Tpm
-  | NitroEnclave
-  | NoAttestation;
+  WebAuthnAttestation | AppleAppAttest | PlayIntegrity | Tpm | NitroEnclave | NoAttestation;
 /**
  * A DID.
  */
@@ -1078,14 +1073,7 @@ export type SecrecyLevel = "open" | "sealed" | "talliedEncrypted";
  * - `custom` — arbitrary structured fields; release-time consumer responsible for interpretation.
  */
 export type SecretKind =
-  | "password"
-  | "passkey"
-  | "oauthTokens"
-  | "didSelfIssued"
-  | "didcommPeer"
-  | "bearerToken"
-  | "sshKey"
-  | "custom";
+  "password" | "passkey" | "oauthTokens" | "didSelfIssued" | "didcommPeer" | "bearerToken" | "sshKey" | "custom";
 /**
  * How carefully a value is shown TO ITS OWN HOLDER. `high` means a consumer masks it by default, reveals it one attribute at a time on a deliberate act, and — the half that is not cosmetic — omits it from a listing that did not ask for sensitive values.
  *
@@ -1161,14 +1149,7 @@ export type TrafficDirection = "inbound" | "outbound" | "internal";
  * What happened. `received`: a frame arrived. `stored`: it was queued for a local account. `delivered`: handed to its recipient. `forwarded`: relayed to another mediator. `refused`: rejected (see the event's `outcome`). `deleted`: removed by its recipient or an administrator. `expired`: removed by expiry. `purged`: removed by a queue purge.
  */
 export type TrafficStage =
-  | "received"
-  | "stored"
-  | "delivered"
-  | "forwarded"
-  | "refused"
-  | "deleted"
-  | "expired"
-  | "purged";
+  "received" | "stored" | "delivered" | "forwarded" | "refused" | "deleted" | "expired" | "purged";
 /**
  * Handle for one upload (begin → chunk → commit or abort) or one download (get → chunk). Host-generated and unguessable, which is what lets a reference to another party's transfer be answered as not-found without confirming that it exists. Bound at creation to the party that opened it: the subject the host authenticated for the opening request. Opaque: a producer quotes what it was given.
  */
@@ -1295,12 +1276,7 @@ export type VtaCalendarConnectorState = "authorizing" | "active" | "failing" | "
  * `authorizing`: waiting for the principal to grant access at the provider. `active`: writing and reading as configured. `failing`: the provider refused or could not be reached; the VTA keeps retrying (VTI-CAL-108). `reauthorizationRequired`: the provider no longer honours the grant; nothing is written or read until it is granted again. `removing`: the VTA is removing what it wrote; the connector then disappears. `awaitingUser`: a device authorization is open; the VTA is polling the provider while the principal enters the user code at the provider's address (VTI-CAL-120). It leaves this state when access is granted (`active`), or refused or let expire (`reauthorizationRequired`, with `lastFault`).
  */
 export type VtaCalendarConnectorStatus =
-  | "authorizing"
-  | "active"
-  | "failing"
-  | "reauthorizationRequired"
-  | "removing"
-  | "awaitingUser";
+  "authorizing" | "active" | "failing" | "reauthorizationRequired" | "removing" | "awaitingUser";
 /**
  * What the VTA writes of a community's entries (VTI-CAL-103). `off`: nothing. `busy`: each entry's times, marked busy, with no title. `titles`: each entry's title and times. Nothing more is ever written (VTI-CAL-104).
  */
@@ -7238,9 +7214,7 @@ export interface VtaCalendarConnectorFlowOffer {
    * @maxItems 2
    */
   redirectKinds?:
-    | []
-    | [VtaCalendarConnectorRedirectKind]
-    | [VtaCalendarConnectorRedirectKind, VtaCalendarConnectorRedirectKind];
+    [] | [VtaCalendarConnectorRedirectKind] | [VtaCalendarConnectorRedirectKind, VtaCalendarConnectorRedirectKind];
   /**
    * True when the client behind this way is one the VTA's software ships with, rather than one the operator registered.
    */

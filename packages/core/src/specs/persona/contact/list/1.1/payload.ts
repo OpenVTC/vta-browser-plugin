@@ -111,91 +111,14 @@ export type Response = PersonaContactListResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to persona/contact/list. Type https://trusttasks.org/spec/persona/contact/list/1.1#response. Summaries carry no claim values: a list is for finding a contact, and finding one does not require disclosing every contact's details. They do carry the holder's own annotations, which a client needs to sort, badge and filter, and which go to no one but the holder's own client.",
-      "properties": {
-        "contacts": {
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "contactId": {
-                "$ref": "#/$defs/Ulid"
-              },
-              "subjectDid": {
-                "description": "The DID the contact disclosed. Absent for a contact made from a community directory entry whose DID the holder has not been shown (persona/contact/put/1.1 and later, linking form).",
-                "minLength": 1,
-                "type": "string"
-              },
-              "knownByPersona": {
-                "minLength": 1,
-                "type": "string"
-              },
-              "rev": {
-                "minimum": 1,
-                "type": "integer"
-              },
-              "displayName": {
-                "description": "A rendering hint drawn from the contact's own disclosed display-name claim, so a list is legible. Absent when they disclosed none; a producer MUST NOT substitute the DID — or the petname — silently as though it were the contact's own name.",
-                "maxLength": 256,
-                "type": "string"
-              },
-              "claimCount": {
-                "minimum": 0,
-                "type": "integer"
-              },
-              "receivedAt": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "hasUnreviewedChange": {
-                "description": "True when the current revision superseded another and the holder has not yet acknowledged the difference.",
-                "type": "boolean"
-              },
-              "starred": {
-                "description": "Whether the holder starred the contact. Always present.",
-                "type": "boolean"
-              },
-              "petname": {
-                "$ref": "#/$defs/Petname"
-              },
-              "lists": {
-                "$ref": "#/$defs/ListIds"
-              },
-              "directoryRef": {
-                "$ref": "#/$defs/DirectoryRef"
-              }
-            },
-            "required": [
-              "contactId",
-              "knownByPersona",
-              "rev",
-              "receivedAt",
-              "starred"
-            ],
-            "type": "object"
-          },
-          "maxItems": 500,
-          "type": "array"
-        },
-        "nextCursor": {
-          "maxLength": 4096,
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "contacts"
-      ],
-      "title": "Persona Contact List — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -206,66 +129,10 @@ export const PAYLOAD_SCHEMA = {
       "title": "Ext",
       "type": "object"
     },
-    "DirectoryRef": {
-      "additionalProperties": false,
-      "description": "Links a contact to the entry in a community's member directory it corresponds to, so the holder's own client can join that community's directory with the holder's address book — showing a star or a petname beside an entry — without either side telling the other. The community never learns the link exists; the contact never learns it either. A contact has at most one.",
-      "properties": {
-        "vtcDid": {
-          "description": "The DID of the community whose directory holds the entry.",
-          "maxLength": 2048,
-          "minLength": 1,
-          "pattern": "^did:[a-z0-9]+:",
-          "type": "string"
-        },
-        "entryId": {
-          "$ref": "#/$defs/DirectoryEntryId",
-          "description": "The entry, as that community's directory identifies it."
-        }
-      },
-      "required": [
-        "vtcDid",
-        "entryId"
-      ],
-      "title": "DirectoryRef",
-      "type": "object"
-    },
-    "DirectoryEntryId": {
-      "description": "A community directory entry's identifier, exactly as that community's directory returned it. Opaque and community-scoped: the agent stores and compares it as a string, never parses it, and never treats the same value under two communities as the same entry.",
-      "maxLength": 128,
-      "minLength": 1,
-      "pattern": "^[A-Za-z0-9_-]+$",
-      "title": "DirectoryEntryId",
-      "type": "string"
-    },
-    "ListIds": {
-      "description": "The lists a contact is on, as a set: order carries no meaning. A contact on no list has no `lists` member, never an empty array, so there is one way to say \"none\".",
-      "items": {
-        "$ref": "#/$defs/ListId"
-      },
-      "maxItems": 64,
-      "minItems": 1,
-      "title": "ListIds",
-      "type": "array",
-      "uniqueItems": true
-    },
     "ListId": {
       "description": "Identifier of one of the holder's contact lists: a ULID in Crockford base32, uppercase, assigned by the agent when the list is created. Meaningful only inside the context that holds the list; it is never sent to anyone but the holder's own clients.",
       "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
       "title": "ListId",
-      "type": "string"
-    },
-    "Petname": {
-      "description": "The holder's private name for a contact, on one line: no control characters, line breaks included. A petname in Zooko's sense — chosen by the holder, meaningful to the holder, and unforgeable by anyone else, because nobody else can write it. Distinct from the contact's own disclosed `nickname` or display name, which the contact chose and may change. Compared exactly, as a string: an agent does not case-fold or normalise it.",
-      "maxLength": 64,
-      "minLength": 1,
-      "pattern": "^[^\\u0000-\\u001F\\u007F]+$",
-      "title": "Petname",
-      "type": "string"
-    },
-    "Ulid": {
-      "description": "A ULID in Crockford base32, uppercase. Used for `attributeId` and `profileId`. Chosen over a UUID because the leading 48 bits are a timestamp, so a key-ordered scan of the store is also creation-ordered and a `list` needs no secondary sort. Server-assigned on create; a producer MAY supply one to make a create idempotent, and a maintainer MUST reject a supplied value that already exists rather than silently overwriting.",
-      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
-      "title": "Ulid",
       "type": "string"
     }
   },
@@ -322,10 +189,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Persona Contact List — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -484,7 +351,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

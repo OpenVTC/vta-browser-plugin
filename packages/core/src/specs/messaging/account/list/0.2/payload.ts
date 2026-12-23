@@ -89,37 +89,14 @@ export type Response = MessagingListAccountsResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The success response to a messaging/account/list request. Carried in a Trust Task document whose type is https://trusttasks.org/spec/messaging/account/list/0.2#response.",
-      "properties": {
-        "accounts": {
-          "description": "The page of served account views.",
-          "items": {
-            "$ref": "#/$defs/Account"
-          },
-          "type": "array"
-        },
-        "nextCursor": {
-          "description": "Opaque continuation token. Present only when further accounts remain beyond this page; omitted on the final page.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext",
-          "description": "Ecosystem-defined extension members per SPEC.md §4.5.1."
-        }
-      },
-      "required": [
-        "accounts"
-      ],
-      "title": "Messaging List Accounts — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -128,221 +105,6 @@ export const PAYLOAD_SCHEMA = {
         "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
       },
       "title": "Ext",
-      "type": "object"
-    },
-    "Account": {
-      "additionalProperties": false,
-      "description": "The mediator's view of one served account.",
-      "properties": {
-        "did": {
-          "$ref": "#/$defs/Vid",
-          "description": "The account's controlling DID, or — for privacy, and for mediators that key accounts by a one-way hash and never hold the full DID — a stable hash of that DID (see `Vid`). Whichever form is used, it is the opaque account identifier the other `account/*`, `acl/*`, and `access-list/*` tasks accept."
-        },
-        "accountType": {
-          "$ref": "#/$defs/AccountType"
-        },
-        "acl": {
-          "$ref": "#/$defs/MediatorAcl"
-        },
-        "queueLimits": {
-          "$ref": "#/$defs/QueueLimits"
-        },
-        "sendQueueCount": {
-          "description": "Current count of queued send messages.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "sendQueueBytes": {
-          "description": "Current byte size of queued send messages.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "receiveQueueCount": {
-          "description": "Current count of queued receive messages.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "receiveQueueBytes": {
-          "description": "Current byte size of queued receive messages.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "accessListCount": {
-          "description": "Number of entries in the account's access list.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "lastReceivedAt": {
-          "description": "The instant at which the mediator last accepted a message addressed to this account. Present only when the request set `includeActivity` and the mediator has recorded such a message; MAY lag the true time by up to 60 seconds.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "lastAuthenticatedAt": {
-          "description": "The instant at which this account last completed authentication with the mediator, over any transport. Present only when the request set `includeActivity` and the mediator has recorded an authentication.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "stats": {
-          "$ref": "#/$defs/AccountStats",
-          "description": "Lifetime counters the mediator keeps for this account. Present only when the request set `includeStats`."
-        }
-      },
-      "required": [
-        "did",
-        "accountType",
-        "acl"
-      ],
-      "title": "Account",
-      "type": "object"
-    },
-    "AccountStats": {
-      "additionalProperties": false,
-      "description": "What an account has sent and received over its lifetime, as the mediator counted it. Every member is optional: a mediator reports what it keeps, and a counter absent from a response was not kept rather than zero. Counters survive restarts and are not reset by reading them; removing an account discards them.",
-      "properties": {
-        "messagesReceived": {
-          "description": "Messages the mediator accepted addressed to this account.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "messagesSent": {
-          "description": "Messages the mediator accepted from this account.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "bytesReceived": {
-          "description": "Total size of the messages counted by messagesReceived.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "bytesSent": {
-          "description": "Total size of the messages counted by messagesSent.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "receivedByProtocol": {
-          "$ref": "#/$defs/ProtocolCounts",
-          "description": "messagesReceived split by the wire protocol the message arrived in."
-        },
-        "sentByProtocol": {
-          "$ref": "#/$defs/ProtocolCounts",
-          "description": "messagesSent split by the wire protocol the message was sent in."
-        }
-      },
-      "title": "AccountStats",
-      "type": "object"
-    },
-    "ProtocolCounts": {
-      "additionalProperties": false,
-      "description": "Message counts split by wire protocol. An absent member is a protocol the mediator counted nothing for. The member names match the WireProtocol values the traffic monitor reports.",
-      "properties": {
-        "didcomm": {
-          "description": "DIDComm v2 (JWE/JWS).",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "didcommV1": {
-          "description": "A DIDComm v1 envelope.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "tsp": {
-          "description": "A Trust Spanning Protocol message.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "other": {
-          "description": "Anything the mediator could not classify.",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "title": "ProtocolCounts",
-      "type": "object"
-    },
-    "QueueLimits": {
-      "additionalProperties": false,
-      "description": "Per-account queued-message limits. A value of -1 means unlimited; a member omitted on a change request leaves that limit unchanged.",
-      "properties": {
-        "sendQueueLimit": {
-          "description": "Maximum queued send messages; -1 = unlimited.",
-          "minimum": -1,
-          "type": "integer"
-        },
-        "receiveQueueLimit": {
-          "description": "Maximum queued receive messages; -1 = unlimited.",
-          "minimum": -1,
-          "type": "integer"
-        }
-      },
-      "title": "QueueLimits",
-      "type": "object"
-    },
-    "MediatorAcl": {
-      "additionalProperties": false,
-      "description": "The mediator's per-account access-control capability set, expressed as named booleans (the transport-agnostic form of the mediator's internal capability flags). On a set request, members omitted are left unchanged; a get/response carries the full realized set.",
-      "properties": {
-        "accessListMode": {
-          "description": "How the account's access list is interpreted. `explicitAllow` = an allowlist (empty denies everyone); `explicitDeny` = a denylist (empty allows everyone).",
-          "enum": [
-            "explicitAllow",
-            "explicitDeny"
-          ],
-          "type": "string"
-        },
-        "blocked": {
-          "description": "The account is blocked from authenticating and transacting.",
-          "type": "boolean"
-        },
-        "local": {
-          "description": "Messages for this account may be stored locally at this mediator for pickup.",
-          "type": "boolean"
-        },
-        "sendMessages": {
-          "description": "May send direct messages through the mediator.",
-          "type": "boolean"
-        },
-        "receiveMessages": {
-          "description": "May receive direct messages.",
-          "type": "boolean"
-        },
-        "sendForwarded": {
-          "description": "May send routing/forward (relay) messages.",
-          "type": "boolean"
-        },
-        "receiveForwarded": {
-          "description": "May be the next hop of a forwarded message.",
-          "type": "boolean"
-        },
-        "createInvites": {
-          "description": "May create out-of-band invitations.",
-          "type": "boolean"
-        },
-        "anonReceive": {
-          "description": "Accepts anonymous (no authenticated sender) messages.",
-          "type": "boolean"
-        },
-        "selfManageList": {
-          "description": "May self-manage its own access list.",
-          "type": "boolean"
-        },
-        "selfManageSendQueueLimit": {
-          "description": "May self-manage its own send-queue limit.",
-          "type": "boolean"
-        },
-        "selfManageReceiveQueueLimit": {
-          "description": "May self-manage its own receive-queue limit.",
-          "type": "boolean"
-        },
-        "didcommEnabled": {
-          "description": "The account accepts DIDComm-protocol delivery. Default true; set false for a TSP-only node.",
-          "type": "boolean"
-        },
-        "tspEnabled": {
-          "description": "The account accepts TSP-protocol delivery. Default true; set false for a DIDComm-only node.",
-          "type": "boolean"
-        }
-      },
-      "title": "MediatorAcl",
       "type": "object"
     },
     "AccountType": {
@@ -354,12 +116,6 @@ export const PAYLOAD_SCHEMA = {
         "mediator"
       ],
       "title": "AccountType",
-      "type": "string"
-    },
-    "Vid": {
-      "description": "A Verifiable Identifier (SPEC §4.8). For a mediator-served account this is the account's controlling DID, carried verbatim and compared by exact string equality. For privacy — and because some mediators key accounts by a one-way hash and never hold the full DID — a stable hash of the DID (e.g. its SHA-256 digest) is an equally valid value here: producer and consumer simply agree on the same opaque identifier and compare by exact string equality. The field carries whichever form the issuing mediator uses.",
-      "minLength": 1,
-      "title": "Vid",
       "type": "string"
     }
   },
@@ -397,10 +153,10 @@ export const PAYLOAD_SCHEMA = {
   },
   "title": "Messaging List Accounts — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -675,7 +431,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

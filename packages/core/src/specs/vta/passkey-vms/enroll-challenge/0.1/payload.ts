@@ -104,74 +104,14 @@ export type Response = VTAPasskeyVMEnrollChallengeResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The server-issued WebAuthn registration challenge. All byte-valued fields are base64url-encoded (no padding); the browser passes the decoded bytes to navigator.credentials.create.",
-      "properties": {
-        "ceremonyId": {
-          "description": "Opaque server-side ceremony id. The producer MUST echo this back in the vta/passkey-vms/enroll-submit request. Binds the challenge, the target DID, and the eventual submission together.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "challenge": {
-          "description": "WebAuthn challenge (base64url, no padding; at least 32 random bytes).",
-          "minLength": 1,
-          "type": "string"
-        },
-        "rpId": {
-          "description": "WebAuthn Relying-Party identifier — a DNS name that matches the origin the browser is served from.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "rpName": {
-          "description": "Human-readable Relying-Party name.",
-          "maxLength": 64,
-          "minLength": 1,
-          "type": "string"
-        },
-        "userHandle": {
-          "description": "Stable WebAuthn user handle (base64url). Opaque to the client; the VTA derives a per-DID handle.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "userName": {
-          "description": "WebAuthn user name (e.g. the DID or the operator-supplied label).",
-          "maxLength": 64,
-          "minLength": 1,
-          "type": "string"
-        },
-        "userDisplayName": {
-          "description": "WebAuthn user display name.",
-          "maxLength": 64,
-          "minLength": 1,
-          "type": "string"
-        },
-        "timeoutMs": {
-          "description": "Suggested ceremony timeout in milliseconds. Advisory; the authenticator and browser apply their own limits.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext",
-          "description": "Ecosystem-defined extension members per SPEC.md §4.5.1."
-        }
-      },
-      "required": [
-        "ceremonyId",
-        "challenge",
-        "rpId",
-        "rpName",
-        "userHandle",
-        "userName",
-        "userDisplayName"
-      ],
-      "title": "VTA Passkey-VM Enroll Challenge — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -209,10 +149,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA Passkey-VM Enroll Challenge — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -292,7 +232,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

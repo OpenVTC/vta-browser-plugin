@@ -67,27 +67,14 @@ export type Response = PushRegisterResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "properties": {
-        "wakeHandle": {
-          "$ref": "#/$defs/WakeHandle",
-          "description": "The opaque gateway-issued handle (gateway address + handle). Conveyed onward; reveals no token."
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "wakeHandle"
-      ],
-      "title": "Push Register — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -96,28 +83,6 @@ export const PAYLOAD_SCHEMA = {
         "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
       },
       "title": "Ext",
-      "type": "object"
-    },
-    "WakeHandle": {
-      "additionalProperties": false,
-      "description": "An opaque, gateway-issued reference to a device's push channel (push wake-up binding, https://trusttasks.org/binding/push/0.1). The push gateway returns it to the device at registration; the device conveys it to its VTA (device/set-wake), and the VTA provisions it to authorized triggers (its mediator and/or itself). The raw platform push token (APNs/FCM/WebPush) is held ONLY by the gateway and is never represented here — the handle abstracts the platform, so adding new push methods (e.g. PWA Web Push) needs no change to triggers or VTA config. A handle is a bearer capability to *request* a wake (subject to the gateway's allowlist), never to read the channel.",
-      "properties": {
-        "gateway": {
-          "description": "The push gateway that issued this handle and acts on it — a DID (DIDComm-reachable gateway) or an https URL (REST gateway). A trigger sends its contentless wake request here.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "handle": {
-          "description": "Opaque gateway-issued identifier for the device's push channel. Reveals no platform token. Rotates whenever the device re-registers a new platform token with the gateway; the device then re-conveys the fresh handle via device/set-wake.",
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "gateway",
-        "handle"
-      ],
-      "title": "WakeHandle",
       "type": "object"
     },
     "PushRegistration": {
@@ -244,10 +209,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Push Register — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -298,110 +263,11 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
       ],
       "title": "WakeHandle",
       "type": "object"
-    },
-    "PushRegistration": {
-      "description": "A device's platform push channel — the body the device registers with its push GATEWAY (push wake-up binding, https://trusttasks.org/binding/push/0.1; modeled on Aries RFC 0699/0734). The gateway holds this token and returns an opaque WakeHandle in exchange; the token is held by the gateway ONLY, never by the mediator or the maintainer/VTA. The gateway uses it to send a contentless wake-up when an authorized trigger asks — the push payload never carries Trust Task content. Tagged union over the discriminator `platform`.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "platform": {
-              "const": "apns"
-            },
-            "token": {
-              "description": "APNs device token (hex string issued by Apple Push Notification service).",
-              "minLength": 1,
-              "type": "string"
-            },
-            "topic": {
-              "description": "APNs topic — typically the app bundle identifier the gateway pushes to.",
-              "minLength": 1,
-              "type": "string"
-            },
-            "environment": {
-              "description": "Which APNs environment issued the token. Maintainers route to the matching APNs endpoint.",
-              "enum": [
-                "sandbox",
-                "production"
-              ],
-              "type": "string"
-            }
-          },
-          "required": [
-            "platform",
-            "token",
-            "topic"
-          ],
-          "title": "Apns",
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "platform": {
-              "const": "fcm"
-            },
-            "token": {
-              "description": "Firebase Cloud Messaging registration token. The gateway sends a data message (not a notification message) so the app controls wake and display.",
-              "minLength": 1,
-              "type": "string"
-            }
-          },
-          "required": [
-            "platform",
-            "token"
-          ],
-          "title": "Fcm",
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "platform": {
-              "const": "webpush"
-            },
-            "endpoint": {
-              "description": "RFC 8030 Web Push subscription endpoint.",
-              "format": "uri",
-              "type": "string"
-            },
-            "keys": {
-              "additionalProperties": false,
-              "description": "Web Push (RFC 8291) encryption keys. Note: per the push binding the payload remains contentless regardless of this encryption.",
-              "properties": {
-                "p256dh": {
-                  "description": "base64url-encoded P-256 ECDH public key.",
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "auth": {
-                  "description": "base64url-encoded auth secret.",
-                  "minLength": 1,
-                  "type": "string"
-                }
-              },
-              "required": [
-                "p256dh",
-                "auth"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "platform",
-            "endpoint",
-            "keys"
-          ],
-          "title": "WebPush",
-          "type": "object"
-        }
-      ],
-      "title": "PushRegistration"
     }
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

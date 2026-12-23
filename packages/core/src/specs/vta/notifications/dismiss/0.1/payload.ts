@@ -61,28 +61,14 @@ export type Response = VTANotificationsDismissResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "properties": {
-        "recordId": {
-          "$ref": "#/$defs/RecordId"
-        },
-        "changed": {
-          "description": "Whether this request dismissed it: false when it was already dismissed.",
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "recordId",
-        "changed"
-      ],
-      "title": "VTA Notifications — Dismiss — response payload",
-      "type": "object"
-    },
     "RecordId": {
       "description": "The VTA's own identifier for one held notification, stable across the revisions that replace it. Opaque and compared for equality only; unguessable, because a show of a record in a context the caller may not read is refused and an enumerable identifier would turn the refusal into an oracle.",
       "maxLength": 128,
@@ -130,10 +116,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA Notifications — Dismiss — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -161,28 +147,11 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
       "pattern": "^[A-Za-z0-9._~:-]+$",
       "title": "RecordId",
       "type": "string"
-    },
-    "Ext": {
-      "additionalProperties": true,
-      "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
-      "minProperties": 1,
-      "propertyNames": {
-        "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
-      },
-      "title": "Ext",
-      "type": "object"
-    },
-    "ContextId": {
-      "description": "The trust context the notification is held in: the one the addressed DID belongs to.",
-      "maxLength": 256,
-      "minLength": 1,
-      "title": "ContextId",
-      "type": "string"
     }
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

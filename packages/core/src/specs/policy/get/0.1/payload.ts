@@ -57,26 +57,14 @@ export type Response = PolicyGetResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "properties": {
-        "policy": {
-          "$ref": "#/$defs/PolicyModule"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "policy"
-      ],
-      "title": "Policy Get — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -85,73 +73,6 @@ export const PAYLOAD_SCHEMA = {
         "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
       },
       "title": "Ext",
-      "type": "object"
-    },
-    "PolicyModule": {
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "name": {
-          "description": "Human-readable name (e.g. \"default vault policy\", \"bank-site step-up\").",
-          "maxLength": 128,
-          "minLength": 1,
-          "type": "string"
-        },
-        "description": {
-          "maxLength": 1024,
-          "type": "string"
-        },
-        "module": {
-          "description": "Rego source code. The maintainer's evaluator entry point is the package's `decision` rule, returning a PolicyDecision.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "appliesTo": {
-          "description": "List of trust contexts this policy applies to. Empty array = applies to all contexts (the default policy).",
-          "items": {
-            "type": "string"
-          },
-          "type": "array",
-          "uniqueItems": true
-        },
-        "priority": {
-          "description": "When multiple policies match a request, evaluation order is by priority descending. The first to return a non-`null` decision wins.",
-          "maximum": 1000,
-          "minimum": 0,
-          "type": "integer"
-        },
-        "enabled": {
-          "default": true,
-          "type": "boolean"
-        },
-        "version": {
-          "minimum": 0,
-          "type": "integer"
-        },
-        "createdAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "updatedAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "id",
-        "name",
-        "module",
-        "version",
-        "createdAt",
-        "updatedAt"
-      ],
-      "title": "PolicyModule",
       "type": "object"
     }
   },
@@ -173,10 +94,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Policy Get — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -275,7 +196,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

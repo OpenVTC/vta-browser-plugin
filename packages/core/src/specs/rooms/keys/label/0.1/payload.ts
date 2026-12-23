@@ -114,46 +114,14 @@ export type Response = RoomsKeysLabelResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to rooms/keys/label. Type https://trusttasks.org/spec/rooms/keys/label/0.1#response. The label as it now stands, and whether this request changed it.",
-      "properties": {
-        "roomId": {
-          "description": "Repeated from the request.",
-          "maxLength": 512,
-          "minLength": 1,
-          "type": "string"
-        },
-        "member": {
-          "description": "Repeated from the request.",
-          "maxLength": 2048,
-          "pattern": "^did:",
-          "type": "string"
-        },
-        "personal": {
-          "$ref": "#/$defs/PersonalLabel",
-          "description": "The label as it now stands. Absent when no detail remains: removing the last one removes the label."
-        },
-        "changed": {
-          "description": "`false` when every value given already matched, and every detail named for removal was already absent: nothing was written and `updatedAt` did not move. A retried request answers `false`, which is what makes the task safe to repeat.",
-          "type": "boolean"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "roomId",
-        "member",
-        "changed"
-      ],
-      "title": "Rooms Keys Label — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -162,35 +130,6 @@ export const PAYLOAD_SCHEMA = {
         "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
       },
       "title": "Ext",
-      "type": "object"
-    },
-    "PersonalLabel": {
-      "additionalProperties": false,
-      "description": "A member's personal label for one room, as their key holder keeps it: at least one detail (`minProperties` counts `updatedAt`), and when it last changed. A key holder that holds no detail for the room holds no label, and returns none — there is no empty label.",
-      "minProperties": 2,
-      "properties": {
-        "label": {
-          "$ref": "#/$defs/PersonalLabelName"
-        },
-        "description": {
-          "$ref": "#/$defs/PersonalLabelDescription"
-        },
-        "notes": {
-          "$ref": "#/$defs/PersonalLabelNotes"
-        },
-        "tags": {
-          "$ref": "#/$defs/PersonalLabelTags"
-        },
-        "updatedAt": {
-          "description": "When the label last changed, as the key holder recorded it. A request that changed nothing does not move it.",
-          "format": "date-time",
-          "type": "string"
-        }
-      },
-      "required": [
-        "updatedAt"
-      ],
-      "title": "PersonalLabel",
       "type": "object"
     },
     "PersonalLabelTags": {
@@ -331,10 +270,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Rooms Keys Label — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -458,7 +397,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

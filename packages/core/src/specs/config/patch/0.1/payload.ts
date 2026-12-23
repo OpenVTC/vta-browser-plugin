@@ -70,50 +70,14 @@ export type Response = ConfigPatchResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "properties": {
-        "applied": {
-          "description": "Keys whose new value is now in effect.",
-          "items": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "type": "array",
-          "uniqueItems": true
-        },
-        "pendingRestart": {
-          "description": "Keys whose new value was stored but takes effect only after a restart (their ConfigField has requiresRestart: true).",
-          "items": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "type": "array",
-          "uniqueItems": true
-        },
-        "rejected": {
-          "description": "Keys that were not applied, each with a reason. Empty when every override succeeded.",
-          "items": {
-            "$ref": "#/$defs/RejectedKey"
-          },
-          "type": "array"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "applied",
-        "pendingRestart",
-        "rejected"
-      ],
-      "title": "Config Patch — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -122,29 +86,6 @@ export const PAYLOAD_SCHEMA = {
         "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
       },
       "title": "Ext",
-      "type": "object"
-    },
-    "RejectedKey": {
-      "$anchor": "rejectedKey",
-      "additionalProperties": false,
-      "description": "A key a patch declined to apply, with the reason.",
-      "properties": {
-        "key": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "reason": {
-          "description": "Why the key was rejected — unknown key, wrong type, out-of-range, allowlist mismatch, etc.",
-          "maxLength": 1024,
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "key",
-        "reason"
-      ],
-      "title": "RejectedKey",
       "type": "object"
     }
   },
@@ -167,10 +108,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Config Patch — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -249,7 +190,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

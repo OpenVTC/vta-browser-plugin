@@ -67,44 +67,19 @@ export type Response = NotificationsRelayResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "ForwardedDocument": {
       "description": "The Trust Task document the relayer received, kept whole and exactly as received — proof included — never restated, re-serialised from a typed form, or re-signed: a notifications/notify/0.1 document, or a notifications/relay/0.1 document whose own `forwarded` carries the next layer in. Deliberately an opaque object, so that every member the originator signed — `issuedAt`, `expiresAt`, `threadId` and any other envelope member — survives every relay byte for byte. Its `recipient` MUST be this relay's `issuer`, because only the addressee of a notification may relay it (VTI-NTF-041). The recipient validates each layer as a document of its own `type`, to at most four relays in all (VTI-NTF-042).",
       "minProperties": 1,
       "title": "ForwardedDocument",
       "type": "object"
-    },
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Receipt of a relay the recipient verified, naming the innermost notification. The same whether the recipient held it, declined it under its acceptance policy, or relayed it on, and never saying which (VTI-NTF-023).",
-      "properties": {
-        "notificationId": {
-          "$ref": "#/$defs/NotificationId"
-        },
-        "revision": {
-          "description": "The revision of the innermost notification, echoed.",
-          "maximum": 1000000,
-          "minimum": 1,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "notificationId",
-        "revision"
-      ],
-      "title": "Notifications — Relay — response payload",
-      "type": "object"
-    },
-    "NotificationId": {
-      "description": "The originator's identifier for one notification, unique among the notifications that originator issues and the same in every document that carries it — retries, re-issued documents and relayed copies alike. It is the notification's idempotency key (VTI-NTF-021). Compared for equality only. An originator SHOULD make it unguessable and SHOULD NOT make it descriptive: it travels as far as the notification does.",
-      "maxLength": 256,
-      "minLength": 1,
-      "pattern": "^[A-Za-z0-9._~:-]+$",
-      "title": "NotificationId",
-      "type": "string"
     },
     "Ext": {
       "additionalProperties": true,
@@ -134,17 +109,11 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Notifications — Relay — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "ForwardedDocument": {
-      "description": "The Trust Task document the relayer received, kept whole and exactly as received — proof included — never restated, re-serialised from a typed form, or re-signed: a notifications/notify/0.1 document, or a notifications/relay/0.1 document whose own `forwarded` carries the next layer in. Deliberately an opaque object, so that every member the originator signed — `issuedAt`, `expiresAt`, `threadId` and any other envelope member — survives every relay byte for byte. Its `recipient` MUST be this relay's `issuer`, because only the addressee of a notification may relay it (VTI-NTF-041). The recipient validates each layer as a document of its own `type`, to at most four relays in all (VTI-NTF-042).",
-      "minProperties": 1,
-      "title": "ForwardedDocument",
-      "type": "object"
-    },
     "Response": {
       "$anchor": "response",
       "additionalProperties": false,
@@ -174,21 +143,11 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
       "pattern": "^[A-Za-z0-9._~:-]+$",
       "title": "NotificationId",
       "type": "string"
-    },
-    "Ext": {
-      "additionalProperties": true,
-      "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
-      "minProperties": 1,
-      "propertyNames": {
-        "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
-      },
-      "title": "Ext",
-      "type": "object"
     }
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's
@@ -203,6 +162,7 @@ export const SPEC = {
   isRecipientRequired: true,
   isIssuedAtRequired: true,
   payloadSchema: PAYLOAD_SCHEMA,
+  maxDocumentBytes: 98304,
 } as const;
 
 /**
@@ -217,4 +177,5 @@ export const RESPONSE_SPEC = {
   isRecipientRequired: true,
   isIssuedAtRequired: true,
   payloadSchema: RESPONSE_PAYLOAD_SCHEMA,
+  maxDocumentBytes: 4096,
 } as const;

@@ -109,8 +109,13 @@ export type Response = VTAApplicationStatePutManyResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Write": {
       "additionalProperties": false,
@@ -159,44 +164,6 @@ export const PAYLOAD_SCHEMA = {
       "title": "Write",
       "type": "object"
     },
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to vta/app-state/put-many in `independent` mode. Type https://trusttasks.org/spec/vta/app-state/put-many/1.1#response. A response is returned even when some writes conflicted, because the task did what it promised — applied each write on its own merits — and the per-record outcomes are the answer rather than the failure. An `atomic` batch that does not apply is a trust-task-error carrying vta/app-state/put-many:atomicBatchRejected, whose details carry the same per-record outcomes.",
-      "properties": {
-        "mode": {
-          "description": "The mode the maintainer applied, echoed so a caller relying on the default sees what it got.",
-          "enum": [
-            "independent",
-            "atomic"
-          ],
-          "type": "string"
-        },
-        "results": {
-          "description": "One result per requested write, in request order. Every write is accounted for.",
-          "items": {
-            "$ref": "#/$defs/WriteResult"
-          },
-          "maxItems": 64,
-          "minItems": 1,
-          "type": "array"
-        },
-        "highWatermark": {
-          "$ref": "#/$defs/Version",
-          "description": "The namespace's counter value after the batch. A writer that is also a sync consumer can adopt this instead of issuing a list call to discover where its own writes landed."
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext",
-          "description": "Ecosystem-defined extension members per SPEC.md §4.5.1."
-        }
-      },
-      "required": [
-        "mode",
-        "results"
-      ],
-      "title": "VTA Application State Put-Many — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -205,67 +172,6 @@ export const PAYLOAD_SCHEMA = {
         "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
       },
       "title": "Ext",
-      "type": "object"
-    },
-    "Version": {
-      "description": "A value of the namespace's monotonic write counter (see this schema's description). Server-assigned; a producer never chooses one.",
-      "minimum": 1,
-      "title": "Version",
-      "type": "integer"
-    },
-    "WriteResult": {
-      "additionalProperties": false,
-      "description": "The outcome of one write within a `vta/app-state/put-many` batch. Per-record rather than per-batch, because the default batch mode applies each write on its own merits: a caller flushing ten unrelated edits needs to know which one conflicted, not merely that something did.",
-      "properties": {
-        "key": {
-          "$ref": "#/$defs/Key"
-        },
-        "outcome": {
-          "description": "`written`: applied, and `version` carries the new value. `conflict`: `expectedVersion` did not match; `currentVersion`, `currentValue` and `currentDeleted` carry the maintainer's view so the caller can resolve without a re-read. `tooLarge`: the value exceeded the per-record cap; `limitBytes` and `actualBytes` say by how much. `notFound`: a `mergePatch` write named an address with no live record. `skipped`: atomic mode only — this write was not attempted because another in the batch failed.",
-          "enum": [
-            "written",
-            "conflict",
-            "tooLarge",
-            "notFound",
-            "skipped"
-          ],
-          "type": "string"
-        },
-        "version": {
-          "$ref": "#/$defs/Version",
-          "description": "The new version, on `written`."
-        },
-        "wasCreated": {
-          "description": "On `written`: true when no live record existed at the address beforehand.",
-          "type": "boolean"
-        },
-        "currentVersion": {
-          "$ref": "#/$defs/Version",
-          "description": "On `conflict`: the version the maintainer actually holds. Absent when the conflict is that no record exists (`expectedVersion` was positive and the address is empty)."
-        },
-        "currentValue": {
-          "description": "On `conflict`: the value the maintainer actually holds, returned WITH the rejection rather than left for the caller to re-read. A bare rejection has no fixed point under contention — between the rejection and the re-read the record can change again — so returning the winner's view removes the race rather than narrowing it. Absent when `currentDeleted` is true or no record exists."
-        },
-        "currentDeleted": {
-          "description": "On `conflict`: true when the address holds a tombstone rather than a live record.",
-          "type": "boolean"
-        },
-        "limitBytes": {
-          "description": "On `tooLarge`: the maintainer's per-record cap in bytes.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "actualBytes": {
-          "description": "On `tooLarge`: the size of the rejected value in bytes.",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "key",
-        "outcome"
-      ],
-      "title": "WriteResult",
       "type": "object"
     },
     "Key": {
@@ -336,58 +242,11 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA Application State Put-Many — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Write": {
-      "additionalProperties": false,
-      "description": "One write within the batch. Shaped exactly like a vta/app-state/put payload minus the context and namespace, which the batch supplies.",
-      "oneOf": [
-        {
-          "not": {
-            "required": [
-              "mergePatch"
-            ]
-          },
-          "required": [
-            "value"
-          ]
-        },
-        {
-          "not": {
-            "required": [
-              "value"
-            ]
-          },
-          "required": [
-            "mergePatch"
-          ]
-        }
-      ],
-      "properties": {
-        "key": {
-          "$ref": "#/$defs/Key"
-        },
-        "value": {
-          "description": "The complete new value, replacing whatever the record held. Any JSON value, including `null`. Mutually exclusive with `mergePatch`."
-        },
-        "mergePatch": {
-          "description": "An RFC 7386 JSON Merge Patch applied to the record's current value. Requires a live record at the address; otherwise this write's outcome is `notFound`. Mutually exclusive with `value`.",
-          "type": "object"
-        },
-        "expectedVersion": {
-          "$ref": "#/$defs/ExpectedVersion",
-          "description": "This write's own precondition, evaluated independently of every other write in the batch. A positive value requires the record to be at exactly that version; 0 requires that no live record exists."
-        }
-      },
-      "required": [
-        "key"
-      ],
-      "title": "Write",
-      "type": "object"
-    },
     "Response": {
       "$anchor": "response",
       "additionalProperties": false,
@@ -504,25 +363,11 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
       "pattern": "^[^\\u0000]+$",
       "title": "Key",
       "type": "string"
-    },
-    "ExpectedVersion": {
-      "description": "Optimistic-concurrency precondition on a write. A positive value requires that the record's current `version` equals it exactly. Zero means \"create only\" — the write applies only if no LIVE record exists at the address, which is what makes lease acquisition safe: without it two instances can each read \"absent\", each write, and each believe it won. A tombstone is not a live record, so `expectedVersion: 0` succeeds over one; the created record takes the namespace's next counter value, which is necessarily greater than the tombstone's.",
-      "minimum": 0,
-      "title": "ExpectedVersion",
-      "type": "integer"
-    },
-    "Namespace": {
-      "description": "Scopes one application's records within a context, so several tools can share a context without colliding — `openvtc`, `cnm`, an agent runtime. The maintainer MUST NOT interpret the value; it is an opaque partition name. Namespaces are first-come and unreserved, so an application SHOULD pick a stable, specific one: a future per-namespace ACL would grant on this exact string, which makes renaming a namespace a migration rather than an edit.",
-      "maxLength": 64,
-      "minLength": 1,
-      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
-      "title": "Namespace",
-      "type": "string"
     }
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's
