@@ -98,7 +98,6 @@ import {
 import {
   verifyDisclosureStepUp,
   disclosureApprovalPayload,
-  DISCLOSURE_APPROVE_RESPONSE_TYPE,
 } from "@openvtc/pnm-core/persona";
 import { webvhDidCreate, webvhServerList } from "@openvtc/pnm-core/webvh";
 import { parseRoomsKeysChanged } from "@openvtc/pnm-core/rooms";
@@ -5280,9 +5279,12 @@ async function doDisclosureStepUp(
   // is a denial. A prompt the holder never saw must not become an approval.
   if (decision?.approved !== true) return { ok: false, error: "user declined the step-up approval" };
 
-  // An ordinary Trust Task: the channel signs it as the holder with
-  // `assertionMethod`, which IS the gate the approve-response requires, so the
-  // payload carries no proof of its own.
+  // An ordinary Trust Task: the channel signs it as the holder, for the
+  // purpose its type decides — `assertionMethod` for 0.7, `authentication`
+  // for 0.8 — which IS the gate the approve-response requires, so the payload
+  // carries no proof of its own. The version is the one the agent's
+  // `expects` asked for, decided in `verifyDisclosureStepUp` before the
+  // prompt (0.7 when the refusal named none).
   await doRequestTask({
     target: OFFSCREEN_TARGET,
     type: OFFSCREEN_REQUEST_TASK,
@@ -5290,7 +5292,7 @@ async function doDisclosureStepUp(
     ...(req.restBaseUrl !== undefined ? { restBaseUrl: req.restBaseUrl } : {}),
     origin: req.origin,
     params: {
-      type: DISCLOSURE_APPROVE_RESPONSE_TYPE,
+      type: verified.responseType,
       payload: disclosureApprovalPayload(verified.request, true) as unknown as Record<
         string,
         unknown
@@ -5329,6 +5331,9 @@ async function doApproveSessionStepUp(
   // lapses on its TTL. The page sends the signed approve-response itself.
   const outcome = await performRpStepUp({
     approveRequest: req.params.approveRequest,
+    // Which version answers it — the RP's own list, read in core; absent
+    // means 0.7.
+    ...(req.params.expects !== undefined ? { expects: req.params.expects } : {}),
     signing,
     rpDid: req.params.rpDid,
     // The enrolled set plus the RP this origin signed in to: signing in is

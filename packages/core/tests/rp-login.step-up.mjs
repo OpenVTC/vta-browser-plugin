@@ -17,12 +17,14 @@ import {
   verifyTrustTaskProof,
   generateSigningIdentity,
   signTrustTask,
+  stepUpApproveResponseTypeFor,
 } from "../dist/index.js";
 
 const TT = "https://trusttasks.org/spec/";
 const APPROVE_REQUEST_05 = `${TT}auth/step-up/approve-request/0.5`;
 const APPROVE_REQUEST_02 = `${TT}auth/step-up/approve-request/0.2`;
 const APPROVE_RESPONSE_07 = `${TT}auth/step-up/approve-response/0.7`;
+const APPROVE_RESPONSE_08 = `${TT}auth/step-up/approve-response/0.8`;
 
 const RP = generateSigningIdentity(); // the control plane — enrolled
 const STRANGER = generateSigningIdentity(); // not enrolled
@@ -338,5 +340,121 @@ test("performRpStepUp: the wallet's own key cannot answer a persona session's st
   });
   assert.equal(res.ok, false);
   assert.match(res.error, /not this wallet/);
+  assert.equal(prompted, false);
+});
+
+// ── Which approve-response version answers (VTI-KEY-089) ────────────────────
+//
+// 0.8 is 0.7's payload with the approver's proof made for `authentication`.
+// The relying party says which it takes in the hold's `expects`; the wallet
+// answers that version, 0.7 when it names none (the did-hosting control plane
+// accepts only 0.7), and never downgrades a request naming 0.8.
+
+test("stepUpApproveResponseTypeFor: absent is 0.7, 0.8 wins whenever named, others are refused", () => {
+  assert.equal(stepUpApproveResponseTypeFor(undefined), APPROVE_RESPONSE_07);
+  assert.equal(stepUpApproveResponseTypeFor([APPROVE_RESPONSE_07]), APPROVE_RESPONSE_07);
+  assert.equal(stepUpApproveResponseTypeFor([{ typeUri: APPROVE_RESPONSE_07, hint: {} }]), APPROVE_RESPONSE_07);
+  assert.equal(stepUpApproveResponseTypeFor([APPROVE_RESPONSE_08]), APPROVE_RESPONSE_08);
+  // Never downgraded, in either order.
+  assert.equal(stepUpApproveResponseTypeFor([APPROVE_RESPONSE_07, APPROVE_RESPONSE_08]), APPROVE_RESPONSE_08);
+  assert.equal(
+    stepUpApproveResponseTypeFor([{ typeUri: APPROVE_RESPONSE_08 }, { typeUri: APPROVE_RESPONSE_07 }]),
+    APPROVE_RESPONSE_08,
+  );
+  assert.equal(stepUpApproveResponseTypeFor([`${APPROVE_RESPONSE_08}#request`]), APPROVE_RESPONSE_08);
+  for (const bad of [
+    [`${TT}auth/step-up/approve-response/0.9`],
+    [`${TT}auth/step-up/approve-response/0.6`],
+    [`${APPROVE_RESPONSE_08}#response`],
+    [`${TT}acl/grant/0.3`],
+    [],
+    "0.8",
+    { typeUri: APPROVE_RESPONSE_08 },
+    null,
+  ]) {
+    assert.throws(() => stepUpApproveResponseTypeFor(bad), /refused/, JSON.stringify(bad));
+  }
+});
+
+test("buildStepUpApproval: a 0.8 answer is signed for authentication, never assertionMethod", async () => {
+  const holder = generateSigningIdentity();
+  const request = { subject: holder.did, sessionId: SESSION, challenge: "c".repeat(64) };
+  const doc = await buildStepUpApproval({
+    signing: holder,
+    rpDid: RP.did,
+    request,
+    approved: true,
+    responseType: APPROVE_RESPONSE_08,
+  });
+  assert.equal(doc.type, APPROVE_RESPONSE_08);
+  assert.deepEqual(doc.payload, { ...request, decision: "approved" });
+  assert.equal(doc.proof.proofPurpose, "authentication");
+  const ok = await verifyTrustTaskProof(doc, { expectedProofPurpose: "authentication" });
+  assert.equal(ok.verified, true, ok.reason);
+  const wrong = await verifyTrustTaskProof(doc, { expectedProofPurpose: "assertionMethod" });
+  assert.equal(wrong.verified, false);
+});
+
+test("buildStepUpApproval: a version no relying party asked about is not minted", async () => {
+  const holder = generateSigningIdentity();
+  await assert.rejects(
+    buildStepUpApproval({
+      signing: holder,
+      rpDid: RP.did,
+      request: { subject: holder.did, sessionId: SESSION, challenge: "c".repeat(64) },
+      approved: true,
+      responseType: `${TT}auth/step-up/approve-response/0.9`,
+    }),
+    /cannot answer a step-up/,
+  );
+});
+
+test("performRpStepUp: a request expecting 0.7 is answered 0.7, for assertionMethod", async () => {
+  const holder = generateSigningIdentity();
+  const res = await performRpStepUp({
+    ...args(holder, await approveRequest(holder), { expects: [{ typeUri: APPROVE_RESPONSE_07 }] }),
+    requestConsent: async () => true,
+  });
+  assert.equal(res.ok, true, res.ok ? undefined : res.error);
+  assert.equal(res.approveResponse.type, APPROVE_RESPONSE_07);
+  const proof = await verifyTrustTaskProof(res.approveResponse, { expectedProofPurpose: "assertionMethod" });
+  assert.equal(proof.verified, true, proof.reason);
+});
+
+test("performRpStepUp: a request expecting 0.8 is answered 0.8, signed under authentication", async () => {
+  const persona = generateSigningIdentity();
+  const asked = [];
+  const res = await performRpStepUp({
+    ...args(persona, await approveRequest(persona), {
+      expects: [{ typeUri: APPROVE_RESPONSE_07 }, { typeUri: APPROVE_RESPONSE_08 }],
+    }),
+    signing: personaSigner(persona, asked),
+    requestConsent: async () => true,
+  });
+  assert.equal(res.ok, true, res.ok ? undefined : res.error);
+  assert.deepEqual(asked, ["authentication"]);
+  const doc = res.approveResponse;
+  assert.equal(doc.type, APPROVE_RESPONSE_08);
+  assert.equal(doc.issuer, persona.did);
+  const proof = await verifyTrustTaskProof(doc, { expectedProofPurpose: "authentication" });
+  assert.equal(proof.verified, true, proof.reason);
+  assert.equal(proof.signer, persona.did);
+});
+
+test("performRpStepUp: a request expecting an unknown version is refused before the human is asked", async () => {
+  const holder = generateSigningIdentity();
+  let prompted = false;
+  const res = await performRpStepUp({
+    ...args(holder, await approveRequest(holder), {
+      expects: [{ typeUri: `${TT}auth/step-up/approve-response/0.9` }],
+    }),
+    requestConsent: async () => {
+      prompted = true;
+      return true;
+    },
+  });
+  assert.equal(res.ok, false);
+  assert.equal(res.declined, false);
+  assert.match(res.error, /approve-response\/0\.9/);
   assert.equal(prompted, false);
 });

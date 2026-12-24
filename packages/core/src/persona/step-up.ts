@@ -41,8 +41,10 @@
 import { VtaClientError } from "../vta/errors.js";
 import {
   buildStepUpApproval,
+  stepUpApproveResponseTypeFor,
   verifyStepUpApproveRequest,
   type StepUpApproveRequest,
+  type StepUpApproveResponseType,
 } from "../vta/step-up.js";
 import type { SigningIdentity } from "../siop/self-issued.js";
 import type { TrustTask } from "../vta/protocol.js";
@@ -107,6 +109,16 @@ export interface DisclosureStepUpRequired {
    * reason includes the list of attributes about to leave.
    */
   unverifiedApproveRequest: Record<string, unknown>;
+  /**
+   * The approve-response versions the agent expects, from the refusal's
+   * `details.expects` (`{ typeUri, reason }` entries), **unverified** and
+   * absent when the agent named none. Read by {@link verifyDisclosureStepUp}
+   * through `stepUpApproveResponseTypeFor`: 0.8 whenever named, 0.7 when
+   * absent, a refusal otherwise. Unsigned, and it needs no signature: it picks
+   * only which of the two versions the agent accepts the answer takes, and
+   * the answer's proof purpose follows that version.
+   */
+  expects?: unknown;
 }
 
 /** What the agent says this approval would release. Read only from the
@@ -132,6 +144,9 @@ export type VerifyDisclosureStepUpResult =
       context: DisclosureApprovalContext;
       /** The proven signer. */
       issuer: string;
+      /** The approve-response version that answers it — what the refusal's
+       *  `expects` asked for, 0.7 when it named none. */
+      responseType: StepUpApproveResponseType;
     }
   | { ok: false; reason: string };
 
@@ -180,10 +195,12 @@ export function disclosureStepUpFrom(
     previewId,
     previewRetained: d.previewRetained === true,
     unverifiedApproveRequest: req as Record<string, unknown>,
+    ...(d.expects !== undefined ? { expects: d.expects } : {}),
   };
 }
 
-/** Payload of the `approve-response/0.7` that answers a disclosure step-up. */
+/** Payload of the `approve-response` (0.7 or 0.8) that answers a disclosure
+ *  step-up — the same in both versions. */
 export interface DisclosureApprovalPayload {
   subject: string;
   sessionId: string;
@@ -219,8 +236,10 @@ export function disclosureApprovalPayload(
   };
 }
 
-/** `auth/step-up/approve-response/0.7` — the version the agent serves, which
- *  can be answered `recorded`: what a bound disclosure approval must be. */
+/** `auth/step-up/approve-response/0.7` — the version a disclosure step-up is
+ *  answered with when the refusal names none (an agent from before
+ *  `details.expects`). Both 0.7 and 0.8 can be answered `recorded`: what a
+ *  bound disclosure approval must be. Use the verified `responseType`. */
 export const DISCLOSURE_APPROVE_RESPONSE_TYPE = APPROVE_RESPONSE_TYPE;
 
 export interface VerifyDisclosureStepUpOptions {
@@ -247,6 +266,16 @@ export async function verifyDisclosureStepUp(
 ): Promise<VerifyDisclosureStepUpResult> {
   const verified = await verifyStepUpApproveRequest(refusal.unverifiedApproveRequest, opts);
   if (!verified.ok) return verified;
+
+  // Decided before anything reaches the holder: an agent expecting only a
+  // version this wallet cannot make would refuse the answer after they
+  // approved.
+  let responseType: StepUpApproveResponseType;
+  try {
+    responseType = stepUpApproveResponseTypeFor(refusal.expects);
+  } catch (e) {
+    return { ok: false, reason: (e as Error).message };
+  }
 
   const payload = (refusal.unverifiedApproveRequest.payload ?? {}) as {
     ext?: Record<string, unknown>;
@@ -288,6 +317,7 @@ export async function verifyDisclosureStepUp(
     ok: true,
     request: verified.request,
     issuer: verified.issuer,
+    responseType,
     context: {
       claimTypes,
       ...(typeof ctx.summary === "string" ? { summary: ctx.summary } : {}),
@@ -305,17 +335,19 @@ export async function verifyDisclosureStepUp(
  * for it. `request` must come from {@link verifyDisclosureStepUp}, never from
  * the refusal directly.
  *
- * **Minted as `0.7`, which can answer `recorded` — the whole point of this
- * call existing.** The
+ * **Minted as `0.7` or `0.8`, both of which can answer `recorded` — the whole
+ * point of this call existing.** The
  * approval is bound to one `previewId`, so the honest acknowledgement is
  * `recorded` — applied to that disclosure, elevating nothing. An approval sent
  * as 0.2 is answered `elevated`, and the session then satisfies unrelated
  * step-up gates for its window on the strength of a decision the holder made
  * about a card number.
  *
- * The agent serves 0.7 and nothing older (0.3 introduced `recorded`, VTI
- * #1316; 0.4 and 0.6 were dropped in VTI #2346), and the did-hosting control
- * plane `rp-login` answers cuts over to 0.7 with it: one builder, one version.
+ * The agent serves 0.7 and 0.8 and nothing older (0.3 introduced `recorded`,
+ * VTI #1316; 0.4 and 0.6 were dropped in VTI #2346), and names both in its
+ * refusal's `details.expects`. Pass `responseType` from
+ * {@link verifyDisclosureStepUp}: 0.8 when the agent named it, signed for
+ * `authentication` (VTI-KEY-089); 0.7 when the refusal named nothing.
  */
 export async function approveDisclosureStepUp(args: {
   signing: SigningIdentity;
@@ -324,6 +356,8 @@ export async function approveDisclosureStepUp(args: {
   request: StepUpApproveRequest;
   approved: boolean;
   deniedReason?: string;
+  /** {@link verifyDisclosureStepUp}'s `responseType`. Defaults to 0.7. */
+  responseType?: StepUpApproveResponseType;
 }): Promise<TrustTask<unknown> & { proof?: unknown }> {
   return buildStepUpApproval({
     signing: args.signing,
@@ -331,5 +365,6 @@ export async function approveDisclosureStepUp(args: {
     request: args.request,
     approved: args.approved,
     ...(args.deniedReason !== undefined ? { deniedReason: args.deniedReason } : {}),
+    ...(args.responseType !== undefined ? { responseType: args.responseType } : {}),
   });
 }

@@ -301,7 +301,8 @@ consent surface that opens its own window — the disclosure prompt did, with no
   version per slug**, which makes the no-folds rule structural: importing a
   second version means moving the pin (`trust-tasks add <slug>/<M.N>`, then
   `npm run tasks:generate -w @openvtc/pnm-core`). **One recorded exception:
-  the approval versions wallet sign-in negotiates.** There are two current
+  approval versions the counterparty decides — those wallet sign-in
+  negotiates, and the step-up answer.** There are two current
   `auth/oob` exchanges, and which one a sign-in uses depends on both parties.
   The attested exchange (claim 0.2, prove 0.3, identify 0.1, respond 0.3,
   grant 0.3, through `vault/sign-trust-task/0.2` with a
@@ -316,8 +317,17 @@ consent surface that opens its own window — the disclosure prompt did, with no
   `trust-tasks update`). The claim starts in the exchange the identity's DID
   document suggests (`separatesKeysByRole`, `oobExchangeFor`), and moves to
   the operational one with a fresh `K_a` when the community refuses an
-  attested claim as `unsupportedVersion`. `check-task-versions.mjs` names
-  these slugs; no other slug gets a second version by analogy. `tests/specs.generated.mjs`
+  attested claim as `unsupportedVersion`. **And `auth/step-up/approve-response`
+  (`["0.7", "0.8"]`)**: a step-up is answered at the version the relying party
+  expects (`stepUpApproveResponseTypeFor`, the hold's `expects`) — 0.8, signed
+  for `authentication` (VTI-KEY-089), whenever it is named, never downgraded;
+  0.7 (`assertionMethod`) when the request names no version, because the
+  did-hosting control plane accepts only 0.7 and the wallet's `rp-login`
+  step-up answers it. The VTA's disclosure refusal names both in
+  `details.expects`. The VTC step-up link has no `expects`: its version is
+  the `requests/show` version's (show 0.1 → 0.7), so pinning show 0.2, which
+  fixes 0.8, is one entry in `ANSWER_FOR_SHOW` (`vtc/step-up-handoff.ts`). `check-task-versions.mjs` names these slugs; no other
+  slug gets a second version by analogy. `tests/specs.generated.mjs`
   regenerates into a temp directory and fails on any drift or hand edit.
   `trust-tasks list` shows which pins the registry has superseded; check what
   the counterparty serves before moving one, since the registry can run ahead

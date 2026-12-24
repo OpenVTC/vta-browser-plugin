@@ -37,6 +37,7 @@ import type { Payload as ApproverAttestPayload } from "../specs/auth/step-up/app
 import { TYPE_URI as ATTEST_0_1 } from "../specs/auth/step-up/approver/attest/0.1/payload.js";
 import type { Payload as StepUpApproverRequest } from "../specs/auth/step-up/approve-request/0.5/payload.js";
 import { TYPE_URI as APPROVE_RESPONSE_0_7 } from "../specs/auth/step-up/approve-response/0.7/payload.js";
+import { TYPE_URI as APPROVE_RESPONSE_0_8 } from "../specs/auth/step-up/approve-response/0.8/payload.js";
 import type { SigningIdentity } from "../siop/self-issued.js";
 import { taskConsentWireDigest, vtcStepUpBoundTo } from "./domain-digest.js";
 import { signTrustTask, type TrustTaskEnvelope } from "./sign.js";
@@ -44,10 +45,14 @@ import { signTrustTask, type TrustTaskEnvelope } from "./sign.js";
 /** `auth/step-up/approver/attest/0.1`. */
 export const APPROVER_ATTEST_TYPE = ATTEST_0_1;
 
-/** The `auth/step-up/approve-response` type that carries `approverSigned`
- *  evidence — whichever version `trust-tasks.lock` pins, so a pin move needs
- *  no rename here or in any consumer. */
-export const APPROVER_RESPONSE_TYPE = APPROVE_RESPONSE_0_7;
+/** The `auth/step-up/approve-response` types that may carry `approverSigned`
+ *  evidence — the versions `trust-tasks.lock` pins, so a pin move needs no
+ *  rename here or in any consumer. Two, because the relying party chooses:
+ *  0.7 (the subject's proof for `assertionMethod`) or 0.8 (for
+ *  `authentication`, VTI-KEY-089). The page builds the answer at the version
+ *  the hold's `expects` named; the wallet signs it for the purpose that
+ *  version's type decides (`proofPurposeForDocumentType`). */
+export const APPROVER_RESPONSE_TYPES: readonly string[] = [APPROVE_RESPONSE_0_7, APPROVE_RESPONSE_0_8];
 
 /** attest/0.1's payload, from the generated bindings. */
 export type { ApproverAttestPayload };

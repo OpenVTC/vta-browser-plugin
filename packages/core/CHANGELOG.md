@@ -10,6 +10,18 @@ For history before this file, see `git log` on `packages/core`.
 
 ### Added
 
+- **A step-up is answered with `auth/step-up/approve-response` 0.8 when the
+  relying party asks for it (VTI-KEY-089).** `stepUpApproveResponseTypeFor`
+  reads the hold's `expects`: 0.8 whenever it is named — signed for
+  `authentication`, never downgraded — 0.7 when it names nothing (the
+  did-hosting control plane accepts only 0.7), and a refusal, before the human
+  is asked, when it names neither. `performRpStepUp` / `verifyRpStepUpRequest`
+  take `expects`; `buildStepUpApproval` takes `responseType` and signs for the
+  purpose that version's type decides. A disclosure step-up reads the agent's
+  `details.expects` the same way (`DisclosureStepUpRequired.expects`,
+  `verifyDisclosureStepUp`'s `responseType`, `approveDisclosureStepUp`'s
+  `responseType`). The lock pins approve-response at 0.7 and 0.8 (the
+  recorded multi-version exception).
 - **`writeMessageAsMember`** writes a chat message to a room as the member:
   the text with no `title`, plus `kind: "message"` and `writtenAt` where the
   room's profile lists them (`MESSAGE_KIND`). A room listing neither takes it
@@ -29,6 +41,8 @@ For history before this file, see `git log` on `packages/core`.
 
 ### Changed
 
+- **Breaking:** `APPROVER_RESPONSE_TYPE` is now `APPROVER_RESPONSE_TYPES`, the
+  approve-response versions (0.7 and 0.8) an `approverSigned` answer may take.
 - **`@openvtc/vti-didcomm-js` 0.17.0** (SEC-4254). Its `net-guard` is now a
   port of `affinidi-net-guard` 0.1.4: `192.88.99.0/24`, `100:0:0:1::/64` and
   IPv6 outside `2000::/3` are refused. `isPublicHost` keeps its stricter IPv6

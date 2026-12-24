@@ -3,7 +3,7 @@
 //   - every approver call is held to the relying party the origin is pinned to,
 //     so a page can neither read another community's approver DID nor have one
 //     sign for another community;
-//   - the approve-response 0.7 around a statement is signable only when it
+//   - the approve-response (0.7 or 0.8) around a statement is signable only when it
 //     carries, unchanged, the statement this wallet issued to this origin, for
 //     the same subject, challenge and relying party, signed as the subject;
 //   - the operation is rendered so nothing in it can hide;
@@ -18,7 +18,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import {
-  APPROVE_RESPONSE,
+  APPROVE_RESPONSE_TYPES,
   TASK_CONSENT_DECISION_0_2,
   approverGestureBinding,
   approverResponseRefusal,
@@ -74,6 +74,9 @@ const issued = (over: Partial<IssuedApproverStatement> = {}): IssuedApproverStat
   ...over,
 });
 
+const APPROVE_RESPONSE = "https://trusttasks.org/spec/auth/step-up/approve-response/0.7";
+const APPROVE_RESPONSE_08 = "https://trusttasks.org/spec/auth/step-up/approve-response/0.8";
+
 const envelope = (over: Record<string, unknown> = {}, payload: Record<string, unknown> = {}) => ({
   id: "urn:uuid:outer",
   type: APPROVE_RESPONSE,
@@ -104,8 +107,20 @@ test("an approver-signed approve-response at another version is routed here and 
   assert.equal(isApproverSignedResponse(other), true);
   const why = approverResponseRefusal(other, issued(), ORIGIN, SUBJECT) ?? "";
   assert.match(why, /approve-response\/0\.6/);
-  assert.ok(why.includes(APPROVE_RESPONSE), "names the version the wallet signs");
+  for (const v of APPROVE_RESPONSE_TYPES) assert.ok(why.includes(v), `names ${v}, a version the wallet signs`);
   assert.doesNotMatch(why, /approveSessionStepUp/);
+});
+
+test("the wallet speaks approve-response 0.7 and 0.8, and an 0.8 answer is signable like a 0.7 one", () => {
+  // 0.8 (VTI-KEY-089) is 0.7's payload with the subject's proof made for
+  // `authentication`; the page builds whichever the hold's `expects` named,
+  // and doSignTrustTask signs it for the purpose its type decides.
+  assert.deepEqual([...APPROVE_RESPONSE_TYPES], [APPROVE_RESPONSE, APPROVE_RESPONSE_08]);
+  const e = envelope({ type: APPROVE_RESPONSE_08 });
+  assert.equal(isApproverSignedResponse(e), true);
+  assert.equal(approverResponseRefusal(e, issued(), ORIGIN, SUBJECT), null);
+  // The same checks hold: another page's statement is still refused.
+  assert.match(approverResponseRefusal(e, issued({ origin: "https://evil.example" }), ORIGIN, SUBJECT) ?? "", /another page/);
 });
 
 test("only an approve-response claiming approverSigned evidence takes the approver route", () => {

@@ -1822,6 +1822,9 @@ async function runDisclosureStepUp(
       previewId: refusal.previewId,
       previewRetained: refusal.previewRetained,
       unverifiedApproveRequest: refusal.unverifiedApproveRequest,
+      // Which approve-response version the agent expects; absent from an
+      // agent that names none, which is then answered 0.7.
+      ...(refusal.expects !== undefined ? { expects: refusal.expects } : {}),
     },
   };
   const result = (await chrome.runtime.sendMessage(ask)) as
