@@ -36,6 +36,7 @@ import {
   TYPE_URI as KEYS_SIGN_DOCUMENT,
   RESPONSE_TYPE_URI as KEYS_SIGN_DOCUMENT_RESPONSE,
 } from "../specs/keys/sign-document/0.1/payload.js";
+import { generalSignerRefusal } from "../trust-tasks/signing-class.js";
 import { ED25519, selectKey } from "../did/vm-key.js";
 import type { TrustTaskSender } from "../vta/channel.js";
 import { buildTrustTask } from "../vta/trust-task.js";
@@ -393,6 +394,10 @@ export async function agentSignCard(
   card: Record<string, unknown>,
   memberDid: string,
 ): Promise<Record<string, unknown>> {
+  // A card is not a Trust Task, so the VTA's signing classification never
+  // refuses it; checked anyway, so this door is never handed one it would.
+  const refusal = generalSignerRefusal(card);
+  if (refusal) throw refusal;
   const res = await sender.send<{ document?: unknown; signerDid?: unknown }>(
     buildTrustTask(
       KEYS_SIGN_DOCUMENT,

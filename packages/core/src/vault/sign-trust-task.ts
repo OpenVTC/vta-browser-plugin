@@ -24,6 +24,7 @@ import type { RemoteDidcommEndpoint } from "../vta/didcomm.js";
 import { RestChannel, type RestChannelOptions } from "../vta/rest-channel.js";
 import { buildTrustTask } from "../vta/trust-task.js";
 import type { TrustTaskEnvelope } from "../trust-tasks/sign.js";
+import { SIGN_USER_VERIFICATION_REQUIRED, SigningDoorError, vaultSigningDoor } from "../trust-tasks/signing-class.js";
 
 import {
   TYPE_URI as TASK_VAULT_SIGN_TRUST_TASK,
@@ -67,14 +68,40 @@ export interface VaultSignTrustTaskResponse {
 }
 
 /**
+ * Why 0.2 must not be asked to sign `unsignedEnvelope`, or `null`: the VTA's
+ * signing classification (VTI-KEY-089, `vault/sign-trust-task/0.4` item 7a,
+ * `trust-tasks/signing-class.ts`) sends an approving `approve-response` or
+ * `task-consent/decision` — and a declining one of a version signed for
+ * `authentication` — to 0.4, and no vault door signs a type the member signs on
+ * their own device.
+ */
+export function vaultSignTrustTaskV02Refusal(unsignedEnvelope: unknown): SigningDoorError | null {
+  const door = vaultSigningDoor(unsignedEnvelope);
+  if (door.door === "0.2") return null;
+  if (door.door === "refused") return new SigningDoorError(door.code, `vault/sign-trust-task: ${door.reason}`);
+  const type = String((unsignedEnvelope as { type?: unknown }).type);
+  return new SigningDoorError(
+    SIGN_USER_VERIFICATION_REQUIRED,
+    `vault/sign-trust-task: ${type} is an approval the agent signs only through vault/sign-trust-task/0.4` +
+      (door.userVerification ? ", on the principal's user verification (item 7a)" : ""),
+  );
+}
+
+/**
  * Ask the VTA to sign a Trust Task envelope as the principal of a
  * vault entry. The returned `signedEnvelope` is byte-identical to
  * the input except for the attached `proof` field.
+ *
+ * Throws a {@link SigningDoorError} before anything is sent for a document 0.2
+ * does not sign ({@link vaultSignTrustTaskV02Refusal}); sign an approval with
+ * `vaultSignApproval` instead.
  */
 export async function vaultSignTrustTask(
   channel: TrustTaskSender,
   opts: VaultSignTrustTaskOptions,
 ): Promise<VaultSignTrustTaskResponse> {
+  const refusal = vaultSignTrustTaskV02Refusal(opts.unsignedEnvelope);
+  if (refusal) throw refusal;
   const envelope = buildTrustTask(
     TASK_VAULT_SIGN_TRUST_TASK,
     { entryId: opts.entryId, unsignedEnvelope: opts.unsignedEnvelope },
