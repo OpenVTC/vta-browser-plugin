@@ -324,9 +324,19 @@ consent surface that opens its own window — the disclosure prompt did, with no
   0.7 (`assertionMethod`) when the request names no version, because the
   did-hosting control plane accepts only 0.7 and the wallet's `rp-login`
   step-up answers it. The VTA's disclosure refusal names both in
-  `details.expects`. The VTC step-up link has no `expects`: its version is
-  the `requests/show` version's (show 0.1 → 0.7), so pinning show 0.2, which
-  fixes 0.8, is one entry in `ANSWER_FOR_SHOW` (`vtc/step-up-handoff.ts`). `check-task-versions.mjs` names these slugs; no other
+  `details.expects`. **And the VTC step-up link (`["0.1", "0.2"]` for
+  `auth/step-up/requests/show`, `["0.5", "0.7"]` for
+  `auth/step-up/approve-request`)**: the link carries no `expects` and no show
+  version, so the wallet reads with show 0.2 and, only when the community
+  refuses that as `unsupportedVersion` / `unsupportedType`, again with 0.1 as
+  the same identity (VTI-LNK-129; `requests/show:notFound` is final). Each
+  show version fixes the approve-request it returns and the answer
+  (`READING` in `vtc/step-up-handoff.ts`, `stepUpAnswerTypeFor`): show 0.1 →
+  request 0.5, answer 0.7; show 0.2 → request 0.7, answer 0.8 — or 0.7 for a
+  level-1 subject whose document lists no `authentication` key (producer
+  item 5), which the link flow never meets, because a 0.2 read is answered
+  only to the subject's `authentication` proof. Retire 0.1 of both once the
+  VTCs drop show 0.1. `check-task-versions.mjs` names these slugs; no other
   slug gets a second version by analogy. `tests/specs.generated.mjs`
   regenerates into a temp directory and fails on any drift or hand edit.
   `trust-tasks list` shows which pins the registry has superseded; check what

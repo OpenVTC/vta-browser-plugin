@@ -101,8 +101,8 @@ const NOT_IN_SDK = [
     prefix: "https://trusttasks.org/spec/auth/step-up/requests/show/",
     why:
       "A step-up handed to the person by a trigger link (vtc/step-up-handoff.ts, " +
-      "VTI-LNK-129): the wallet reads the step-up from the community's VTC with a key " +
-      "made for the read. The VTC, not the VTA, is the counterparty, so vta-sdk carries " +
+      "VTI-LNK-129): the wallet reads the step-up from the community's VTC as the step-up's " +
+      "subject, at 0.2 or 0.1. The VTC, not the VTA, is the counterparty, so vta-sdk carries " +
       "no constant for it.",
   },
   {

@@ -133,10 +133,14 @@ sign-in window). `background.ts::runStepUpLink` drives it:
    `step-up-identity-choice.tsx`, the labels the wallet's own records hold)
    and reads again with that `entryId`, held to the identities offered
    (VTI-LNK-129). Then its DID document resolved and verified;
-   `auth/step-up/requests/show/0.1` **issued by that identity and signed by
+   `auth/step-up/requests/show/0.2` **issued by that identity and signed by
    the agent as it** (`signTaskAsEntry`, `authentication`, checked unchanged
    by `assertSignedAsSent`), with the handle
-   (`core/vtc/step-up-handoff.ts`). Never a key made for the read: the
+   (`core/vtc/step-up-handoff.ts`). Only a refusal of that version or type
+   (`unsupportedVersion`, `unsupportedType`, `isUnservedShowRefusal`) sends
+   the same read again as `requests/show/0.1`, as the same identity; the
+   returned request must be the approve-request version the show version
+   returns (0.7 for show 0.2, 0.5 for 0.1). Never a key made for the read: the
    community answers a handle only to a reading signed by its step-up's
    subject, and refuses any other as an unknown handle without spending it
    (VTI-LNK-126), so a fresh key would never be answered — and one that
@@ -151,9 +155,11 @@ sign-in window). `background.ts::runStepUpLink` drives it:
    identity from the wallet's own record, the reason labelled as signed by the
    community) and `sign-step-up` as `approveStepUp`. There is no page and no
    origin pin: the audience is the community the read came from.
-3. `answer`: the approve-response, signed by the agent as the subject
-   (`signTaskAsEntry`, purpose from `proofPurposeForDocumentType`), posted to
-   the community. Never back to whoever made the link.
+3. `answer`: the approve-response at the version the show version fixes —
+   0.8 (`authentication`) for show 0.2, 0.7 (`assertionMethod`) for 0.1 —
+   signed by the agent as the subject (`signTaskAsEntry`, purpose from
+   `proofPurposeForDocumentType`), posted to the community. Never back to
+   whoever made the link.
 
 The outcome is a notification, since the popup closes when the prompt opens.
 
@@ -162,7 +168,9 @@ what is being approved; reading a step-up for a community not in the records;
 signing the read with anything but the identity the records hold there
 (`newApproverKey`, a holder key, a session key); picking among several
 identities for the person, or trying the next after a refusal;
-skipping the binding recompute; answering through anything but the
+skipping the binding recompute; falling back to show 0.1 on
+`requests/show:notFound` (the handle's refusal is final), or reading at a
+show version outside `READING`; answering through anything but the
 community's own endpoint; or letting a page send `RUNTIME_PASTED_LINK`.
 `core/tests/vtc.step-up-handoff.mjs` and `extension/tests/step-up-flows.test.mts`
 pin these.

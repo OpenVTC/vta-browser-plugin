@@ -10,6 +10,21 @@ For history before this file, see `git log` on `packages/core`.
 
 ### Added
 
+- **A step-up link is read with `auth/step-up/requests/show/0.2` and answered
+  with approve-response 0.8 (VTI-LNK-129, VTI-KEY-089).** `buildStepUpShow`
+  and `checkStepUpShown` take the show version (0.2 unless given);
+  `checkStepUpShown` requires the approve-request version that show version
+  returns (0.7 for 0.2, 0.5 for 0.1) and records it as `ShownStepUp.show`.
+  `stepUpAnswerTypeFor(show, subjectDocument?)` gives the answer: show 0.1 →
+  0.7, show 0.2 → 0.8, or 0.7 for a level-1 subject whose document lists no
+  `authentication` key (show 0.2 producer item 5); `buildStepUpAnswer` takes
+  the subject's document for that. An unknown show version throws before
+  anything is sent or asked. `STEP_UP_SHOW_TYPES` (0.2, then 0.1) and
+  `isUnservedShowRefusal` (`unsupportedVersion` / `unsupportedType`, never
+  `requests/show:notFound`) let a reader fall back to 0.1 at a community that
+  does not answer 0.2. The lock pins `requests/show` at 0.1 and 0.2 and
+  `approve-request` at 0.5 and 0.7.
+
 - **A step-up is answered with `auth/step-up/approve-response` 0.8 when the
   relying party asks for it (VTI-KEY-089).** `stepUpApproveResponseTypeFor`
   reads the hold's `expects`: 0.8 whenever it is named — signed for
@@ -367,6 +382,12 @@ For history before this file, see `git log` on `packages/core`.
   everything.** `[]` is the agent's instruction to clear a narrowing, and a
   list of additive names alone narrows nothing either. `narrowingToSend` refuses
   it rather than widening the entry to its whole role.
+
+### Removed
+
+- `STEP_UP_REQUESTS_SHOW_TYPE` and `STEP_UP_APPROVE_RESPONSE_TYPE`, each one
+  version: use `STEP_UP_REQUESTS_SHOW_0_1` / `STEP_UP_REQUESTS_SHOW_0_2` and
+  `stepUpAnswerTypeFor`.
 
 ## [0.9.1] - 2026-09-07
 

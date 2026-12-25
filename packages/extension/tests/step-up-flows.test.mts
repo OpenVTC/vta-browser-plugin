@@ -7,7 +7,10 @@
 // community's signed request to the subject, bound to the returned operation;
 // a subject the wallet holds no identity for there stops the flow; the answer
 // is signed by the agent as the subject and sent to the community, never
-// anywhere else; a spent handle reads as an expired code.
+// anywhere else; a spent handle reads as an expired code. The read is show
+// 0.2, answered with approve-response 0.8 for `authentication`; a community
+// that refuses 0.2 as a version or type it does not serve is read again at
+// 0.1 as the same identity and answered with 0.7 (VTI-LNK-129).
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -29,9 +32,16 @@ const HANDLE = "Hk2pQ9xV4mT7rW1sZ8yN3A";
 const NOW = Date.now();
 const LINK = `https://link.trustoverip.org/t#_from=${VTC}&_id=${HANDLE}&_exp=${Math.floor(NOW / 1000) + 200}&_type=/vti/flow/step-up/0.1`;
 const ALICE = "did:webvh:QmAlice:members.example.org:alice";
-const SHOW = "https://trusttasks.org/spec/auth/step-up/requests/show/0.1";
-const APPROVE_REQUEST = "https://trusttasks.org/spec/auth/step-up/approve-request/0.5";
-const APPROVE_RESPONSE = "https://trusttasks.org/spec/auth/step-up/approve-response/0.7";
+const SHOW_0_1 = "https://trusttasks.org/spec/auth/step-up/requests/show/0.1";
+const SHOW_0_2 = "https://trusttasks.org/spec/auth/step-up/requests/show/0.2";
+/** The approve-request each show version returns. */
+const APPROVE_REQUEST: Record<string, string> = {
+  [SHOW_0_1]: "https://trusttasks.org/spec/auth/step-up/approve-request/0.5",
+  [SHOW_0_2]: "https://trusttasks.org/spec/auth/step-up/approve-request/0.7",
+};
+const APPROVE_RESPONSE_0_7 = "https://trusttasks.org/spec/auth/step-up/approve-response/0.7";
+const APPROVE_RESPONSE_0_8 = "https://trusttasks.org/spec/auth/step-up/approve-response/0.8";
+const isShow = (t: unknown) => t === SHOW_0_1 || t === SHOW_0_2;
 const OP = {
   type: "https://trusttasks.org/spec/auth/step-up/approver/invite/0.2",
   payload: { subject: "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK" },
@@ -89,6 +99,10 @@ function world(
     operation?: typeof OP;
     show?: "notFound";
     answerStatus?: string;
+    /** The show versions the community serves (both, unless given), and the
+     *  code it refuses another with. */
+    serves?: string[];
+    unserved?: string;
   } = {},
 ): World {
   const sent: World["sent"] = [];
@@ -96,20 +110,23 @@ function world(
   const fetch = (async (url: string, init: RequestInit) => {
     const doc = JSON.parse(String(init.body)) as Record<string, unknown>;
     sent.push({ url, doc });
-    if (doc.type === SHOW && opts.show === "notFound") {
-      return new Response(
+    const refuse = (code: string, status: number) =>
+      new Response(
         JSON.stringify({
           type: "https://trusttasks.org/spec/trust-task-error/0.3",
-          payload: { code: STEP_UP_NOT_FOUND, retryable: false },
+          payload: { code, retryable: false },
         }),
-        { status: 404, headers: { "content-type": "application/json" } },
+        { status, headers: { "content-type": "application/json" } },
       );
+    if (isShow(doc.type) && !(opts.serves ?? [SHOW_0_1, SHOW_0_2]).includes(String(doc.type))) {
+      return refuse(opts.unserved ?? "unsupportedVersion", 400);
     }
+    if (isShow(doc.type) && opts.show === "notFound") return refuse(STEP_UP_NOT_FOUND, 404);
     let payload: unknown;
-    if (doc.type === SHOW) {
+    if (isShow(doc.type)) {
       const request = await signed({
         id: crypto.randomUUID(),
-        type: APPROVE_REQUEST,
+        type: APPROVE_REQUEST[String(doc.type)],
         issuer: VTC,
         recipient: opts.subject ?? ALICE,
         issuedAt: new Date().toISOString(),
@@ -163,14 +180,14 @@ test("VTI-LNK-128: a link on another flow is not a step-up", async () => {
   assert.equal(w.sent.length, 0);
 });
 
-test("VTI-LNK-129 – 131: read as the subject, shown from the community's own request, answered as the subject", async () => {
+test("VTI-LNK-129 – 131: read as the subject with show 0.2, shown from the community's own request, answered 0.8 as the subject", async () => {
   const w = world();
   const r = await w.flows.read(LINK, "did:web:vta.example");
   assert.equal(r.ok, true);
   if (r.ok !== true) return;
   const [read] = w.sent;
   assert.equal(read!.url, ENDPOINT);
-  assert.equal(read!.doc.type, SHOW);
+  assert.equal(read!.doc.type, SHOW_0_2);
   assert.equal(read!.doc.issuer, ALICE, "issued by the subject, never a key made for the read");
   assert.equal(read!.doc.parentThreadId, HANDLE);
   assert.deepEqual(read!.doc.payload, { handle: HANDLE });
@@ -178,7 +195,7 @@ test("VTI-LNK-129 – 131: read as the subject, shown from the community's own r
   // The agent signed the read as the identity's own entry.
   const [readSigned] = w.signedByAgent;
   assert.equal(readSigned!.entryId, "e-alice");
-  assert.equal(readSigned!.doc.type, SHOW);
+  assert.equal(readSigned!.doc.type, SHOW_0_2);
 
   assert.equal(r.view.vtcDid, VTC);
   assert.equal(r.view.identityLabel, "Alice at Example Community", "the wallet's own record");
@@ -190,9 +207,11 @@ test("VTI-LNK-129 – 131: read as the subject, shown from the community's own r
   assert.deepEqual(answer, { ok: true });
   const agent = w.signedByAgent[1];
   assert.equal(agent!.entryId, "e-alice");
-  assert.equal(agent!.doc.type, APPROVE_RESPONSE);
+  assert.equal(agent!.doc.type, APPROVE_RESPONSE_0_8, "show 0.2 producer item 5");
   assert.equal(agent!.doc.issuer, ALICE);
   const posted = w.sent[1]!;
+  assert.equal(posted.doc.type, APPROVE_RESPONSE_0_8);
+  assert.equal((posted.doc.proof as Record<string, unknown>).proofPurpose, "authentication");
   assert.equal(posted.url, ENDPOINT, "to the community, and nowhere else");
   assert.deepEqual((posted.doc.payload as Record<string, unknown>).evidence, {
     kind: "approverSigned",
@@ -216,10 +235,51 @@ test("VTI-LNK-130: an operation that is not the bound one is binding-mismatch", 
   assert.deepEqual(r, { ok: false, reason: "binding-mismatch" });
 });
 
-test("VTI-LNK-129: a spent handle reads as an expired code", async () => {
+test("VTI-LNK-129: a spent handle reads as an expired code, and is not read again at 0.1", async () => {
   const w = world({ show: "notFound" });
   const r = await w.flows.read(LINK, "did:web:vta.example");
   assert.deepEqual(r, { ok: false, reason: "step-up-gone" });
+  assert.deepEqual(
+    w.sent.map((s) => s.doc.type),
+    [SHOW_0_2],
+    "the handle's refusal is final under either version",
+  );
+});
+
+for (const unserved of ["unsupportedVersion", "unsupportedType"]) {
+  test(`VTI-LNK-129: a community that refuses show 0.2 as ${unserved} is read at 0.1, as the same identity, and answered 0.7`, async () => {
+    const w = world({ serves: [SHOW_0_1], unserved });
+    const r = await w.flows.read(LINK, "did:web:vta.example");
+    assert.equal(r.ok, true);
+    if (r.ok !== true) return;
+    assert.deepEqual(
+      w.sent.map((s) => [s.doc.type, s.doc.issuer, (s.doc.payload as Record<string, unknown>).handle]),
+      [
+        [SHOW_0_2, ALICE, HANDLE],
+        [SHOW_0_1, ALICE, HANDLE],
+      ],
+    );
+    assert.deepEqual(
+      w.signedByAgent.map((s) => s.entryId),
+      ["e-alice", "e-alice"],
+      "never another identity",
+    );
+
+    assert.deepEqual(await w.flows.answer(r.view.flowId, { id: "urn:uuid:statement" }), { ok: true });
+    const posted = w.sent[2]!;
+    assert.equal(posted.doc.type, APPROVE_RESPONSE_0_7, "show 0.1 is answered as before");
+    assert.equal((posted.doc.proof as Record<string, unknown>).proofPurpose, "assertionMethod");
+  });
+}
+
+test("VTI-LNK-129: a community serving neither version stops the read after 0.1, before any prompt", async () => {
+  const w = world({ serves: [] });
+  const r = await w.flows.read(LINK, "did:web:vta.example");
+  assert.equal(r.ok, false);
+  assert.deepEqual(
+    w.sent.map((s) => s.doc.type),
+    [SHOW_0_2, SHOW_0_1],
+  );
 });
 
 test("a declined flow is forgotten: nothing more is sent", async () => {
