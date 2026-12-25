@@ -13,7 +13,8 @@ import { readFileSync } from "node:fs";
 
 import { verifyTrustTaskProof } from "../dist/trust-tasks/index.js";
 import { verifyTrustTaskReply } from "../dist/vta/trust-task.js";
-import { ML_DSA_65, isMlDsa, selectKey } from "../dist/did/index.js";
+import { ML_DSA_65, effectiveCryptoPosture, isMlDsa, selectKey } from "../dist/did/index.js";
+import { assertSignedByCommunity } from "../dist/vtc/index.js";
 
 const F = JSON.parse(readFileSync(new URL("./fixtures/proof-sets/vti-3508-replies.json", import.meta.url), "utf8"));
 const VTA = F.vtaDid;
@@ -34,6 +35,19 @@ function resolverOf(docs) {
 const hybrid = () => resolverOf({ [VTA]: F.didDocuments.hybrid, [OTHER]: F.didDocuments.other });
 const classical = () => resolverOf({ [VTA]: F.didDocuments.classical, [OTHER]: F.didDocuments.other });
 const reply = (name) => clone(F.replies[name]);
+
+/** The hybrid VTA's document declaring `posture`. A whole `pq` suite here: key
+ *  roles, ML-DSA-65 under authentication, an ML-DSA attestation key, and no
+ *  DIDComm or TSP service to need ML-KEM. `authentication` binds Ed25519 and
+ *  ML-DSA-65 only, so a `pq` signer owes a proof under each. */
+function declaring(posture) {
+  const doc = clone(F.didDocuments.hybrid);
+  doc.cryptoPosture = posture;
+  doc.keyRoles = { operational: [`${VTA}#key-0`, `${VTA}#key-65`], attestation: [`${VTA}#key-0`, `${VTA}#key-44`] };
+  doc.authentication = [`${VTA}#key-0`, `${VTA}#key-65`];
+  doc.assertionMethod = [`${VTA}#key-0`, `${VTA}#key-44`];
+  return doc;
+}
 
 test("a single eddsa-jcs-2022 proof still verifies, as an object", async () => {
   const doc = reply("single");
@@ -110,20 +124,73 @@ test("one bad member refuses the whole set", async () => {
   assert.match(r.reason, /ML-DSA-44, not ML-DSA-65/);
 });
 
-test("stripping the ML-DSA member from a hybrid VTA's reply is refused", async () => {
+test("a hybrid or unposed signer is held to the proofs it sent: one classical proof is accepted", async () => {
+  // A hybrid VTA (posture undeclared, or declared hybrid) that sends one
+  // Ed25519 proof — the VTC, the did-hosting server and a ballot box sign so.
+  for (const doc of [F.didDocuments.hybrid, declaring("hybrid")]) {
+    assert.notEqual(effectiveCryptoPosture(doc), "pq");
+    const stripped = reply("ed25519MlDsa65");
+    stripped.proof = stripped.proof[0];
+    await verifyTrustTaskReply(stripped, VTA, resolverOf({ [VTA]: doc }));
+    await verifyTrustTaskReply(reply("single"), VTA, resolverOf({ [VTA]: doc }));
+  }
+});
+
+test("a pq signer's reply without its ML-DSA proof is refused (VTI-KEY-222)", async () => {
+  const pq = declaring("pq");
+  assert.equal(effectiveCryptoPosture(pq), "pq");
+  const res = () => resolverOf({ [VTA]: pq });
+  // The whole set verifies.
+  await verifyTrustTaskReply(reply("ed25519MlDsa65"), VTA, res());
+  // Stripped to the Ed25519 proof, as an object or a one-member array, or never
+  // made: refused, though that proof alone is a valid signature.
   const stripped = reply("ed25519MlDsa65");
   stripped.proof = stripped.proof[0];
-  // The Ed25519 proof alone is a valid signature …
-  const r = await verifyTrustTaskProof(stripped, { expectedProofPurpose: "authentication", ...hybrid() });
-  assert.equal(r.verified, true, r.reason);
-  // … but not a reply from a signer that publishes an ML-DSA authentication key.
-  await assert.rejects(verifyTrustTaskReply(stripped, VTA, hybrid()), /VTI-KEY-222/);
+  await assert.rejects(verifyTrustTaskReply(stripped, VTA, res()), /VTI-KEY-222/);
   const asSet = reply("ed25519MlDsa65");
   asSet.proof = [asSet.proof[0]];
-  await assert.rejects(verifyTrustTaskReply(asSet, VTA, hybrid()), /VTI-KEY-222/);
-  // The same classical reply from a classical VTA is fine.
-  await verifyTrustTaskReply(reply("single"), VTA, classical());
-  await assert.rejects(verifyTrustTaskReply(reply("single"), VTA, hybrid()), /no ML-DSA proof/);
+  await assert.rejects(verifyTrustTaskReply(asSet, VTA, res()), /no proof under it/);
+  await assert.rejects(verifyTrustTaskReply(reply("single"), VTA, res()), /ML-DSA-65 authentication key/);
+  // The ML-DSA proof alone is missing the Ed25519 algorithm the signer publishes.
+  const pqOnly = reply("ed25519MlDsa65");
+  pqOnly.proof = [pqOnly.proof[1]];
+  await assert.rejects(verifyTrustTaskReply(pqOnly, VTA, res()), /Ed25519 authentication key/);
+});
+
+test("a pq signer whose ML-DSA authentication method cannot be read is refused, not read as classical", async () => {
+  const pq = declaring("pq");
+  pq.verificationMethod.push({ id: `${VTA}#key-bad`, type: "Multikey", controller: VTA, publicKeyMultibase: "z6Mk" });
+  pq.authentication.push(`${VTA}#key-bad`);
+  const r = await verifyTrustTaskProof(reply("ed25519MlDsa65"), { expectedProofPurpose: "authentication", ...resolverOf({ [VTA]: pq }) });
+  assert.equal(r.verified, false);
+  assert.match(r.reason, /declares the pq posture, but its authentication method .*key-bad cannot be read/);
+});
+
+test("the posture is read as affinidi-did-common reads it", () => {
+  const pq = declaring("pq");
+  assert.equal(effectiveCryptoPosture(pq), "pq");
+  // Without key roles, an ML-DSA-65 operational key, or an ML-DSA attestation
+  // key, the suite is not whole and the posture is classical.
+  const noRoles = declaring("pq");
+  delete noRoles.keyRoles;
+  assert.equal(effectiveCryptoPosture(noRoles), "classical");
+  const no65 = declaring("pq");
+  no65.authentication = [`${VTA}#key-0`, `${VTA}#key-44`];
+  assert.equal(effectiveCryptoPosture(no65), "classical");
+  const noAttest = declaring("pq");
+  noAttest.assertionMethod = [`${VTA}#key-0`];
+  assert.equal(effectiveCryptoPosture(noAttest), "classical");
+  // A DIDComm service needs an ML-KEM-1024 key and the hybrid accept profile.
+  const didcomm = declaring("pq");
+  didcomm.service = [{ id: "#didcomm", type: "DIDCommMessaging", serviceEndpoint: { uri: "did:example:m", accept: ["didcomm/v2;env=pq-hybrid"] } }];
+  assert.equal(effectiveCryptoPosture(didcomm), "classical");
+  // Unknown or absent declarations are classical.
+  for (const v of [undefined, "classical", "PQ", 3]) {
+    const d = declaring("pq");
+    d.cryptoPosture = v;
+    assert.equal(effectiveCryptoPosture(d), "classical", String(v));
+  }
+  assert.equal(effectiveCryptoPosture(declaring("hybrid")), "hybrid");
 });
 
 test("an ML-DSA member by a key not listed under authentication is refused", async () => {
@@ -148,6 +215,35 @@ test("an empty proof array is refused", async () => {
     doc.proof = bad;
     assert.match((await verifyTrustTaskProof(doc, hybrid())).reason, /not a proof object/);
   }
+});
+
+test("a set whose members declare different purposes is refused, required purpose or not", async () => {
+  const mixed = reply("ed25519MlDsa65");
+  mixed.proof[1].proofPurpose = "assertionMethod";
+  const r = await verifyTrustTaskProof(mixed, hybrid());
+  assert.equal(r.verified, false);
+  assert.match(r.reason, /different proofPurposes/);
+  await assert.rejects(verifyTrustTaskReply(mixed, VTA, { proofPurpose: "any", ...hybrid() }), /different proofPurposes/);
+});
+
+test("a set naming one verification method twice is refused", async () => {
+  const dup = reply("ed25519MlDsa65");
+  dup.proof = [dup.proof[0], dup.proof[1], clone(dup.proof[1])];
+  const r = await verifyTrustTaskProof(dup, { expectedProofPurpose: "authentication", ...hybrid() });
+  assert.equal(r.verified, false);
+  assert.match(r.reason, /proof 2: the proof set names the verification method .*key-65 twice/);
+});
+
+test("assertSignedByCommunity checks every member of a set", async () => {
+  await assertSignedByCommunity(reply("ed25519MlDsa65"), VTA, clone(F.didDocuments.hybrid), "test", "authentication");
+  // A community document that lists key-65 under assertionMethod only refuses
+  // the authentication set at its second member.
+  const doc = clone(F.didDocuments.hybrid);
+  doc.authentication = [`${VTA}#key-0`];
+  await assert.rejects(
+    assertSignedByCommunity(reply("ed25519MlDsa65"), VTA, doc, "test", "authentication"),
+    /not signed by the community \(proof 1: .*not listed under authentication/,
+  );
 });
 
 test("a set signed by two DIDs is refused, before the second is resolved", async () => {

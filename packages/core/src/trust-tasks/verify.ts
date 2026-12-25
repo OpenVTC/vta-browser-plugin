@@ -35,25 +35,40 @@
 // (VTI PR #3508, `vta/contexts/secrets/2.0` *Conformance* item 10). Every
 // member is independent: its input is its own configuration without
 // `proofValue` plus the document without `proof`. **Every** member must verify
-// and they must all name one signer — a valid proof from Alice beside a valid
-// proof from Bob is not a document signed by anyone. An empty array, and a
-// member in a suite this wallet does not implement, are refused rather than
-// skipped: nothing here is deployed (CLAUDE.md), so there is no older
-// counterparty a skip would serve.
+// and they must all name one signer and declare one `proofPurpose` — a valid
+// proof from Alice beside a valid proof from Bob is not a document signed by
+// anyone. An empty array, a member naming a verification method another member
+// already named, and a member in a suite this wallet does not implement are
+// refused rather than skipped: nothing here is deployed (CLAUDE.md), so there
+// is no older counterparty a skip would serve.
+//
+// ## A `pq` signer's proofs cannot be stripped (VTI-KEY-222)
+//
+// As VTI's `verify_core` (`vta-sdk/src/trust_task_proof/verify.rs`) holds it:
+// a signer whose DID document declares the `pq` cryptographic posture
+// (`did/posture.ts`, `vta/dids/_shared/0.5` §21) must carry a proof under every
+// algorithm it publishes for the proofs' relationship, where it publishes more
+// than one (`require_published_algorithms`). A `classical` or `hybrid` signer
+// is held to the proofs it sent, so a single Ed25519 proof from it verifies as
+// before — the VTC, the did-hosting server, a ballot box or room host, and a
+// mediator without an ML-DSA key all sign that way today.
 
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { ml_dsa44, ml_dsa65, ml_dsa87 } from "@noble/post-quantum/ml-dsa.js";
 import { didKey, sameReference, stripScidSrc } from "@openvtc/vti-didcomm-js";
 import {
   ED25519,
+  P256,
   ML_DSA_44,
   ML_DSA_65,
   ML_DSA_87,
   isVerificationRelationship,
+  publicKeyOf,
   selectKey,
   type KeyCurve,
   type VerificationRelationship,
 } from "../did/vm-key.js";
+import { CRYPTO_POSTURE_MEMBER, effectiveCryptoPosture } from "../did/posture.js";
 import { resolveDidDocumentPreferRemote } from "../did/verify.js";
 import { base64urlToBytes } from "../util/base64url.js";
 import { base58btcDecode, jcsCanonicalize } from "./canonical.js";
@@ -110,11 +125,6 @@ const SUITES: Readonly<Record<string, Suite>> = {
   },
 };
 
-/** Whether `cryptosuite` is one of the ML-DSA suites. */
-export function isMlDsaSuite(cryptosuite: unknown): boolean {
-  return typeof cryptosuite === "string" && cryptosuite.startsWith("mldsa") && Object.hasOwn(SUITES, cryptosuite);
-}
-
 /** One verified member of a proof set. */
 export interface VerifiedProofMember {
   cryptosuite: string;
@@ -134,11 +144,6 @@ export interface VerifyTrustTaskProofResult {
   reason?: string;
   /** When verified: each proof, in document order. */
   proofs?: VerifiedProofMember[];
-  /** When verified: the DID URL base the first proof was resolved through (for
-   *  a did:scid, with its `src`), and the signer's DID document as resolved
-   *  for it — what a caller holding the signer to its published keys reads. */
-  controller?: string;
-  didDocument?: Record<string, unknown>;
 }
 
 export interface VerifyTrustTaskProofOptions {
@@ -204,6 +209,10 @@ export async function verifyTrustTaskProof(
     if (opts.expectedProofPurpose && proof.proofPurpose !== opts.expectedProofPurpose) {
       return { verified: false, reason: `${at(i)}proofPurpose ${proof.proofPurpose} != ${opts.expectedProofPurpose}` };
     }
+    // One purpose across the set, required or not (Rust `verify_core`).
+    if (i > 0 && proof.proofPurpose !== proofs[0]!.proofPurpose) {
+      return { verified: false, reason: "the proof set's members declare different proofPurposes" };
+    }
     const vm = proof.verificationMethod;
     if (typeof vm !== "string" || !vm.includes("#")) {
       return { verified: false, reason: `${at(i)}missing/invalid verificationMethod` };
@@ -234,6 +243,10 @@ export async function verifyTrustTaskProof(
         reason: `a proof set's proofs are by one signer (VTI-KEY-103), but it names ${signer} and ${memberSigner}`,
       };
     }
+    const named = `${memberSigner}${vm.slice(vm.indexOf("#"))}`;
+    if (parsed.some((p) => `${stripScidSrc(p.controller)}${p.vm.slice(p.vm.indexOf("#"))}` === named)) {
+      return { verified: false, reason: `${at(i)}the proof set names the verification method ${vm} twice` };
+    }
     parsed.push({ proof, suite, vm, controller, relationship });
   }
 
@@ -256,7 +269,6 @@ export async function verifyTrustTaskProof(
     return pending;
   };
 
-  let firstDocument: Record<string, unknown> | undefined;
   for (const [i, { proof, suite, vm, controller, relationship }] of parsed.entries()) {
     let didDocument: Record<string, unknown>;
     try {
@@ -264,7 +276,6 @@ export async function verifyTrustTaskProof(
     } catch (e) {
       return { verified: false, signer, reason: `${at(i)}verificationMethod resolution failed: ${errorText(e)}` };
     }
-    firstDocument ??= didDocument;
     // The VTA, the VTC and the did-hosting RP check the relationship the same
     // way (VTI #1740, affinidi-webvh-service #213).
     if (!listsMethodUnder(didDocument, vm, relationship)) {
@@ -316,6 +327,13 @@ export async function verifyTrustTaskProof(
     if (!ok) return { verified: false, signer, reason: `${at(i)}signature verification failed` };
   }
 
+  // VTI-KEY-222, from every document the set was resolved through (a
+  // did:scid's controllers may differ by `src`), never only the first.
+  for (const controller of new Set(parsed.map((p) => p.controller))) {
+    const refusal = publishedAlgorithmsRefusal(await resolve(controller), signer, first.relationship, parsed);
+    if (refusal) return { verified: false, signer, reason: refusal };
+  }
+
   return {
     verified: true,
     signer,
@@ -324,9 +342,70 @@ export async function verifyTrustTaskProof(
       verificationMethod: vm,
       proofPurpose: relationship,
     })),
-    controller: first.controller,
-    ...(firstDocument ? { didDocument: firstDocument } : {}),
   };
+}
+
+/** Curves a cryptosuite VTI accepts signs with (`data_integrity_suites`):
+ *  `eddsa-jcs-2022`, `ecdsa-jcs-2019` (P-256, which this wallet does not
+ *  verify) and the three ML-DSA suites. */
+const ACCEPTED_CURVES: readonly KeyCurve[] = [ED25519, P256, ML_DSA_44, ML_DSA_65, ML_DSA_87];
+
+/**
+ * VTI-KEY-222 for a `pq` signer (Rust `verify_core` → `declares_pq` →
+ * `require_published_algorithms`): where `doc` declares the `pq` posture and
+ * binds keys of more than one algorithm to `relationship`, each algorithm an
+ * accepted suite signs with must be the curve of some proof. `undefined` when
+ * the set satisfies it, else why not.
+ *
+ * One step stricter than Rust, which passes over a method it cannot read: a
+ * document that *declares* `pq` and lists a method under `relationship` that
+ * cannot be read is refused, so a malformed ML-DSA key cannot turn the rule
+ * off by making the posture read as `classical`.
+ */
+function publishedAlgorithmsRefusal(
+  doc: Record<string, unknown>,
+  signer: string,
+  relationship: VerificationRelationship,
+  parsed: readonly { suite: Suite }[],
+): string | undefined {
+  const declaredPq = doc[CRYPTO_POSTURE_MEMBER] === "pq";
+  if (!declaredPq && effectiveCryptoPosture(doc) !== "pq") return undefined;
+  // `published_key_types`: only a document for the signer, and only methods
+  // it controls.
+  if (doc.id !== signer) return undefined;
+  const methods = Array.isArray(doc.verificationMethod) ? (doc.verificationMethod as unknown[]) : [];
+  const entries = Array.isArray(doc[relationship]) ? (doc[relationship] as unknown[]) : [];
+  const published = new Set<KeyCurve>();
+  for (const entry of entries) {
+    const id = typeof entry === "string" ? entry : (entry as { id?: unknown } | null)?.id;
+    const vm =
+      typeof entry === "string"
+        ? methods.find((m) => {
+            const mid = (m as { id?: unknown } | null)?.id;
+            return typeof mid === "string" && typeof id === "string" && (sameReference(mid, id) || `${signer}${mid}` === id || `${signer}${id}` === mid);
+          })
+        : entry;
+    const controller = (vm as { controller?: unknown } | undefined)?.controller;
+    if (vm && controller !== undefined && controller !== signer) continue;
+    try {
+      published.add(publicKeyOf(vm).crv);
+    } catch (e) {
+      if (declaredPq) {
+        return `${signer} declares the pq posture, but its ${relationship} method ${String(id)} cannot be read (${errorText(e)}); its proofs cannot be held to the algorithms it publishes`;
+      }
+    }
+  }
+  if (effectiveCryptoPosture(doc) !== "pq" || published.size < 2) return undefined;
+  for (const curve of published) {
+    if (!ACCEPTED_CURVES.includes(curve)) continue;
+    if (!parsed.some((p) => p.suite.curve === curve)) {
+      return (
+        `${signer} declares the pq posture and publishes a ${curve} ${relationship} key, but the ` +
+        `document carries no proof under it (VTI-KEY-222: a proof stripped from a pq signer's set is refused)`
+      );
+    }
+  }
+  return undefined;
 }
 
 async function digest(hash: Suite["hash"], input: string): Promise<Uint8Array> {

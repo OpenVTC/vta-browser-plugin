@@ -735,7 +735,8 @@ export async function assertSignedByCommunity(
   // Every proof of a set, not only the first: each key must be the community's.
   const relationship = vtcDocument[purpose];
   const listed = Array.isArray(relationship) ? relationship : [];
-  for (const { verificationMethod: vm } of result.proofs ?? []) {
+  if (!result.proofs) throw new OobReplyInvalidError(`${label}: the reply's proofs were not reported by the verifier`);
+  for (const { verificationMethod: vm } of result.proofs) {
     const fragment = vm.slice(vm.indexOf("#"));
     const ok = listed.some((m) => {
       const id = typeof m === "string" ? m : (m as { id?: unknown })?.id;

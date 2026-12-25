@@ -13,7 +13,7 @@ For history before this file, see `git log` on `packages/core`.
 - **`KeyCurve` includes the ML-DSA parameter sets** (`"ML-DSA-44"`,
   `"ML-DSA-65"`, `"ML-DSA-87"`). `publicKeyOf` / `selectKey` can return them,
   read through `@openvtc/vti-didcomm-js` 0.19's `verification-method`. That
-  release is required.
+  release is required (`^0.19.0`).
 
 ### Added
 
@@ -26,12 +26,15 @@ For history before this file, see `git log` on `packages/core`.
   `vta-signing`'s `di.rs` makes them: `eddsa-jcs-2022` (Ed25519, SHA-256,
   base58btc), `mldsa44-jcs-2024` (SHA-256, base64url), `mldsa65-jcs-2024`
   (SHA-384, base64url), `mldsa87-jcs-2024` (SHA-512, base58btc), with the
-  base enforced per suite. A verified result now also carries `proofs`,
-  `controller` and `didDocument`. `verifyTrustTaskReply` refuses a reply
-  from a signer whose DID document lists an ML-DSA `authentication` method
-  unless one proof is an `mldsa*` proof by such a method, so the ML-DSA
-  member of a hybrid VTA's reply cannot be stripped. It takes an optional
-  `resolveDid`. `did/vm-key` exports `ML_DSA_44`, `ML_DSA_65`, `ML_DSA_87`,
+  base enforced per suite. Members must declare one `proofPurpose` and name
+  distinct verification methods. A verified result also carries `proofs`. As
+  VTI's `verify_core` does, a signer whose DID document declares the `pq`
+  posture must carry a proof under every algorithm it publishes for the
+  proofs' relationship, so its ML-DSA proof cannot be stripped. A
+  `classical` or `hybrid` signer is held to the proofs it sent.
+  `did/posture` adds `effectiveCryptoPosture`, a port of
+  `affinidi-did-common`'s `crypto_posture`. `verifyTrustTaskReply` takes an
+  optional `resolveDid`. `did/vm-key` exports `ML_DSA_44`, `ML_DSA_65`, `ML_DSA_87`,
   `ML_DSA_CURVES` and `isMlDsa`. New dependency: `@noble/post-quantum` 0.8.0,
   pinned exactly.
 
