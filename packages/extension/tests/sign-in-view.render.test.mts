@@ -1182,6 +1182,67 @@ test("a key authorization: the review names the key as the phone does, and Autho
   await screen.unmount();
 });
 
+test("an approval's user verification: the review says what, as whom and for whom, and Confirm runs the passkey", async () => {
+  const { steps, send } = script({
+    prepare: {
+      kind: "approval-review",
+      identity: "did:web:alice.example",
+      recipient: "did:web:members.example.org",
+      what: "Approve the extra check this website asked for",
+      documentType: "auth/step-up/approve-response/0.8",
+    },
+    "grant-digest": { kind: "uv-challenge", challenge: "Q0hBTExFTkdF", vtaDid: "did:webvh:vta" },
+    "respond:approve": { kind: "done", decision: "approve", status: "ok" },
+  });
+  const screen = await render(h(SignInView, { flowId: "f", send, uv: ENROLLED_UV, close: () => {}, purpose: "approval" }));
+  await screen.settle();
+  assert.match(screen.text(), /Confirm it's you/);
+  assert.match(
+    screen.container.querySelector('[data-testid="approval-what"]')!.textContent!,
+    /Approve the extra check this website asked for/,
+  );
+  assert.match(
+    screen.container.querySelector('[data-testid="approval-type"]')!.textContent!,
+    /auth\/step-up\/approve-response\/0\.8/,
+  );
+  assert.match(screen.text(), /only once you confirm it's you/);
+  assert.match(screen.text(), /Confirming asks for your passkey\./);
+  await screen.click(screen.container.querySelector('[data-testid="approve"]')!);
+  await screen.settle();
+  assert.deepEqual(
+    steps.map((s) => s.step),
+    ["prepare", "grant-digest", "respond"],
+  );
+  assert.deepEqual(steps[2], { step: "respond", decision: "approve", prfOutputB64u: PRF_B64U });
+  assert.match(screen.text(), /Confirmed\. Your approval is on its way\./);
+  await screen.unmount();
+});
+
+test("an approval's user verification: Cancel declines and signs nothing", async () => {
+  const { steps, send } = script({
+    prepare: {
+      kind: "approval-review",
+      identity: "did:web:alice.example",
+      recipient: "did:web:members.example.org",
+      what: "Approve the action you were asked to decide on",
+      documentType: "task-consent/decision/0.2",
+      uvMethod: "vtaPin",
+    },
+    "respond:decline": { kind: "done", decision: "decline", status: "declined" },
+  });
+  const screen = await render(h(SignInView, { flowId: "f", send, uv: ENROLLED_UV, close: () => {}, purpose: "approval" }));
+  await screen.settle();
+  assert.match(screen.text(), /Confirming asks for your PIN\./);
+  await screen.click(screen.container.querySelector('[data-testid="decline"]')!);
+  await screen.settle();
+  assert.deepEqual(
+    steps.map((s) => s.step),
+    ["prepare", "respond"],
+  );
+  assert.match(screen.text(), /Nothing was approved/);
+  await screen.unmount();
+});
+
 // ── Identities from more than one agent ───────────────────────────────────
 
 test("identities from two agents: each names its agent, and the claim names the chosen one", async () => {

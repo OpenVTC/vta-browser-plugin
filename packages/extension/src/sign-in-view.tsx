@@ -162,7 +162,7 @@ export interface SignInViewProps {
   flowId: string;
   /** `key-authorization`: the window approves a console's key authorization
    *  (`key-review`) rather than a sign-in. Only the words differ. */
-  purpose?: "sign-in" | "key-authorization";
+  purpose?: "sign-in" | "key-authorization" | "approval";
   /** Send one step. Injected so the view can be rendered in a test. */
   send?: (step: SignInStep) => Promise<RuntimeSignInStepResponse>;
   /** The passkey operations. Injected for the same reason. */
@@ -177,7 +177,10 @@ export interface SignInViewProps {
   pollMs?: number;
 }
 
-type ReviewResult = Extract<SignInStepResult, { kind: "review" } | { kind: "key-review" }>;
+type ReviewResult = Extract<
+  SignInStepResult,
+  { kind: "review" } | { kind: "key-review" } | { kind: "approval-review" }
+>;
 
 /** Screens the window shows on its own, before anything is sent. */
 type LocalScreen =
@@ -847,7 +850,8 @@ export function SignInView({
         res.result.kind === "review"
       )
         setDeadline(res.result.decisionDeadline);
-      if (res.result.kind === "review" || res.result.kind === "key-review") setReview(res.result);
+      if (res.result.kind === "review" || res.result.kind === "key-review" || res.result.kind === "approval-review")
+        setReview(res.result);
       if (res.result.kind !== "uv-challenge" && res.result.kind !== "uv-approvers")
         setScreen(res.result);
       return res.result;
@@ -1033,7 +1037,11 @@ export function SignInView({
     });
   };
 
-  const keyAuth = purpose === "key-authorization";
+  // An approval's user verification reads like a key authorization's
+  // everywhere but its own review screen: a request from a website, not a
+  // sign-in code.
+  const keyAuth = purpose === "key-authorization" || purpose === "approval";
+  const approvalUv = purpose === "approval";
   const who: Who | undefined = communityName
     ? { community: communityName, origin: portalOrigin }
     : undefined;
@@ -1826,6 +1834,74 @@ export function SignInView({
         </Screen>
       );
 
+    case "approval-review":
+      return (
+        <Screen
+          title="Confirm it's you"
+          primary={{
+            label: "Confirm",
+            run: () => void approve(),
+            disabled: busy,
+            testId: "approve",
+          }}
+          secondary={{
+            label: "Cancel",
+            run: () => void run({ step: "respond", decision: "decline" }),
+            disabled: busy,
+            testId: "decline",
+          }}
+        >
+          <div
+            style={{
+              display: "grid",
+              gap: 6,
+              padding: "12px 14px",
+              borderRadius: radius.md,
+              background: c.raised,
+              border: `1px solid ${c.lineSoft}`,
+              minWidth: 0,
+            }}
+          >
+            <div style={microLabel}>Approving</div>
+            <div data-testid="approval-what" style={{ fontSize: t.md, fontWeight: 600, ...wrap }}>
+              {screen.what}
+            </div>
+            <div data-testid="approval-type" style={{ fontFamily: font.mono, fontSize: t.sm, color: c.muted, ...wrap }}>
+              {screen.documentType}
+            </div>
+          </div>
+          <p style={{ margin: 0, fontSize: t.sm, color: c.muted, ...wrap }}>
+            <span data-testid="approval-effect">
+              Your agent signs this approval as <ShortDid value={screen.identity} />, for{" "}
+              <ShortDid value={screen.recipient} />, only once you confirm it's you.
+            </span>{" "}
+            {screen.uvMethod === "vtaPin"
+              ? "Confirming asks for your PIN."
+              : screen.uvMethod === "remoteApprover"
+                ? "Your phone can't confirm this yet: use this browser's passkey or a PIN."
+                : "Confirming asks for your passkey."}
+          </p>
+          {screen.uvMethod === undefined && (
+            <button
+              type="button"
+              data-testid="uv-other"
+              disabled={busy}
+              onClick={() => openChooser(false)}
+              style={{
+                ...button("quiet"),
+                justifySelf: "start",
+                padding: "0 2px",
+                fontSize: t.sm,
+                color: c.accent,
+              }}
+            >
+              Use a PIN instead
+            </button>
+          )}
+          {note && <Note tone="danger">{note}</Note>}
+        </Screen>
+      );
+
     case "key-review":
       return (
         <Screen
@@ -2030,7 +2106,11 @@ export function SignInView({
           escape={closeAction}
         >
           <Message>
-            {keyAuth ? "Authorized. Taking you back to the website…" : "Taking you back to the website…"}
+            {approvalUv
+              ? "Confirmed. Your approval is on its way."
+              : keyAuth
+                ? "Authorized. Taking you back to the website…"
+                : "Taking you back to the website…"}
           </Message>
         </Screen>
       ) : (
@@ -2067,7 +2147,7 @@ export function SignInView({
       return (
         <Screen
           who={who}
-          title={keyAuth ? "Key not authorized" : "Sign-in stopped"}
+          title={approvalUv ? "Not approved" : keyAuth ? "Key not authorized" : "Sign-in stopped"}
           icon={<StatusIcon tone="danger" />}
           primary={closeAction}
           escape={closeAction}

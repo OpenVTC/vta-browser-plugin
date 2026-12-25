@@ -21,6 +21,7 @@
 // extension's base URL and the page-facing set.
 
 import {
+  RUNTIME_APPROVAL_UV_OPEN,
   RUNTIME_CONSENT_RESULT,
   RUNTIME_DISCLOSURE_STEP_UP_CONSENT,
   RUNTIME_EMIT_WALLET_EVENT,
@@ -34,6 +35,9 @@ export const OFFSCREEN_ONLY_TYPES: ReadonlySet<string> = new Set([
   RUNTIME_STEP_UP_CONSENT,
   RUNTIME_DISCLOSURE_STEP_UP_CONSENT,
   RUNTIME_EMIT_WALLET_EVENT,
+  // Opens the sign-in window for an approval's user verification: only the
+  // offscreen document, which holds the flow, asks for one.
+  RUNTIME_APPROVAL_UV_OPEN,
 ]);
 
 export interface SenderLike {
