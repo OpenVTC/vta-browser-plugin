@@ -25,10 +25,20 @@
 //   Client, a second administrator).
 //
 // Matched by **slug**, in every version, under any authority and with or
-// without a fragment, as the VTA matches: a gated slug outside the registry's
-// own request spelling has no gate that could hold it, so it is refused too.
-// A pinned slug the table does not name is free. A document that is not a
-// Trust Task (a credential, a directory card) is outside the classification.
+// without a fragment, as the VTA matches. A Type URI is read in every SPEC §6.1
+// form — the registry's, a path-form prefix (`https://x.example/tt/spec/…`, a
+// DID URL `did:example:a/spec/…`) and the URN form
+// (`urn:x:y:spec:task-consent:decision:0.2`) — with the same grammar as the
+// VTA's parser (trust-tasks-rs `TypeUri`, mirrored by `@openvtc/trust-tasks`'
+// `tryParseTypeUri`): lowercase slug segments, no leading-zero version, never
+// `http`. A gated slug outside the registry's own request spelling has no gate
+// that could hold it, so it is refused too; so is a `type` that names the
+// registry and does not parse. A slug the table does not name is free here;
+// the VTA also refuses a registry slug it does not pin, which this wallet
+// cannot know. A document that is not a Trust Task (a credential, a directory
+// card) is outside the classification.
+
+import { REGISTRY_TYPE_URI_AUTHORITY, tryParseTypeUri } from "@openvtc/trust-tasks/runtime";
 
 import { proofPurposeForDocumentType } from "./purpose.js";
 
@@ -55,25 +65,21 @@ export const GATED_SIGNING_SLUGS: Readonly<Record<string, SigningClass>> = {
 };
 
 const REGISTRY_AUTHORITY = "https://trusttasks.org/";
-const REGISTRY_SPEC = `${REGISTRY_AUTHORITY}spec/`;
-
-/** A Trust Task Type URI, read loosely: any authority, `/spec/<slug>/<M>.<N>`,
- *  an optional fragment. */
-const TYPE_URI = /^[a-z][a-z0-9+.-]*:\/\/[^/]+\/spec\/(.+)\/(\d+)\.(\d+)(#[A-Za-z0-9_-]*)?$/i;
 
 interface ParsedType {
   slug: string;
-  /** Exactly the registry's own spelling of a request (bare or `#request`). */
+  /** Exactly the registry's own spelling of a request (bare or `#request`):
+   *  the VTA's `exactly_on_registry` and not a `#response`. */
   registryRequest: boolean;
 }
 
+/** `type` read as the VTA's `TypeUri` reads it, or `null` when it is not one. */
 function parseType(type: string): ParsedType | null {
-  const m = TYPE_URI.exec(type);
-  if (!m) return null;
-  const fragment = m[4];
+  const uri = tryParseTypeUri(type);
+  if (!uri) return null;
   return {
-    slug: m[1] as string,
-    registryRequest: type.startsWith(REGISTRY_SPEC) && (fragment === undefined || fragment === "#request"),
+    slug: uri.slug,
+    registryRequest: uri.form === "path" && uri.authority === REGISTRY_TYPE_URI_AUTHORITY && uri.variant !== "response",
   };
 }
 

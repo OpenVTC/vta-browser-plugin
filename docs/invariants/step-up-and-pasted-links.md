@@ -279,8 +279,22 @@ offscreen only). The window shows what is approved, as whom and for whom, binds
 the passkey ceremony to the envelope's digest, and hands the PRF output or a PIN
 of six or more to the flow, which signs at 0.4 and checks the answer is exactly
 the envelope sent. A remote approval (item 7a form 2) is not served by the agent
-yet and is refused before anything is sent. A decline, a cancel or a closed
-window signs nothing.
+yet: the chooser does not offer the phone, and a browser whose only way of
+approving is the phone is refused at `prepare`, with words naming what to do
+(“Sign-in approval” → “Switch to PIN” in the options page). A decline, a cancel
+or a closed window signs nothing. The flow holds a copy of the envelope, and a
+deadline — its `expiresAt`, never more than five minutes — after which the
+window cancels and closes itself, the flow rejects its caller, and a
+confirmation is refused; an approval already lapsed is never shown. The agent
+session the signature goes through is fetched after the person confirms, not
+before the wait.
+
+A Type URI is read with `@openvtc/trust-tasks`' `tryParseTypeUri`, the mirror
+of the agent's own parser, so every SPEC §6.1 form (a path prefix, a DID URL,
+the URN form) is classified by its slug as the agent classifies it.
+`pageSignRefusal` likewise refuses an approval, a decision or a sign-in in any
+letter case of the registry's authority, under another authority or as a URN,
+before the generic prompt.
 
 So a persona-held identity's approval now takes **a second gesture**: the
 approval prompt (the step-up consent, the approver prompt) decides *what*, and
@@ -294,4 +308,5 @@ entry anywhere but through `signAsEntry`; letting the window supply or change th
 envelope, or see its signature; computing the digest over anything but the
 envelope sent; or offering a remote approval on this path before the agent
 serves form 2. `core/tests/vault.signing-door.mjs` and
-`extension/tests/approval-uv-flows.test.mts` pin these.
+`extension/tests/approval-uv-flows.test.mts` pin these; the last also checks
+that `signAsEntry` is the only place the offscreen document signs as an entry.

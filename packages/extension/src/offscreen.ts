@@ -1861,8 +1861,8 @@ async function signAsEntry(
   unsigned: Record<string, unknown>,
 ): Promise<TrustTaskEnvelope> {
   const door = vaultSigningDoor(unsigned);
-  const { session, holder, service } = await getVtaSession(vtaDid, restBaseUrl);
   if (door.door !== "0.4" || !door.userVerification) {
+    const { session, holder, service } = await getVtaSession(vtaDid, restBaseUrl);
     // 0.2, a declining approval at 0.4, or a refusal: `vaultSignApproval`
     // picks the door and refuses before sending what no door signs.
     return vaultSignApproval(session, {
@@ -1886,6 +1886,10 @@ async function signAsEntry(
       enrolPin: async (pin) => (await enrolPin(signInUvDeps(), vtaDid, restBaseUrl, pin)).key,
       sign: (uv) =>
         asEnrolledDevice(vtaDid, restBaseUrl, async () => {
+          // Fetched here, after the person has confirmed, not before the
+          // wait: a session taken before the window opened may have gone
+          // stale while they decided.
+          const { session, holder, service } = await getVtaSession(vtaDid, restBaseUrl);
           const sign = async () =>
             vaultSignApproval(session, {
               holder,

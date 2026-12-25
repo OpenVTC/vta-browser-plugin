@@ -1190,6 +1190,7 @@ test("an approval's user verification: the review says what, as whom and for who
       recipient: "did:web:members.example.org",
       what: "Approve the extra check this website asked for",
       documentType: "auth/step-up/approve-response/0.8",
+      decisionDeadline: Date.now() + 120_000,
     },
     "grant-digest": { kind: "uv-challenge", challenge: "Q0hBTExFTkdF", vtaDid: "did:webvh:vta" },
     "respond:approve": { kind: "done", decision: "approve", status: "ok" },
@@ -1226,6 +1227,7 @@ test("an approval's user verification: Cancel declines and signs nothing", async
       recipient: "did:web:members.example.org",
       what: "Approve the action you were asked to decide on",
       documentType: "task-consent/decision/0.2",
+      decisionDeadline: Date.now() + 120_000,
       uvMethod: "vtaPin",
     },
     "respond:decline": { kind: "done", decision: "decline", status: "declined" },
@@ -1240,6 +1242,65 @@ test("an approval's user verification: Cancel declines and signs nothing", async
     ["prepare", "respond"],
   );
   assert.match(screen.text(), /Nothing was approved/);
+  await screen.unmount();
+});
+
+test("an approval's user verification never offers a phone approval the agent would refuse", async () => {
+  const { send } = script({
+    prepare: {
+      kind: "approval-review",
+      identity: "did:web:alice.example",
+      recipient: "did:web:members.example.org",
+      what: "Approve the extra check this website asked for",
+      documentType: "auth/step-up/approve-response/0.7",
+      decisionDeadline: Date.now() + 120_000,
+    },
+  });
+  const screen = await render(h(SignInView, { flowId: "f", send, uv: ENROLLED_UV, close: () => {}, purpose: "approval" }));
+  await screen.settle();
+  assert.doesNotMatch(screen.text(), /phone/i);
+  await screen.click(screen.container.querySelector('[data-testid="uv-other"]')!);
+  await screen.settle();
+  assert.ok(screen.container.querySelector('[data-testid="choose-pin"]'));
+  assert.equal(screen.container.querySelector('[data-testid="choose-phone"]'), null);
+  await screen.unmount();
+});
+
+test("a phone-only browser is shown why nothing was signed and what to do", async () => {
+  const message = "This browser approves with your phone … under “Sign-in approval”, choose “Switch to PIN” …";
+  const { send } = script({ prepare: { kind: "failed", code: "approval-uv/remote-only", message } });
+  const screen = await render(h(SignInView, { flowId: "f", send, uv: ENROLLED_UV, close: () => {}, purpose: "approval" }));
+  await screen.settle();
+  assert.match(screen.text(), /Not approved/);
+  assert.match(screen.text(), /Switch to PIN/);
+  assert.equal(screen.container.querySelector('[data-testid="approve"]'), null);
+  await screen.unmount();
+});
+
+test("an approval's user verification cancels and closes itself at its deadline", async () => {
+  const { steps, send } = script({
+    prepare: {
+      kind: "approval-review",
+      identity: "did:web:alice.example",
+      recipient: "did:web:members.example.org",
+      what: "Approve the extra check this website asked for",
+      documentType: "auth/step-up/approve-response/0.7",
+      decisionDeadline: Date.now() + 30,
+    },
+    cancel: { kind: "done", decision: "decline", status: "cancelled" },
+  });
+  let closed = 0;
+  const screen = await render(
+    h(SignInView, { flowId: "f", send, uv: ENROLLED_UV, close: () => void closed++, purpose: "approval" }),
+  );
+  await screen.settle();
+  await new Promise((r) => setTimeout(r, 80));
+  await screen.settle();
+  assert.deepEqual(
+    steps.map((s) => s.step),
+    ["prepare", "cancel"],
+  );
+  assert.equal(closed, 1);
   await screen.unmount();
 });
 

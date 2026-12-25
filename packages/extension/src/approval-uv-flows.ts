@@ -36,6 +36,38 @@ import { SIGN_IN_OUT_OF_ORDER, SIGN_IN_UV_REMOTE_UNAVAILABLE, UV_REMOTE_UNAVAILA
 export const APPROVAL_UV_DECLINED = "approval-uv/declined";
 /** Stable code: the window could not be opened. Nothing was signed. */
 export const APPROVAL_UV_UNAVAILABLE = "approval-uv/unavailable";
+/** Stable code: the approval's time ran out — its `expiresAt`, or
+ *  {@link APPROVAL_UV_MAX_WAIT_MS} — before the person confirmed. Nothing was
+ *  signed. */
+export const APPROVAL_UV_EXPIRED = "approval-uv/expired";
+/** Stable code: this browser approves only with the person's phone, which the
+ *  agent does not take for this yet (item 7a form 2). Nothing was signed. */
+export const APPROVAL_UV_REMOTE_ONLY = "approval-uv/remote-only";
+
+/** The longest an approval waits for the person when the envelope names no
+ *  `expiresAt` of its own. */
+export const APPROVAL_UV_MAX_WAIT_MS = 5 * 60 * 1000;
+
+/** What the window says when this browser approves only with a phone. It names
+ *  only what the wallet offers: the options page's “Sign-in approval”
+ *  section, whose “Switch to PIN” the phone approves. */
+export const APPROVAL_UV_REMOTE_ONLY_MESSAGE =
+  "This browser approves with your phone, and your agent can't take your phone's approval for this yet, so nothing was signed. " +
+  "In the wallet's options, under “Sign-in approval”, choose “Switch to PIN” for this agent (your phone approves the change), " +
+  "then try again from the website.";
+
+/** The clock and timer the flow uses; injected so a test can hold them. */
+export interface ApprovalUvClock {
+  now(): number;
+  setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout(handle: unknown): void;
+}
+
+const SYSTEM_CLOCK: ApprovalUvClock = {
+  now: () => Date.now(),
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+};
 
 /** What the flow needs from the member's agent and the background, for one
  *  approval. */
@@ -69,6 +101,11 @@ interface Flow {
   unsigned: OobDocument;
   digest: string;
   review: Extract<SignInStepResult, { kind: "approval-review" }>;
+  /** Epoch ms: after this the approval is not confirmed. */
+  deadline: number;
+  /** This browser approves only with a phone: refused at `prepare`. */
+  remoteOnly: boolean;
+  timer: unknown;
   resolve: (signed: OobDocument) => void;
   reject: (err: unknown) => void;
 }
@@ -94,7 +131,10 @@ export function approvalWhat(unsigned: Record<string, unknown>): string {
 export class ApprovalUvFlows {
   private readonly flows = new Map<string, Flow>();
 
-  constructor(private readonly newId: () => string = () => globalThis.crypto.randomUUID()) {}
+  constructor(
+    private readonly newId: () => string = () => globalThis.crypto.randomUUID(),
+    private readonly clock: ApprovalUvClock = SYSTEM_CLOCK,
+  ) {}
 
   has(flowId: string): boolean {
     return this.flows.has(flowId);
@@ -112,7 +152,16 @@ export class ApprovalUvFlows {
     subject: ApprovalUvSubject;
     deps: ApprovalUvDeps;
   }): Promise<OobDocument> {
-    const unsigned = opts.unsigned as unknown as OobDocument;
+    // A copy: the caller's object cannot change under the digest the person
+    // confirms.
+    const unsigned = structuredClone(opts.unsigned) as unknown as OobDocument;
+    const now = this.clock.now();
+    const expiresAt = typeof unsigned.expiresAt === "string" ? Date.parse(unsigned.expiresAt) : Number.NaN;
+    const deadline = Number.isNaN(expiresAt) ? now + APPROVAL_UV_MAX_WAIT_MS : Math.min(expiresAt, now + APPROVAL_UV_MAX_WAIT_MS);
+    if (deadline <= now) {
+      // Never put an approval that has already lapsed to the person.
+      throw coded(APPROVAL_UV_EXPIRED, "this approval has expired; nothing was signed");
+    }
     const digest = await userVerificationDigest(unsigned);
     const flowId = this.newId();
     const uvMethod = await opts.deps.uvMethod().catch(() => undefined);
@@ -123,10 +172,26 @@ export class ApprovalUvFlows {
       recipient: opts.subject.recipient,
       what: opts.subject.what,
       documentType: typeStr.slice(typeStr.indexOf("/spec/") + 6),
+      decisionDeadline: deadline,
       ...(uvMethod ? { uvMethod } : {}),
     };
     const done = new Promise<OobDocument>((resolve, reject) => {
-      this.flows.set(flowId, { deps: opts.deps, vtaDid: opts.vtaDid, unsigned, digest, review, resolve, reject });
+      const timer = this.clock.setTimeout(
+        () => this.finish(flowId, coded(APPROVAL_UV_EXPIRED, "this approval's time ran out; nothing was signed")),
+        Math.max(0, deadline - this.clock.now()),
+      );
+      this.flows.set(flowId, {
+        deps: opts.deps,
+        vtaDid: opts.vtaDid,
+        unsigned,
+        digest,
+        review,
+        deadline,
+        remoteOnly: uvMethod === "remoteApprover",
+        timer,
+        resolve,
+        reject,
+      });
     });
     let opened = false;
     try {
@@ -144,6 +209,12 @@ export class ApprovalUvFlows {
     try {
       switch (req.step) {
         case "prepare":
+          if (flow.remoteOnly) {
+            // Refused up front, with what to do: the review would offer a
+            // phone approval the agent refuses (item 7a form 2).
+            this.finish(req.flowId, coded(APPROVAL_UV_REMOTE_ONLY, APPROVAL_UV_REMOTE_ONLY_MESSAGE));
+            return { kind: "failed", code: APPROVAL_UV_REMOTE_ONLY, message: APPROVAL_UV_REMOTE_ONLY_MESSAGE };
+          }
           return flow.review;
         case "grant-digest":
           return { kind: "uv-challenge", challenge: bytesToBase64url(uvChallengeBytes(flow.digest)), vtaDid: flow.vtaDid };
@@ -180,6 +251,10 @@ export class ApprovalUvFlows {
       // Nothing is signed: the caller learns the person declined.
       this.finish(flowId, coded(APPROVAL_UV_DECLINED, "user declined the approval"));
       return { kind: "done", decision: "decline", status: "declined" };
+    }
+    if (this.clock.now() >= flow.deadline) {
+      // Never confirmed after its time: the flow ends, and nothing is signed.
+      throw coded(APPROVAL_UV_EXPIRED, "this approval's time ran out; nothing was signed");
     }
     const payloadDigest = flow.digest;
     let uv: SignInUv;
@@ -224,6 +299,7 @@ export class ApprovalUvFlows {
     const flow = this.flows.get(flowId);
     if (!flow) return;
     this.flows.delete(flowId);
+    this.clock.clearTimeout(flow.timer);
     if (signed) flow.resolve(signed);
     else flow.reject(err);
   }

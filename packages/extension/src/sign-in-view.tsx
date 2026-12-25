@@ -847,7 +847,8 @@ export function SignInView({
       }
       if (
         res.result.kind === "enter-number" ||
-        res.result.kind === "review"
+        res.result.kind === "review" ||
+        res.result.kind === "approval-review"
       )
         setDeadline(res.result.decisionDeadline);
       if (res.result.kind === "review" || res.result.kind === "key-review" || res.result.kind === "approval-review")
@@ -875,6 +876,24 @@ export function SignInView({
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [approved]);
+
+  // An approval's user verification has a deadline (its `expiresAt`, or the
+  // flow's cap): at it the window cancels and closes itself, and the flow,
+  // which keeps the same deadline, signs nothing.
+  useEffect(() => {
+    if (purpose !== "approval" || deadline === undefined) return;
+    if (screen.kind === "done") return;
+    const t = setTimeout(
+      () => {
+        void sendStep({ step: "cancel" })
+          .catch(() => undefined)
+          .finally(closeWindow);
+      },
+      Math.max(0, deadline - clock()),
+    );
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deadline, screen.kind === "done"]);
 
   // A phone approval asks again until the phone answers. Each answer is a new
   // screen object, so this runs once per ask.
@@ -1875,12 +1894,9 @@ export function SignInView({
               Your agent signs this approval as <ShortDid value={screen.identity} />, for{" "}
               <ShortDid value={screen.recipient} />, only once you confirm it's you.
             </span>{" "}
-            {screen.uvMethod === "vtaPin"
-              ? "Confirming asks for your PIN."
-              : screen.uvMethod === "remoteApprover"
-                ? "Your phone can't confirm this yet: use this browser's passkey or a PIN."
-                : "Confirming asks for your passkey."}
+            {screen.uvMethod === "vtaPin" ? "Confirming asks for your PIN." : "Confirming asks for your passkey."}
           </p>
+          <Countdown deadline={screen.decisionDeadline} now={clock} />
           {screen.uvMethod === undefined && (
             <button
               type="button"
@@ -2184,7 +2200,7 @@ export function SignInView({
             You type it each time you approve. Your agent checks it, and locks
             it for a while after 5 wrong tries.
           </Choice>
-          {!(review?.kind === "review" && review.remoteUnavailable) && (
+          {!(review?.kind === "review" && review.remoteUnavailable) && review?.kind !== "approval-review" && (
             <Choice testId="choose-phone" title="Approve on my phone" run={() => void pickPhone()}>
               The wallet app on your phone asks you to approve each sign-in.
             </Choice>

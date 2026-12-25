@@ -3730,6 +3730,9 @@ export type SignInStepResult =
       /** The document's registry slug and version, e.g.
        *  `auth/step-up/approve-response/0.8`. */
       documentType: string;
+      /** Epoch ms: the approval's `expiresAt`, or the flow's cap. The window
+       *  closes itself then; the flow ends and signs nothing. */
+      decisionDeadline: number;
       uvMethod?: SignInUvMethod;
     }
   /** What the passkey ceremony for the grant is bound to: base64url of the

@@ -270,3 +270,53 @@ test("keys/sign-document and keys/derive-and-sign-document are never asked to si
     (e) => e instanceof SigningDoorError,
   );
 });
+
+test("every SPEC §6.1 authority form is read as the VTA's TypeUri reads it", () => {
+  // Path-form prefixes, DID URLs and the URN form name the slug too: a gated
+  // slug under any of them is gated, and is not the registry's own request.
+  for (const type of [
+    "https://x.example/tt/spec/task-consent/decision/0.2",
+    "did:example:a/spec/task-consent/decision/0.2",
+    "did:web:tasks.example.com:x/spec/auth/step-up/approve-response/0.7",
+    "urn:x:y:spec:task-consent:decision:0.2",
+    "urn:x:y:sub:spec:auth:step-up:approve-response:0.8",
+    "tag:example.com,2026:tasks/spec/task-consent/decision/0.2",
+  ]) {
+    assert.equal(signingClassOf(type).kind, "userVerified", type);
+    const door = vaultSigningDoor({ type, payload: { decision: "approve" } });
+    assert.equal(door.door, "refused", type);
+    assert.equal(door.code, SIGN_NOT_SIGNABLE, type);
+    assert.equal(generalSignerRefusal({ type }).code, SIGN_USER_VERIFICATION_REQUIRED, type);
+  }
+  for (const type of ["urn:x:y:spec:consent:decision:0.1", "did:example:a/spec/hcp/grants/elect/0.1"]) {
+    assert.equal(vaultSigningDoor({ type }).code, SIGN_OWN_DEVICE, type);
+  }
+  // `#request` is the registry's request; `#response` is not.
+  assert.deepEqual(vaultSigningDoor({ ...decisionDoc("0.2"), type: `${SPEC}task-consent/decision/0.2#request` }), {
+    door: "0.4",
+    userVerification: true,
+  });
+  // Not Type URIs, as the VTA's grammar says: a leading-zero version, an
+  // uppercase slug, `http`, an unknown fragment. Off the registry they are not
+  // Trust Tasks (free); naming the registry they are refused.
+  for (const type of [
+    "https://x.example/spec/task-consent/decision/00.2",
+    "https://x.example/spec/task-consent/decision/0.02",
+    "https://x.example/spec/Task-Consent/decision/0.2",
+    "urn:x:y:spec:Task-consent:decision:0.2",
+    "http://x.example/spec/task-consent/decision/0.2",
+  ]) {
+    assert.equal(signingClassOf(type).kind, "free", type);
+    assert.deepEqual(vaultSigningDoor({ type }), { door: "0.2" }, type);
+    assert.equal(generalSignerRefusal({ type }), null, type);
+  }
+  for (const type of [
+    `${SPEC}task-consent/decision/00.2`,
+    `${SPEC}task-consent/decision/0.02`,
+    `${SPEC}Task-Consent/decision/0.2`,
+    `${SPEC}task-consent/decision/0.2#cancel`,
+  ]) {
+    assert.equal(vaultSigningDoor({ type }).code, SIGN_NOT_SIGNABLE, type);
+    assert.equal(generalSignerRefusal({ type }).code, SIGN_NOT_SIGNABLE, type);
+  }
+});
