@@ -162,7 +162,13 @@ digest = "sha256:96f197d5ede1e9dc7776ce316a8b5b53798f0649132a9b50af97944a931bff4
 slug = "auth/step-up/approve-request"
 version = "0.5"
 type_uri = "https://trusttasks.org/spec/auth/step-up/approve-request/0.5"
-digest = "sha256:7b0c8a13b2c9383a2210ab9c69a6beeed823a03e4af853ad023aa047fa8210bc"
+digest = "sha256:eeac8bf0321e6cbf4a0b72b76f74699d507a86a3a342d84dd1c30290d13f049f"
+
+[[task]]
+slug = "auth/step-up/approve-request"
+version = "0.7"
+type_uri = "https://trusttasks.org/spec/auth/step-up/approve-request/0.7"
+digest = "sha256:0246a9de7a5dd37d5afc3e70123e6780f5c14b723ed3d571b5e2179043620a5f"
 
 [[task]]
 slug = "auth/step-up/approve-response"
@@ -186,7 +192,13 @@ digest = "sha256:9ad1dde405b9db723c790a741cb797af997fff412e62f4617bea8919a706ca9
 slug = "auth/step-up/requests/show"
 version = "0.1"
 type_uri = "https://trusttasks.org/spec/auth/step-up/requests/show/0.1"
-digest = "sha256:ba32f26c8b5ae1fad912f468e63f7ea3789497ec6fae746b9f6a19c7701d6fd8"
+digest = "sha256:7dbf38030d98f61945ba2c49e0189c28f0917c7a61f7683a4e3d14d86d4fb1e5"
+
+[[task]]
+slug = "auth/step-up/requests/show"
+version = "0.2"
+type_uri = "https://trusttasks.org/spec/auth/step-up/requests/show/0.2"
+digest = "sha256:a5dc9b4cbb45681bd5b65cc6f80a0d6df7a7e8ad33c7653acafef837e0d6c911"
 
 [[task]]
 slug = "auth/step-up/start"

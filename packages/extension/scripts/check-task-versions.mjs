@@ -22,9 +22,12 @@
 // operational one (grant 0.5 through 0.4) are both current. A step-up is
 // answered with the `auth/step-up/approve-response` version the relying party
 // expects — 0.8 (`authentication`, VTI-KEY-089) where it names it, 0.7 where
-// it names none, which is all the did-hosting control plane accepts. Those
-// slugs, and only those, may hold two pinned versions; the lock pinning a
-// second version of any other slug fails here.
+// it names none, which is all the did-hosting control plane accepts. A step-up
+// handed to the person by a link is read with `auth/step-up/requests/show`
+// 0.2, or 0.1 at a community that does not answer 0.2 (VTI-LNK-129); each
+// returns its own `auth/step-up/approve-request` (0.7, 0.5) and fixes its own
+// answer (0.8, 0.7). Those slugs, and only those, may hold two pinned
+// versions; the lock pinning a second version of any other slug fails here.
 //
 // Usage (after `npm run build`): node packages/extension/scripts/check-task-versions.mjs
 
@@ -55,7 +58,9 @@ const MULTI_VERSION = new Set([
   "auth/oob/prove",
   "auth/oob/grant",
   "auth/oob/respond",
+  "auth/step-up/approve-request",
   "auth/step-up/approve-response",
+  "auth/step-up/requests/show",
   "task-consent/decision",
   "vault/sign-trust-task",
 ]);
