@@ -164,8 +164,9 @@
   "dependencies": {
     "@cfworker/json-schema": "^4.1.8",
     "@noble/curves": "^2.4.0",
+    "@noble/post-quantum": "0.8.0",
     "@openvtc/trust-tasks": "^0.31.22",
-    "@openvtc/vti-didcomm-js": "^0.17.0",
+    "@openvtc/vti-didcomm-js": "github:OpenVTC/vti-didcomm-js#0acc42ad1676802667b3765b5f367f3750775e62",
     "@openvtc/vti-tsp-js": "^0.5.0",
     "@scure/base": "^2.2.0",
     "cbor-x": "^1.6.9"

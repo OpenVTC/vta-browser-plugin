@@ -75,6 +75,24 @@ the VTA, the VTC and the did-hosting RP sign them for. The one opt-out is the
 Mediator Lens (`replyProofPurpose: "any"`): a mediator is none of those, and
 signs its `messaging/*` replies for a purpose of its own.
 
+**A proof may be a proof set, and a hybrid signer's ML-DSA proof is
+required.** `proof` is one object or an array (VTI-KEY-103). A VTA whose DID
+lists an ML-DSA `authentication` key signs every reply with an
+`eddsa-jcs-2022` proof and an `mldsa{44,65,87}-jcs-2024` one (VTI #3508).
+`verifyTrustTaskProof` verifies **every** member, each over its own
+configuration without `proofValue` plus the document without `proof`. It
+requires one signer across the set, and refuses an empty array or an unknown
+suite rather than skipping it. The hash and the `proofValue` base are fixed by
+the suite, as `vta-signing`'s `di.rs` fixes them: SHA-256/`z`, SHA-256/`u`,
+SHA-384/`u` and SHA-512/`z` for eddsa, 44, 65 and 87. `verifyTrustTaskReply`
+then applies VTI-KEY-222: when the signer's resolved document lists an ML-DSA
+method under `authentication`, one verified member must be an `mldsa*` proof by
+such a method. **What breaks it:** reading `proof` as one object anywhere a
+reply's proof is inspected (`assertSignedByCommunity` walks `result.proofs`).
+Also: accepting a set when only some members verify, or dropping the ML-DSA
+requirement. The Ed25519 member alone verifies, so dropping that requirement
+lets a stripped set through.
+
 **Signing in enrolls the RP for its own step-ups, and nothing else.** An RP
 session step-up's approve-request must be signed by an enrolled executor; the
 set for that one flow is the enrolled set plus the RP DID the page's origin is

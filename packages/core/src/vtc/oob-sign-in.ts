@@ -732,15 +732,17 @@ export async function assertSignedByCommunity(
   if (!result.verified || result.signer !== vtcDid) {
     throw new OobReplyInvalidError(`${label}: the reply is not signed by the community (${result.reason ?? "wrong signer"})`);
   }
-  const vm = (reply.proof as { verificationMethod?: string }).verificationMethod!;
+  // Every proof of a set, not only the first: each key must be the community's.
   const relationship = vtcDocument[purpose];
   const listed = Array.isArray(relationship) ? relationship : [];
-  const fragment = vm.slice(vm.indexOf("#"));
-  const ok = listed.some((m) => {
-    const id = typeof m === "string" ? m : (m as { id?: unknown })?.id;
-    return typeof id === "string" && (sameReference(id, vm) || id === fragment);
-  });
-  if (!ok) throw new OobReplyInvalidError(`${label}: the signing key is not one of the community's ${purpose} keys`);
+  for (const { verificationMethod: vm } of result.proofs ?? []) {
+    const fragment = vm.slice(vm.indexOf("#"));
+    const ok = listed.some((m) => {
+      const id = typeof m === "string" ? m : (m as { id?: unknown })?.id;
+      return typeof id === "string" && (sameReference(id, vm) || id === fragment);
+    });
+    if (!ok) throw new OobReplyInvalidError(`${label}: the signing key is not one of the community's ${purpose} keys`);
+  }
 }
 
 // ── The checks on the community's replies (base design §14 steps 6 and 10) ───

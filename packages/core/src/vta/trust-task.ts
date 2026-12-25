@@ -21,7 +21,13 @@ import { isStandardCode, normalizeCode } from "@openvtc/trust-tasks/runtime";
 import type { SigningIdentity } from "../siop/self-issued.js";
 import { proofPurposeForDocumentType, type ProofPurpose } from "../trust-tasks/purpose.js";
 import { signTrustTask } from "../trust-tasks/sign.js";
-import { verifyTrustTaskProof } from "../trust-tasks/verify.js";
+import { ML_DSA_CURVES, selectKey } from "../did/vm-key.js";
+import {
+  isMlDsaSuite,
+  listsMethodUnder,
+  verifyTrustTaskProof,
+  type VerifyTrustTaskProofResult,
+} from "../trust-tasks/verify.js";
 import { VtaClientError, type VtaErrorCode } from "./errors.js";
 import {
   isTrustTaskErrorType,
@@ -286,6 +292,9 @@ export interface VerifyTrustTaskReplyOptions {
    * (a mediator answering its `messaging/*` surface), and nothing else.
    */
   proofPurpose?: ProofPurpose | "any";
+  /** Resolve the signer's DID document; defaults to `verifyTrustTaskProof`'s
+   *  resolver. The ML-DSA check reads the document this returned. */
+  resolveDid?: (did: string) => Promise<Record<string, unknown>>;
 }
 
 /**
@@ -309,6 +318,18 @@ export interface VerifyTrustTaskReplyOptions {
  * says it "does NOT check framework-level bindings ... that's the caller's job".
  * A proof by somebody else's key verifies perfectly well, so skipping the
  * binding turns "signed by somebody" into "signed by our agent".
+ *
+ * ## A hybrid signer's ML-DSA proof cannot be stripped
+ *
+ * A VTA whose DID lists an ML-DSA method under `authentication` signs each
+ * reply with a proof set: an `eddsa-jcs-2022` proof by its operational key and
+ * an `mldsa*-jcs-2024` proof by that ML-DSA key (VTI PR #3508;
+ * `vta/contexts/secrets/2.0` *Conformance* item 10, VTI-KEY-103). The Ed25519
+ * proof alone verifies, so an attacker able to forge Ed25519 could otherwise
+ * drop the ML-DSA member and leave a reply this check accepts. When the
+ * signer's resolved DID document lists an ML-DSA `authentication` method, the
+ * reply must therefore carry an `mldsa*` proof made by one of those methods
+ * (VTI-KEY-222; the Rust client's `require_post_quantum_reply_proof`).
  *
  * ## What is exempt
  *
@@ -337,7 +358,10 @@ export async function verifyTrustTaskReply(
   const purpose = opts.proofPurpose ?? "authentication";
   const result = await verifyTrustTaskProof(
     doc as Record<string, unknown>,
-    purpose === "any" ? {} : { expectedProofPurpose: purpose },
+    {
+      ...(purpose === "any" ? {} : { expectedProofPurpose: purpose }),
+      ...(opts.resolveDid ? { resolveDid: opts.resolveDid } : {}),
+    },
   );
   if (!result.verified) {
     throw new VtaClientError(
@@ -352,6 +376,43 @@ export async function verifyTrustTaskReply(
       `the reply claiming to come from ${expectedSigner} is signed by ${result.signer}. ` +
         `The proof verifies, which means somebody really signed it — just not the agent ` +
         `this channel is talking to`,
+    );
+  }
+  requirePostQuantumReplyProof(result, expectedSigner);
+}
+
+/**
+ * VTI-KEY-222 for a reply: when the signer's DID document lists an ML-DSA
+ * method under `authentication`, one of the (already verified) proofs must be
+ * an `mldsa*` proof by one of those methods. Fails closed: a verified result
+ * without the document it was checked against is refused, never read as "no
+ * ML-DSA method".
+ */
+function requirePostQuantumReplyProof(result: VerifyTrustTaskProofResult, signer: string): void {
+  const { didDocument, controller, proofs } = result;
+  if (!didDocument || !controller || !proofs) {
+    throw new VtaClientError(
+      "e.client.parse",
+      `the reply from ${signer} verified, but the DID document it was checked against is missing, ` +
+        `so its post-quantum keys cannot be checked; the reply is not believed`,
+    );
+  }
+  let hybrid = true;
+  try {
+    selectKey(didDocument, controller, "authentication", { curves: ML_DSA_CURVES });
+  } catch {
+    hybrid = false;
+  }
+  if (!hybrid) return;
+  const carried = proofs.some(
+    (p) => isMlDsaSuite(p.cryptosuite) && listsMethodUnder(didDocument, p.verificationMethod, "authentication"),
+  );
+  if (!carried) {
+    throw new VtaClientError(
+      "e.client.parse",
+      `${signer} lists an ML-DSA authentication key, but its reply carries no ML-DSA proof by one. ` +
+        `A classical proof alone is not accepted from a hybrid signer (VTI-KEY-222: a proof ` +
+        `stripped from a hybrid set is refused)`,
     );
   }
 }
