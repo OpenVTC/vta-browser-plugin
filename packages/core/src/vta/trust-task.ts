@@ -287,7 +287,8 @@ export interface VerifyTrustTaskReplyOptions {
    */
   proofPurpose?: ProofPurpose | "any";
   /** Resolve the signer's DID document; defaults to `verifyTrustTaskProof`'s
-   *  resolver. The ML-DSA check reads the document this returned. */
+   *  resolver. Its posture check (VTI-KEY-222) reads the documents this
+   *  returns. */
   resolveDid?: (did: string) => Promise<Record<string, unknown>>;
 }
 
@@ -318,7 +319,7 @@ export interface VerifyTrustTaskReplyOptions {
  * A hybrid VTA signs each reply with a proof set: an `eddsa-jcs-2022` proof by
  * its operational key and an `mldsa*-jcs-2024` proof by its ML-DSA key (VTI PR
  * #3508, VTI-KEY-103). `verifyTrustTaskProof` verifies every member and, as
- * VTI's `verify_core` does, holds a signer that declares the `pq` posture to a
+ * VTI's `verify_core` does, holds a signer whose effective posture is `pq` to a
  * proof under every algorithm it publishes (VTI-KEY-222). A `classical` or
  * `hybrid` signer is held to the proofs it sent, so its single Ed25519 proof
  * is accepted.

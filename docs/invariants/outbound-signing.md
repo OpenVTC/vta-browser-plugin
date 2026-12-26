@@ -85,8 +85,8 @@ requires one signer and one `proofPurpose` across the set, and refuses an empty
 array, a method named twice, or an unknown suite rather than skipping it. The
 hash and the `proofValue` base are fixed by the suite, as `vta-signing`'s
 `di.rs` fixes them: SHA-256/`z`, SHA-256/`u`, SHA-384/`u` and SHA-512/`z` for
-eddsa, 44, 65 and 87. As VTI's `verify_core` does, a signer whose document
-declares the `pq` posture (`did/posture.ts`, a port of
+eddsa, 44, 65 and 87. As VTI's `verify_core` does, a signer whose effective
+posture is `pq` (`did/posture.ts`, a port of
 `affinidi-did-common`'s `crypto_posture`) must carry a proof under every
 algorithm it publishes for that relationship (VTI-KEY-222). A `classical` or
 `hybrid` signer is held to the proofs it sent, so its single Ed25519 proof
@@ -94,7 +94,7 @@ verifies. The VTC, the did-hosting server, a ballot box and a mediator sign
 that way. **What breaks it:** reading `proof` as one object anywhere a reply's
 proof is inspected (`assertSignedByCommunity` walks `result.proofs`). Also:
 accepting a set when only some members verify, requiring ML-DSA of a signer
-that does not declare `pq` (that refuses every hybrid service), or reading the
+whose effective posture is not `pq` (that refuses every hybrid service), or reading the
 posture from one controller's document when the set was resolved through
 several.
 

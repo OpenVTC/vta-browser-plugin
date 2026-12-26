@@ -45,7 +45,7 @@
 // ## A `pq` signer's proofs cannot be stripped (VTI-KEY-222)
 //
 // As VTI's `verify_core` (`vta-sdk/src/trust_task_proof/verify.rs`) holds it:
-// a signer whose DID document declares the `pq` cryptographic posture
+// a signer whose effective cryptographic posture is `pq`
 // (`did/posture.ts`, `vta/dids/_shared/0.5` §21) must carry a proof under every
 // algorithm it publishes for the proofs' relationship, where it publishes more
 // than one (`require_published_algorithms`). A `classical` or `hybrid` signer
@@ -352,7 +352,7 @@ const ACCEPTED_CURVES: readonly KeyCurve[] = [ED25519, P256, ML_DSA_44, ML_DSA_6
 
 /**
  * VTI-KEY-222 for a `pq` signer (Rust `verify_core` → `declares_pq` →
- * `require_published_algorithms`): where `doc` declares the `pq` posture and
+ * `require_published_algorithms`): where the effective posture of `doc` is `pq` and
  * binds keys of more than one algorithm to `relationship`, each algorithm an
  * accepted suite signs with must be the curve of some proof. `undefined` when
  * the set satisfies it, else why not.
@@ -400,7 +400,7 @@ function publishedAlgorithmsRefusal(
     if (!ACCEPTED_CURVES.includes(curve)) continue;
     if (!parsed.some((p) => p.suite.curve === curve)) {
       return (
-        `${signer} declares the pq posture and publishes a ${curve} ${relationship} key, but the ` +
+        `${signer}, whose effective posture is pq, publishes a ${curve} ${relationship} key, but the ` +
         `document carries no proof under it (VTI-KEY-222: a proof stripped from a pq signer's set is refused)`
       );
     }

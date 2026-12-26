@@ -28,8 +28,8 @@ For history before this file, see `git log` on `packages/core`.
   (SHA-384, base64url), `mldsa87-jcs-2024` (SHA-512, base58btc), with the
   base enforced per suite. Members must declare one `proofPurpose` and name
   distinct verification methods. A verified result also carries `proofs`. As
-  VTI's `verify_core` does, a signer whose DID document declares the `pq`
-  posture must carry a proof under every algorithm it publishes for the
+  VTI's `verify_core` does, a signer whose effective posture is `pq` (its
+  declared `cryptoPosture`, capped at what its document publishes) must carry a proof under every algorithm it publishes for the
   proofs' relationship, so its ML-DSA proof cannot be stripped. A
   `classical` or `hybrid` signer is held to the proofs it sent.
   `did/posture` adds `effectiveCryptoPosture`, a port of
