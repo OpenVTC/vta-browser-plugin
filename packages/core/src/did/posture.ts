@@ -116,10 +116,7 @@ function decodePublicKey(vm: unknown): ListedKey | undefined {
   const m = vm as { id?: unknown; publicKeyMultibase?: unknown; publicKeyJwk?: unknown };
   const id = typeof m.id === "string" ? m.id : "";
   try {
-    if (typeof m.publicKeyMultibase === "string") {
-      const { codec, key } = multibase.decodeMultikey(m.publicKeyMultibase);
-      return { id, codec: varint(codec), len: key.length };
-    }
+    if (typeof m.publicKeyMultibase === "string") return { id, ...decodeMultikey(m.publicKeyMultibase) };
     const jwk = m.publicKeyJwk as Record<string, unknown> | undefined;
     if (!jwk || typeof jwk !== "object") return undefined;
     if (jwk.kty === "OKP" && (jwk.crv === "Ed25519" || jwk.crv === "X25519") && typeof jwk.x === "string") {
@@ -133,6 +130,33 @@ function decodePublicKey(vm: unknown): ListedKey | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** The longest multikey `affinidi-encoding` decodes (`MAX_MULTIKEY_LEN`). */
+const MAX_MULTIKEY_LEN = 8192;
+
+/**
+ * `affinidi-encoding` 0.2.5 `decode_multikey_with_codec`: base58btc (`z`) for
+ * every codec, or base64url (`u`) for a codec whose canonical prefix is `u` —
+ * the ML-DSA keys (`canonical_multikey_prefix`). `@openvtc/vti-didcomm-js`'s
+ * `decodeMultikey` reads `z` only, so the `u` form is read here, for the
+ * posture alone: a `u`-encoded ML-DSA key still cannot sign a proof this
+ * wallet verifies until that library reads it too.
+ */
+function decodeMultikey(value: string): { codec: number; len: number } {
+  if (value.length > MAX_MULTIKEY_LEN) throw new Error("multikey too long");
+  if (value.startsWith("u")) {
+    const raw = base64urlToBytes(value.slice(1));
+    let n = 0;
+    while (n < raw.length && (raw[n]! & 0x80) !== 0) n++;
+    const codec = varint(raw.slice(0, n + 1));
+    if (codec !== ML_DSA_44_PUB && codec !== ML_DSA_65_PUB && codec !== ML_DSA_87_PUB) {
+      throw new Error("a base64url multikey of a codec whose canonical prefix is z");
+    }
+    return { codec, len: raw.length - (n + 1) };
+  }
+  const { codec, key } = multibase.decodeMultikey(value);
+  return { codec: varint(codec), len: key.length };
 }
 
 function varint(bytes: Uint8Array): number {
