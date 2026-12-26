@@ -286,6 +286,10 @@ export interface VerifyTrustTaskReplyOptions {
    * (a mediator answering its `messaging/*` surface), and nothing else.
    */
   proofPurpose?: ProofPurpose | "any";
+  /** Resolve the signer's DID document; defaults to `verifyTrustTaskProof`'s
+   *  resolver. Its posture check (VTI-KEY-222) reads the documents this
+   *  returns. */
+  resolveDid?: (did: string) => Promise<Record<string, unknown>>;
 }
 
 /**
@@ -309,6 +313,16 @@ export interface VerifyTrustTaskReplyOptions {
  * says it "does NOT check framework-level bindings ... that's the caller's job".
  * A proof by somebody else's key verifies perfectly well, so skipping the
  * binding turns "signed by somebody" into "signed by our agent".
+ *
+ * ## A `pq` signer's post-quantum proof cannot be stripped
+ *
+ * A hybrid VTA signs each reply with a proof set: an `eddsa-jcs-2022` proof by
+ * its operational key and an `mldsa*-jcs-2024` proof by its ML-DSA key (VTI PR
+ * #3508, VTI-KEY-103). `verifyTrustTaskProof` verifies every member and, as
+ * VTI's `verify_core` does, holds a signer whose effective posture is `pq` to a
+ * proof under every algorithm it publishes (VTI-KEY-222). A `classical` or
+ * `hybrid` signer is held to the proofs it sent, so its single Ed25519 proof
+ * is accepted.
  *
  * ## What is exempt
  *
@@ -337,7 +351,10 @@ export async function verifyTrustTaskReply(
   const purpose = opts.proofPurpose ?? "authentication";
   const result = await verifyTrustTaskProof(
     doc as Record<string, unknown>,
-    purpose === "any" ? {} : { expectedProofPurpose: purpose },
+    {
+      ...(purpose === "any" ? {} : { expectedProofPurpose: purpose }),
+      ...(opts.resolveDid ? { resolveDid: opts.resolveDid } : {}),
+    },
   );
   if (!result.verified) {
     throw new VtaClientError(

@@ -8,7 +8,35 @@ For history before this file, see `git log` on `packages/core`.
 
 ## [Unreleased]
 
+### Changed
+
+- **`KeyCurve` includes the ML-DSA parameter sets** (`"ML-DSA-44"`,
+  `"ML-DSA-65"`, `"ML-DSA-87"`). `publicKeyOf` / `selectKey` can return them,
+  read through `@openvtc/vti-didcomm-js` 0.19's `verification-method`. That
+  release is required (`^0.19.0`).
+
 ### Added
+
+- **Trust-Task proofs may be Data Integrity proof sets, with ML-DSA members
+  (VTI-KEY-103, VTI-KEY-222; VTI #3508).** `verifyTrustTaskProof` takes
+  `proof` as one object or an array, verifies **every** member, each over its
+  own configuration without `proofValue` plus the document without `proof`,
+  and requires one signer across the set. An empty array, a non-object member
+  or a suite it does not implement is refused, never skipped. Suites, as
+  `vta-signing`'s `di.rs` makes them: `eddsa-jcs-2022` (Ed25519, SHA-256,
+  base58btc), `mldsa44-jcs-2024` (SHA-256, base64url), `mldsa65-jcs-2024`
+  (SHA-384, base64url), `mldsa87-jcs-2024` (SHA-512, base58btc), with the
+  base enforced per suite. Members must declare one `proofPurpose` and name
+  distinct verification methods. A verified result also carries `proofs`. As
+  VTI's `verify_core` does, a signer whose effective posture is `pq` (its
+  declared `cryptoPosture`, capped at what its document publishes) must carry a proof under every algorithm it publishes for the
+  proofs' relationship, so its ML-DSA proof cannot be stripped. A
+  `classical` or `hybrid` signer is held to the proofs it sent.
+  `did/posture` adds `effectiveCryptoPosture`, a port of
+  `affinidi-did-common`'s `crypto_posture`. `verifyTrustTaskReply` takes an
+  optional `resolveDid`. `did/vm-key` exports `ML_DSA_44`, `ML_DSA_65`, `ML_DSA_87`,
+  `ML_DSA_CURVES` and `isMlDsa`. New dependency: `@noble/post-quantum` 0.8.0,
+  pinned exactly.
 
 - **A step-up link is read with `auth/step-up/requests/show/0.2` and answered
   with approve-response 0.8 (VTI-LNK-129, VTI-KEY-089).** `buildStepUpShow`
