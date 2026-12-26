@@ -3490,6 +3490,35 @@ export type OffscreenKeyAuthorizationStepResponse =
   | { ok: true; result: SignInStepResult; signedEnvelope?: Record<string, unknown> }
   | { ok: false; error: string };
 
+/** offscreen → background: open the sign-in window to have the person verify
+ *  themselves for one approval the agent signs as a held identity
+ *  (`approval-uv-flows.ts`; VTI-KEY-089, `vault/sign-trust-task/0.4` item 7a).
+ *  Only the offscreen document sends it. The window's steps come back as
+ *  {@link RUNTIME_SIGN_IN_STEP} and are relayed as
+ *  {@link OFFSCREEN_APPROVAL_UV_STEP}; closing it cancels the flow. */
+export const RUNTIME_APPROVAL_UV_OPEN = "vta-wallet/approval-uv-open" as const;
+
+export type RuntimeApprovalUvOpenRequest = {
+  type: typeof RUNTIME_APPROVAL_UV_OPEN;
+  flowId: string;
+};
+
+export type RuntimeApprovalUvOpenResponse = { ok: true } | { ok: false; error: string };
+
+/** background → offscreen: one step of an approval's user verification,
+ *  relayed from the sign-in window. */
+export const OFFSCREEN_APPROVAL_UV_STEP = "offscreen/approval-uv-step" as const;
+
+export type OffscreenApprovalUvStepRequest = {
+  target: typeof OFFSCREEN_TARGET;
+  type: typeof OFFSCREEN_APPROVAL_UV_STEP;
+  flowId: string;
+} & SignInStep;
+
+export type OffscreenApprovalUvStepResponse =
+  | { ok: true; result: SignInStepResult }
+  | { ok: false; error: string };
+
 /** How this browser approves sign-ins at an agent: the kind of UV key the
  *  agent holds for it. */
 export type SignInUvMethod = "prfSealedKey" | "vtaPin" | "remoteApprover";
@@ -3683,6 +3712,27 @@ export type SignInStepResult =
       deviceLabel?: string;
       /** Epoch ms: when the key's authority ends. Absent: until revoked. */
       keyExpiresAt?: number;
+      uvMethod?: SignInUvMethod;
+    }
+  /** An approval the agent signs as a held identity only on the person's
+   *  user verification of exactly that document (VTI-KEY-089,
+   *  `vault/sign-trust-task/0.4` item 7a): an approving step-up answer or
+   *  decision. The approval itself was already given on its own prompt; this
+   *  is the person confirming it is them (`approval-uv-flows.ts`). */
+  | {
+      kind: "approval-review";
+      /** The identity the agent signs as. */
+      identity: string;
+      /** Who the signed approval is for. */
+      recipient: string;
+      /** What is approved, in words. */
+      what: string;
+      /** The document's registry slug and version, e.g.
+       *  `auth/step-up/approve-response/0.8`. */
+      documentType: string;
+      /** Epoch ms: the approval's `expiresAt`, or the flow's cap. The window
+       *  closes itself then; the flow ends and signs nothing. */
+      decisionDeadline: number;
       uvMethod?: SignInUvMethod;
     }
   /** What the passkey ceremony for the grant is bound to: base64url of the

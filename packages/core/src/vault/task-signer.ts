@@ -43,7 +43,13 @@ export interface VaultTaskSignerOptions {
 }
 
 /**
- * Sign outbound documents as a vault entry's persona.
+ * Sign outbound documents as a vault entry's persona, at
+ * `vault/sign-trust-task/0.2`.
+ *
+ * Not for an approval: an approving `approve-response` or
+ * `task-consent/decision` is signed only at 0.4 on the principal's user
+ * verification (VTI-KEY-089, item 7a; `vaultSignApproval`), and
+ * `vaultSignTrustTask` refuses it here before anything is sent.
  *
  * The VTA refuses with `envelope_issuer_mismatch` when the envelope's `issuer`
  * is not the entry's `principalDid`, so `did` and the envelope must already

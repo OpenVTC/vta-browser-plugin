@@ -16,7 +16,6 @@ import {
   IndexedDBKVStore,
   loginViaTrustTask,
   rpHttpsSender,
-  vaultTaskSigner,
   type TaskSigner,
   claimInboundDocument,
   type MediatorConnection,
@@ -73,7 +72,6 @@ import {
   vaultList,
   vaultProxyLogin,
   vaultRelease,
-  vaultSignTrustTask,
   vaultUpsert,
   contextsCreate,
   contextsList,
@@ -262,6 +260,12 @@ import {
 import {
   OFFSCREEN_SIGN_IN_STEP,
   OFFSCREEN_KEY_AUTHORIZATION_STEP,
+  OFFSCREEN_APPROVAL_UV_STEP,
+  RUNTIME_APPROVAL_UV_OPEN,
+  type OffscreenApprovalUvStepRequest,
+  type OffscreenApprovalUvStepResponse,
+  type RuntimeApprovalUvOpenRequest,
+  type RuntimeApprovalUvOpenResponse,
   type OffscreenKeyAuthorizationStepRequest,
   type OffscreenKeyAuthorizationStepResponse,
   OFFSCREEN_STEP_UP_FLOW,
@@ -279,6 +283,7 @@ import {
 import { SignInFlows, type SignInUv, type SignInVaultEntry } from "./sign-in-flows.js";
 import { OOB_OPERATIONAL_TYPES } from "@openvtc/pnm-core/vtc";
 import { KeyAuthorizationFlows } from "./key-authorization-flows.js";
+import { ApprovalUvFlows, approvalWhat } from "./approval-uv-flows.js";
 import { StepUpFlows } from "./step-up-flows.js";
 import {
   approvers as uvApproversAt,
@@ -320,6 +325,8 @@ import {
   vaultSignIdentify,
   vaultSignGrant,
   vaultSignKeyAuthorization,
+  vaultSignApproval,
+  vaultSigningDoor,
   OOB_NOT_ENROLLED_DEVICE,
   OOB_NO_UV_KEY,
   type TrustTaskEnvelope,
@@ -439,6 +446,25 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     const req = message as OffscreenSignInPageNumberRequest;
     signInFlows.pageNumber(req.flowId, req.matchNumber);
     return false;
+  }
+  if (msg.type === OFFSCREEN_APPROVAL_UV_STEP) {
+    // As a sign-in step: a PIN may be in one, and only the background relays.
+    if (!isExtensionContextSender(sender)) {
+      sendResponse({
+        ok: false,
+        error: "approval steps come from the wallet's own window",
+      } satisfies OffscreenApprovalUvStepResponse);
+      return false;
+    }
+    const { target: _t, type: _ty, ...step } = message as OffscreenApprovalUvStepRequest;
+    approvalUvFlows
+      .step(step)
+      .then((result): OffscreenApprovalUvStepResponse => ({ ok: true, result }))
+      .then(sendResponse)
+      .catch((e: unknown) =>
+        sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) }),
+      );
+    return true; // async sendResponse
   }
   if (msg.type === OFFSCREEN_KEY_AUTHORIZATION_STEP) {
     // As a sign-in step: a PIN may be in one, and only the background relays.
@@ -1798,21 +1824,101 @@ async function listSelfIssued(vtaDid: string, restBaseUrl?: string): Promise<Sig
 }
 
 /** `vault/sign-trust-task` as the principal of one vault entry: what a
- *  community reads the member from (a join request, a step-up answer). */
+ *  community reads the member from (a join request, a step-up answer). The
+ *  door is the VTA's signing classification's (VTI-KEY-089, {@link signAsEntry}). */
 async function signTaskAsEntry(
   vtaDid: string,
   restBaseUrl: string | undefined,
   entryId: string,
   unsigned: unknown,
 ): Promise<unknown> {
-  const { session, holder, service } = await getVtaSession(vtaDid, restBaseUrl);
-  const { signedEnvelope } = await vaultSignTrustTask(session, {
-    holder,
-    service,
-    entryId,
-    unsignedEnvelope: unsigned as unknown as TrustTaskEnvelope,
+  return signAsEntry(vtaDid, restBaseUrl, entryId, unsigned as Record<string, unknown>);
+}
+
+// ─── Approvals signed as a held identity (VTI-KEY-089, item 7a) ───
+//
+// The member's agent signs an approving `auth/step-up/approve-response` or
+// `task-consent/decision` as an identity it holds only through
+// `vault/sign-trust-task/0.4`, on the principal's user verification of exactly
+// that envelope: a `task-consent/decision/0.3` signed by this browser's UV key
+// (unsealed by the passkey's PRF output) or by this device with a PIN's proof.
+// Every place the wallet asks the agent to sign as an entry comes through
+// `signAsEntry`, which reads the door from the same classification the agent
+// reads (`vaultSigningDoor`): everything else goes to 0.2 as before, a
+// declining approval of a version signed for `authentication` to 0.4 without
+// user verification, and a type the member signs on their own device is
+// refused before anything is sent. The verification runs in the sign-in
+// window (`approval-uv-flows.ts`), opened by the background for this document.
+
+const approvalUvFlows = new ApprovalUvFlows();
+
+/** Sign `unsigned` as the principal of vault entry `entryId`, at the door the
+ *  agent's signing classification names for it. */
+async function signAsEntry(
+  vtaDid: string,
+  restBaseUrl: string | undefined,
+  entryId: string,
+  unsigned: Record<string, unknown>,
+): Promise<TrustTaskEnvelope> {
+  const door = vaultSigningDoor(unsigned);
+  if (door.door !== "0.4" || !door.userVerification) {
+    const { session, holder, service } = await getVtaSession(vtaDid, restBaseUrl);
+    // 0.2, a declining approval at 0.4, or a refusal: `vaultSignApproval`
+    // picks the door and refuses before sending what no door signs.
+    return vaultSignApproval(session, {
+      holder,
+      service,
+      entryId,
+      unsignedEnvelope: unsigned as unknown as TrustTaskEnvelope,
+    });
+  }
+  const signed = await approvalUvFlows.run({
+    vtaDid,
+    unsigned,
+    subject: {
+      identity: String(unsigned.issuer ?? ""),
+      recipient: String(unsigned.recipient ?? ""),
+      what: approvalWhat(unsigned),
+    },
+    deps: {
+      uvMethod: async () => (await uvEnrolmentOrRecovered(signInUvDeps(), vtaDid, restBaseUrl))?.kind,
+      enrolUvKey: (prfOutput) => enrolUvKeyAt(vtaDid, restBaseUrl, prfOutput),
+      enrolPin: async (pin) => (await enrolPin(signInUvDeps(), vtaDid, restBaseUrl, pin)).key,
+      sign: (uv) =>
+        asEnrolledDevice(vtaDid, restBaseUrl, async () => {
+          // Fetched here, after the person has confirmed, not before the
+          // wait: a session taken before the window opened may have gone
+          // stale while they decided.
+          const { session, holder, service } = await getVtaSession(vtaDid, restBaseUrl);
+          const sign = async () =>
+            vaultSignApproval(session, {
+              holder,
+              service,
+              entryId,
+              unsignedEnvelope: unsigned as unknown as TrustTaskEnvelope,
+              userVerification: await userVerificationFor(vtaDid, restBaseUrl, service.did, uv),
+            });
+          try {
+            return await sign();
+          } catch (err) {
+            // As for a grant: the agent no longer holds this device's UV key
+            // (the row replaced, a restore). Enrol the passkey's key again and
+            // try once more; the refusal signed nothing.
+            if (!("prfOutput" in uv) || !uvKeyNotHeld(err)) throw err;
+            await enrolUvKeyAt(vtaDid, restBaseUrl, uv.prfOutput, true);
+            return sign();
+          }
+        }),
+      open: async (flowId) => {
+        const res = (await chrome.runtime.sendMessage({
+          type: RUNTIME_APPROVAL_UV_OPEN,
+          flowId,
+        } satisfies RuntimeApprovalUvOpenRequest)) as RuntimeApprovalUvOpenResponse | undefined;
+        return res?.ok === true;
+      },
+    },
   });
-  return signedEnvelope;
+  return signed as unknown as TrustTaskEnvelope;
 }
 
 // A step-up handed to the person by a `step-up` trigger link (VTI-LNK-125 –
@@ -2923,9 +3029,11 @@ async function doVerifyDid(did: string): Promise<VerifyRpDidResult> {
 //    session identity must carry a proof whose
 //    `verificationMethod = principalDid#<keyId>`. The holder doesn't
 //    hold the principal's signing key (it lives at the VTA), so the
-//    wallet routes via `vault/sign-trust-task/0.1`: the VTA
+//    wallet routes via `vault/sign-trust-task` (`signAsEntry`): the VTA
 //    canonicalises + signs + returns the signed envelope. Same
-//    eddsa-jcs-2022 proof shape, just signed by a different key.
+//    eddsa-jcs-2022 proof shape, just signed by a different key. An
+//    approving approve-response or decision is signed at 0.4 on the
+//    person's user verification (VTI-KEY-089, item 7a).
 //
 // An `asDid` this wallet cannot sign as is refused (`sign-identity.ts`), never
 // served with the holder key in its place: the relying party would see a
@@ -2965,7 +3073,6 @@ async function doSignTrustTask(
       throw new SignAsUnavailableError(`cannot sign as ${params.asDid}`);
     }
     {
-      const { session, holder, service } = vta;
       // Ensure issuer is set on the envelope — the VTA rejects with
       // envelope_issuer_mismatch if it doesn't already match the
       // entry's principalDid. We don't silently rewrite either (matches
@@ -2981,12 +3088,10 @@ async function doSignTrustTask(
         ...envelope,
         issuer: params.asDid,
       };
-      const { signedEnvelope } = await vaultSignTrustTask(session, {
-        holder,
-        service,
-        entryId: signer.entryId,
-        unsignedEnvelope: toSign,
-      });
+      // The door is the agent's signing classification's: an approving
+      // approve-response or decision goes to 0.4 on the person's user
+      // verification (VTI-KEY-089, item 7a), never to 0.2.
+      const signedEnvelope = await signAsEntry(vtaDid, restBaseUrl, signer.entryId, toSign);
       return { signedEnvelope, holderDid: params.asDid! };
     }
   }
@@ -5169,7 +5274,23 @@ async function personaTaskSigner(
   if (!entry.principalDid) {
     throw new Error(`vault entry ${entryId} names no persona DID`);
   }
-  return vaultTaskSigner({ session, holder, service, entryId, did: entry.principalDid });
+  const did = entry.principalDid;
+  // Through `signAsEntry`, so a persona's approve-response is signed at 0.4 on
+  // the person's user verification (VTI-KEY-089, item 7a); anything else at
+  // 0.2 as `vaultTaskSigner` would.
+  return {
+    did,
+    sign: async (envelope) => {
+      const signed = await signAsEntry(vtaDid, restBaseUrl, entryId, envelope as unknown as Record<string, unknown>);
+      const proof = (signed as { proof?: unknown }).proof;
+      if (!proof) {
+        throw new Error(`vault/sign-trust-task: the VTA returned an envelope with no proof for ${did}`);
+      }
+      // In place, as `vaultTaskSigner` does: the channel sends the envelope it
+      // already holds.
+      (envelope as { proof?: unknown }).proof = proof;
+    },
+  };
 }
 
 async function doDidcommLogin(

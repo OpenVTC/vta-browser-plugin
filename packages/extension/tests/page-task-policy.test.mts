@@ -305,3 +305,24 @@ test("the signTrustTask prompt is given the whole envelope to show", () => {
   const end = body.indexOf("\n}\n");
   assert.match(body.slice(0, end), /document: renderOperationPayload\(req\.params\.envelope\)/);
 });
+
+test("an approval, a decision or a sign-in in any spelling of its authority is refused before the generic prompt", () => {
+  const AGENT = "did:webvh:QmVta:vta.example.org";
+  for (const type of [
+    "HTTPS://TRUSTTASKS.ORG/spec/auth/step-up/approve-response/0.7",
+    "https://TrustTasks.org/spec/auth/step-up/approve-request/0.3",
+    "HTTPS://TRUSTTASKS.ORG/SPEC/TASK-CONSENT/DECISION/0.2",
+    "https://tasks.example/tt/spec/task-consent/decision/0.2",
+    "did:example:a/spec/auth/step-up/approve-response/0.8",
+    "urn:x:y:spec:task-consent:decision:0.2",
+    "urn:x:y:spec:auth:authenticate:0.2",
+    "Https://trusttasks.org/spec/auth/authenticate/0.2",
+  ]) {
+    assert.ok(pageSignRefusal({ type, recipient: "did:web:rp.example" }, AGENT), type);
+  }
+  // A free task is still offered to the prompt.
+  assert.equal(
+    pageSignRefusal({ type: "https://trusttasks.org/spec/vtc/members/list/0.2", recipient: "did:web:rp.example" }, AGENT),
+    null,
+  );
+});

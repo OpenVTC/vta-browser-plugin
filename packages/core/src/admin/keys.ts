@@ -76,6 +76,7 @@ import {
   type KeysDeriveAndSignDocumentPayload,
   type KeysDeriveAndSignDocumentResponsePayload,
 } from "../specs/keys/derive-and-sign-document/0.1/payload.js";
+import { generalSignerRefusal } from "../trust-tasks/signing-class.js";
 import {
   TYPE_URI as KEYS_SIGN,
   RESPONSE_TYPE_URI as KEYS_SIGN_RESPONSE,
@@ -423,6 +424,11 @@ export async function keysDeriveAndSignDocument(
   sender: TrustTaskSender,
   params: KeysDeriveAndSignDocumentParams,
 ): Promise<KeysDeriveAndSignDocumentResponsePayload> {
+  // The VTA's signing classification (VTI-KEY-089): an approval, a wallet
+  // sign-in document or a type the member signs on their own device is never
+  // signed by this door. Refused here before anything is sent.
+  const refusal = generalSignerRefusal(params.document);
+  if (refusal) throw refusal;
   const payload: KeysDeriveAndSignDocumentPayload = {
     keyType: params.keyType,
     derivationPath: params.derivationPath,

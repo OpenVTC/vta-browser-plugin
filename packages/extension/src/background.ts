@@ -367,6 +367,12 @@ import {
   OFFSCREEN_KEY_AUTHORIZATION_STEP,
   type OffscreenKeyAuthorizationStepRequest,
   type OffscreenKeyAuthorizationStepResponse,
+  RUNTIME_APPROVAL_UV_OPEN,
+  OFFSCREEN_APPROVAL_UV_STEP,
+  type RuntimeApprovalUvOpenRequest,
+  type RuntimeApprovalUvOpenResponse,
+  type OffscreenApprovalUvStepRequest,
+  type OffscreenApprovalUvStepResponse,
   RUNTIME_UV_SETTINGS,
   OFFSCREEN_UV_SETTINGS,
   type RuntimeUvSettingsRequest,
@@ -4567,6 +4573,66 @@ async function handleKeyAuthorizationStep(
   return { ok: true, result };
 }
 
+// ─── An approval's user verification (VTI-KEY-089, item 7a) ───
+//
+// The offscreen document asks for the sign-in window when the member's agent
+// will sign an approval as a held identity only on the person's user
+// verification of exactly that document (`approval-uv-flows.ts`). The document
+// and the flow stay in the offscreen document; this opens the window, relays
+// its steps, and turns a closed window into a cancel. The record names nothing
+// but the flow.
+
+const APPROVAL_UV_FLOW_PREFIX = "approval-uv-flow:";
+
+async function handleApprovalUvOpen(req: RuntimeApprovalUvOpenRequest): Promise<RuntimeApprovalUvOpenResponse> {
+  if (typeof req.flowId !== "string" || req.flowId === "") return { ok: false, error: "no flow" };
+  const key = `${APPROVAL_UV_FLOW_PREFIX}${req.flowId}`;
+  await chrome.storage.session.set({ [key]: { at: Date.now() } });
+  const url = `${chrome.runtime.getURL("confirm.html")}?kind=approval-uv&flow=${encodeURIComponent(req.flowId)}`;
+  const bounds = await consentWindowBounds(620, 560);
+  openConsentWindow({
+    url,
+    bounds,
+    // Closed, or never opened: a cancel. A flow already finished ignores it.
+    deny: () => void endApprovalUvFlow(req.flowId),
+    tag: "[pnm approval-uv]",
+    what: "approval window",
+  });
+  return { ok: true };
+}
+
+async function endApprovalUvFlow(flowId: string): Promise<void> {
+  const key = `${APPROVAL_UV_FLOW_PREFIX}${flowId}`;
+  await chrome.storage.session.remove(key);
+  try {
+    await ensureOffscreenDocument();
+    await chrome.runtime.sendMessage({
+      target: OFFSCREEN_TARGET,
+      type: OFFSCREEN_APPROVAL_UV_STEP,
+      flowId,
+      step: "cancel",
+    } satisfies OffscreenApprovalUvStepRequest);
+  } catch {
+    // The offscreen document is gone, and the flow with it.
+  }
+}
+
+async function handleApprovalUvStep(msg: RuntimeSignInStepRequest): Promise<RuntimeSignInStepResponse> {
+  await ensureOffscreenDocument();
+  const { type: _type, flowId, ...step } = msg;
+  const res = (await chrome.runtime.sendMessage({
+    ...step,
+    target: OFFSCREEN_TARGET,
+    type: OFFSCREEN_APPROVAL_UV_STEP,
+    flowId,
+  } as OffscreenApprovalUvStepRequest)) as OffscreenApprovalUvStepResponse | undefined;
+  if (!res) return { ok: false, error: "the offscreen document did not answer" };
+  if (res.ok && (res.result.kind === "done" || res.result.kind === "failed")) {
+    await chrome.storage.session.remove(`${APPROVAL_UV_FLOW_PREFIX}${flowId}`);
+  }
+  return res;
+}
+
 /** Relay the options page's sign-in approval settings to the offscreen
  *  document, with every agent this wallet is onboarded to from the worker's
  *  own record: the page names an agent, never where to reach it. */
@@ -4590,6 +4656,8 @@ async function handleSignInStep(msg: RuntimeSignInStepRequest): Promise<RuntimeS
     const kaKey = `${KEY_AUTHORIZATION_FLOW_PREFIX}${msg.flowId}`;
     const ka = (await chrome.storage.session.get(kaKey))[kaKey] as KeyAuthorizationFlowRecord | undefined;
     if (ka) return handleKeyAuthorizationStep(msg, ka);
+    const auKey = `${APPROVAL_UV_FLOW_PREFIX}${msg.flowId}`;
+    if ((await chrome.storage.session.get(auKey))[auKey] !== undefined) return handleApprovalUvStep(msg);
     return {
       ok: true,
       result: { kind: "failed", code: "sign-in/out-of-order", message: "Refresh the code on the website and try again." },
@@ -5110,6 +5178,15 @@ function routeRuntimeMessage(
     requestTaskConsent(m.request, m.approver === true)
       .then(sendResponse)
       .catch(() => sendResponse({ approved: false }));
+    return true; // async sendResponse
+  }
+
+  if ((message as { type?: string })?.type === RUNTIME_APPROVAL_UV_OPEN) {
+    handleApprovalUvOpen(message as RuntimeApprovalUvOpenRequest)
+      .then(sendResponse)
+      .catch((e: unknown) =>
+        sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) } satisfies RuntimeApprovalUvOpenResponse),
+      );
     return true; // async sendResponse
   }
 

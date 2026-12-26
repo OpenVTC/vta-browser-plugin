@@ -86,10 +86,15 @@ const isNotificationConsent = params.get("kind") === "notification";
 /** Wallet sign-in from a trigger link (sign-in-view.tsx). Names a flow id and
  *  nothing else; the link and the origin stay in the background's record. */
 const signInFlowId =
-  params.get("kind") === "sign-in" || params.get("kind") === "key-authorization" ? params.get("flow") : null;
+  params.get("kind") === "sign-in" || params.get("kind") === "key-authorization" || params.get("kind") === "approval-uv"
+    ? params.get("flow")
+    : null;
 /** The sign-in window, approving a console's key authorization instead
  *  (`key-authorization-flows.ts`): the same UV steps, its own words. */
 const isKeyAuthorization = params.get("kind") === "key-authorization";
+/** The sign-in window, verifying the person for an approval their agent signs
+ *  as a held identity (`approval-uv-flows.ts`; VTI-KEY-089, item 7a). */
+const isApprovalUv = params.get("kind") === "approval-uv";
 // The biometric-gated approver surface: Approve must run a fresh WebAuthn
 // gesture bound to this decision's payloadDigest before it signs.
 const isApproverConsent = params.get("approver") === "1";
@@ -1536,7 +1541,14 @@ if (root) {
   createRoot(root).render(
     <StrictMode>
       {signInFlowId ? (
-        <SignInView flowId={signInFlowId} {...(isKeyAuthorization ? { purpose: "key-authorization" as const } : {})} />
+        <SignInView
+          flowId={signInFlowId}
+          {...(isKeyAuthorization
+            ? { purpose: "key-authorization" as const }
+            : isApprovalUv
+              ? { purpose: "approval" as const }
+              : {})}
+        />
       ) : isElectionConsent ? (
         <ElectionConsent
           consentId={consentId}
