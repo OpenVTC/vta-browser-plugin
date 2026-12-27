@@ -3175,7 +3175,7 @@ export interface PageElectionView {
      *  their membership of that party. Absent under any other rule. */
     rollCredential?: {
       memberOf: string;
-      memberOfKind: "thisCommunity" | "communityGroup" | "memberParty";
+      memberOfKind?: "thisCommunity" | "communityGroup" | "memberParty";
       memberOfName?: string;
     };
   };

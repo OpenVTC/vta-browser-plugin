@@ -36,13 +36,58 @@ export function requireElectionAsked(shown: { manifest: object }, asked: { commu
   if (manifest.community !== asked.community) throw new ElectionInvalidError("its manifest names another community");
 }
 
-/** {@link requireElectionAsked}, and that the digest it states is its manifest's. */
+/** {@link requireElectionAsked}, that the digest it states is its manifest's, and
+ *  {@link requireDisclosureAgrees}. */
 export async function requireElectionShown(
-  shown: { manifest: object; manifestDigest: string },
+  shown: { manifest: object; manifestDigest: string; disclosure?: unknown },
   asked: { community: string; electionId: string },
 ): Promise<void> {
   requireElectionAsked(shown, asked);
   if ((await wholeManifestDigestOf(shown.manifest)) !== shown.manifestDigest) {
     throw new ElectionInvalidError("its digest is not that of the manifest shown");
+  }
+  requireDisclosureAgrees(shown);
+}
+
+type Json = Record<string, unknown>;
+
+function sameValue(a: unknown, b: unknown): boolean {
+  return a !== undefined && b !== undefined && jcsCanonicalize(a) === jcsCanonicalize(b);
+}
+
+/**
+ * Throws {@link ElectionInvalidError} where the disclosure beside a manifest
+ * (VTI-VOT-090) states another fact than the manifest does. The digest covers
+ * only the manifest, so what the manifest states is read from there; this
+ * refuses a community that says otherwise next to it. A member the disclosure
+ * leaves out contradicts nothing.
+ *
+ * What no manifest states, and nobody but the community says: who operates the
+ * ballot box (`ballotBoxOperator`, `sameOperator`), and what the roll's party is
+ * called and is to the community (`rollCredential.memberOfName`,
+ * `memberOfKind`), except whether it is the community itself.
+ */
+export function requireDisclosureAgrees(shown: { manifest: object; disclosure?: unknown }): void {
+  const m = shown.manifest as { ballotBox?: unknown; revote?: unknown; trustees?: unknown; community?: unknown; board?: Json; roll?: Json };
+  const d = shown.disclosure as Json | null | undefined;
+  if (typeof d !== "object" || d === null || Array.isArray(d)) throw new ElectionInvalidError("it does not say how the election is run");
+  const stated: [string, unknown, string][] = [
+    ["ballotBox", m.ballotBox, "which ballot box it uses"],
+    ["revote", m.revote, "whether a vote can be changed"],
+    ["boardVisibility", m.board?.visibility, "who reads its board"],
+    ["auditors", m.board?.auditors, "who its auditors are"],
+    ["trustees", m.trustees, "who its trustees are"],
+  ];
+  const against = (what: string) => new ElectionInvalidError(`the community and the election's manifest do not agree on ${what}`);
+  for (const [member, fact, what] of stated) {
+    if (d[member] !== undefined && !sameValue(d[member], fact)) throw against(what);
+  }
+  if (d.rollCredential !== undefined) {
+    const said = d.rollCredential as Json | null;
+    const party = m.roll?.rule === "credential" ? m.roll.memberOf : undefined;
+    const itself = said?.memberOfKind === "thisCommunity";
+    if (party === undefined || said?.memberOf !== party || (said.memberOfKind !== undefined && itself !== (party === m.community))) {
+      throw against("whose membership credential counts");
+    }
   }
 }

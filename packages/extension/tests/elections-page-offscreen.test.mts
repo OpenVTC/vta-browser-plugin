@@ -45,6 +45,8 @@ const manifest = {
   community: VTC,
   questions: [{ key: "chair", type: "choice", text: "Chair", options: [{ key: "ana", label: "Ana" }, { key: "bo", label: "Bo" }], minSelections: 1, maxSelections: 1, optional: false }],
   secrecy: "open",
+  revote: "replace",
+  board: { visibility: "public", auditors: [] },
   ballotBox: box.did,
 };
 const disclosure = {
@@ -748,6 +750,10 @@ const WRONG: Record<string, [(e: Record<string, unknown>) => Promise<Record<stri
   "another election": [async () => stated({ ...manifest, electionId: "agm-2026" }), /another election/],
   "another community's election": [async () => stated({ ...manifest, community: "did:webvh:QmElse:else.example" }), /another community/],
   "no manifest": [async ({ manifest: _, ...e }) => e, /no manifest/],
+  "a disclosure that contradicts its manifest": [
+    async (e) => ({ ...e, disclosure: { ...(e.disclosure as object), revote: "reject" } }),
+    /do not agree on whether a vote can be changed/,
+  ],
 };
 const stated = async (m: object) => ({ ...shown, manifest: m, manifestDigest: await documentDigest(m) });
 

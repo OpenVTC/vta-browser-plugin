@@ -284,10 +284,17 @@ test("vti_vot_025: the ticket window says claiming presents the membership, and 
     presents: rollCredential,
   });
   const text = rendered.text();
-  assert.match(text, /Only holders of a membership credential issued by the group Engineering take a ticket/);
+  assert.match(text, /Only holders of a membership credential issued by did:webvh:QmParty:party\.example \(which this community says is called “Engineering” and is one of its groups\) take a ticket/);
   assert.match(text, /Acme Guild learns that you are a member of that party/);
   await rendered.click(rendered.button("Show my membership and take my ticket"));
   assert.deepEqual(decided, [{ approved: true }]);
+  await rendered.unmount();
+});
+
+test("vti_vot_090: a batch names the party of an election not open to the member by its DID", async () => {
+  const { rendered } = await mount({ ...ticketView, kind: "tickets", elections: [], notEligible: [{ election, presents: rollCredential }] });
+  const list = (rendered.all('[data-testid="election-tickets-not-eligible"]')[0] as HTMLElement).textContent ?? "";
+  assert.match(list, /for members of did:webvh:QmParty:party\.example \(which this community says is called “Engineering”/);
   await rendered.unmount();
 });
 
@@ -302,7 +309,7 @@ test("vti_vot_090: the ballot window's disclosure names whose membership credent
   const { rendered } = await mount(
     view({ election: { ...election, disclosure: { ...election.disclosure, rollCredential: { memberOf: PARTY, memberOfKind: "memberParty" } } } }),
   );
-  assert.match(rendered.text(), new RegExp(`issued by ${PARTY}, a member of this community`));
+  assert.match(rendered.text(), /issued by did:webvh:QmParty:party\.example \(which this community says is a member of it\)/);
   await rendered.unmount();
 });
 

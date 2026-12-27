@@ -211,7 +211,7 @@ function NotEligibleList({ items }: { items: { election: PageElectionView; prese
         {items.map((e) => (
           <li key={e.election.electionId}>
             {e.election.title ?? e.election.electionId}
-            <span style={{ ...muted, fontSize: 12 }}> · for members of {e.presents.memberOfName ?? e.presents.memberOf}</span>
+            <span style={{ ...muted, fontSize: 12 }}> · for members of {rollPartyWords(e.presents)}</span>
           </li>
         ))}
       </ul>

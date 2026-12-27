@@ -265,6 +265,11 @@ test("a credential roll is the manifest's memberOf, with the disclosure's kind a
   const other = { rollCredential: { ...d.rollCredential, memberOf: "did:webvh:QmElse:else.example" } };
   assert.deepEqual(rollCredentialOf({ manifest: { ...manifest, roll }, disclosure: other }), { memberOf: PARTY });
   assert.equal(rollCredentialOf({ manifest: { ...manifest, roll: { rule: "members" } }, disclosure: {} }), null);
+  // Whether it is the community itself is the manifest's to say.
+  const own = { ...manifest, community: PARTY, roll };
+  assert.deepEqual(rollCredentialOf({ manifest: own, disclosure: d }), { memberOf: PARTY, memberOfKind: "thisCommunity" });
+  const claimed = { rollCredential: { memberOf: PARTY, memberOfKind: "thisCommunity" } };
+  assert.deepEqual(rollCredentialOf({ manifest: { ...manifest, roll }, disclosure: claimed }), { memberOf: PARTY });
 });
 
 test("vti_vot_016: only an active, valid credential issued by exactly memberOf is chosen, the longest-lived first", () => {
@@ -285,8 +290,12 @@ test("vti_vot_016: only an active, valid credential issued by exactly memberOf i
 test("vti_vot_090: the member is told whose credential counts, and that presenting it shows the membership", () => {
   assert.equal(
     rollCredentialWarning({ memberOf: PARTY, memberOfKind: "communityGroup", memberOfName: "Engineering" }, "Acme"),
-    "Only holders of a membership credential issued by the group Engineering take a ticket. Taking one presents yours to Acme, so Acme learns that you are a member of that party.",
+    `Only holders of a membership credential issued by ${PARTY} (which this community says is called “Engineering” and is one of its groups) take a ticket. Taking one presents yours to Acme, so Acme learns that you are a member of that party.`,
   );
+  // Whatever the community calls it, the party is named by its DID.
+  for (const said of [{}, { memberOfName: " " }, { memberOfName: "Chess club" }, { memberOfKind: "memberParty" }, { memberOfKind: "thisCommunity" }]) {
+    assert.ok(rollCredentialWarning({ memberOf: PARTY, ...said }, "Acme").includes(PARTY), JSON.stringify(said));
+  }
   assert.match(rollCredentialWarning({ memberOf: PARTY, memberOfKind: "thisCommunity" }, "Acme"), /a member of it\.$/);
   assert.match(readPresentationWarning(PARTY, "Acme"), /before you have seen what the election asks/);
 });
@@ -424,7 +433,7 @@ test("vti_vot_012: a manifest's digest is worked out from the whole of it", asyn
 
 test("vti_vot_012: an answer is taken only of the election asked for, and under its manifest's digest", async () => {
   const asked = { community: DIGESTED.community, electionId: DIGESTED.electionId };
-  const shown = { manifest: DIGESTED, manifestDigest: DIGESTED_AS };
+  const shown = { manifest: DIGESTED, manifestDigest: DIGESTED_AS, disclosure: {} };
   await requireElectionShown(shown, asked);
   const refused = [
     [{ ...shown, manifest: { ...DIGESTED, title: "Another" } }, asked],
@@ -436,4 +445,63 @@ test("vti_vot_012: an answer is taken only of the election asked for, and under 
   for (const [answer, of] of refused) {
     await assert.rejects(requireElectionShown(answer, of), (e) => e instanceof ElectionInvalidError && e.code === "electionInvalid");
   }
+});
+
+/** An election answered as a VTI-Fig community answers it: the disclosure is
+ *  made of the manifest and the ballot box's entry (`elections/ops.rs`). */
+async function answered(over = {}, { operator = "Ballots Ltd", same = false, kind, name } = {}) {
+  const m = { ...manifest, revote: "replace", board: { visibility: "public", auditors: ["did:web:audit.example"] }, roll: { rule: "members" }, ...over };
+  return {
+    manifest: m,
+    manifestDigest: await wholeManifestDigestOf(m),
+    disclosure: {
+      ballotBox: m.ballotBox,
+      ballotBoxOperator: operator,
+      sameOperator: same,
+      boardVisibility: m.board.visibility,
+      auditors: m.board.auditors,
+      revote: m.revote,
+      coercionResistance: false,
+      ...(m.trustees ? { trustees: structuredClone(m.trustees) } : {}),
+      ...(kind ? { rollCredential: { memberOf: m.roll.memberOf, memberOfKind: kind, presenterDisclosed: true, ...(name ? { memberOfName: name } : {}) } } : {}),
+    },
+  };
+}
+const put = (memberOf) => ({ roll: { rule: "credential", memberOf } });
+const ASKED = { community: COMMUNITY, electionId: "agm-2027" };
+
+test("vti_vot_090: a community's own answers are taken, whatever the election's terms", async () => {
+  const honest = {
+    plain: await answered(),
+    "a private board, one vote each": await answered({ revote: "reject", board: { visibility: "private", auditors: [] } }),
+    trustees: await answered({ secrecy: "secret", trustees: { threshold: 2, members: ["did:key:zA", "did:key:zB", "did:key:zC"] } }),
+    "a ballot box no longer trusted": await answered({}, { operator: "unknown", same: true }),
+    "a group": await answered(put(PARTY), { kind: "communityGroup", name: "Engineering" }),
+    "a group whose name is not told": await answered(put(PARTY), { kind: "communityGroup" }),
+    "a member party": await answered(put(PARTY), { kind: "memberParty" }),
+    "the community itself": await answered(put(COMMUNITY), { kind: "thisCommunity" }),
+    "a party it does not describe": await answered(put(PARTY)),
+  };
+  for (const [what, shown] of Object.entries(honest)) await assert.doesNotReject(requireElectionShown(shown, ASKED), what);
+});
+
+test("vti_vot_090: a disclosure that contradicts the manifest is refused", async () => {
+  const plain = await answered();
+  const party = await answered(put(PARTY), { kind: "memberParty" });
+  const own = await answered(put(COMMUNITY), { kind: "thisCommunity" });
+  const says = (shown, over) => ({ ...shown, disclosure: { ...shown.disclosure, ...over } });
+  const rc = (memberOf, memberOfKind) => ({ rollCredential: { memberOf, memberOfKind, presenterDisclosed: true } });
+  const refused = {
+    "another ballot box": says(plain, { ballotBox: "did:key:zElse" }),
+    "a vote that cannot be changed": says(plain, { revote: "reject" }),
+    "a private board": says(plain, { boardVisibility: "private" }),
+    "other auditors": says(plain, { auditors: [] }),
+    "trustees the manifest has not": says(plain, { trustees: { threshold: 2 } }),
+    "a party where the roll names none": says(plain, rc(PARTY, "memberParty")),
+    "another party": says(party, rc("did:webvh:QmElse:else.example", "memberParty")),
+    "a party called this community": says(party, rc(PARTY, "thisCommunity")),
+    "this community called a party": says(own, rc(COMMUNITY, "memberParty")),
+    "no disclosure": { ...plain, disclosure: undefined },
+  };
+  for (const [what, shown] of Object.entries(refused)) await assert.rejects(requireElectionShown(shown, ASKED), ElectionInvalidError, what);
 });

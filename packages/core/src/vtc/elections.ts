@@ -391,23 +391,26 @@ export async function fetchInclusion(
 export interface RollCredential {
   /** The manifest's `roll.memberOf`: the one DID whose membership credential counts. */
   memberOf: string;
-  /** What `memberOf` is to the community, from its disclosure; absent when the
-   *  community's disclosure does not say. */
+  /** What `memberOf` is to the community. `thisCommunity` is the manifest's own
+   *  fact; the others are the community's word, absent where it says nothing. */
   memberOfKind?: "thisCommunity" | "communityGroup" | "memberParty";
+  /** What the community calls it: its word, never shown without `memberOf`. */
   memberOfName?: string;
 }
 
 /**
  * The election's credential roll, or `null` under any other rule. `memberOf` is
  * the manifest's — the digest binds it, and it is what the community checks a
- * presentation against — and the kind and name the disclosure's
- * (`disclosure.rollCredential`, VTI-VOT-090).
+ * presentation against — and so is whether that is the community itself. Any
+ * other kind, and the name, are the disclosure's (`disclosure.rollCredential`,
+ * VTI-VOT-090).
  */
 export function rollCredentialOf(shown: Pick<VTCElectionsShowResponsePayload, "manifest" | "disclosure">): RollCredential | null {
   const roll = shown.manifest.roll;
   if (roll?.rule !== "credential" || typeof roll.memberOf !== "string" || roll.memberOf === "") return null;
   const d = shown.disclosure?.rollCredential;
-  const told = d && d.memberOf === roll.memberOf ? d : undefined;
+  if (roll.memberOf === shown.manifest.community) return { memberOf: roll.memberOf, memberOfKind: "thisCommunity" };
+  const told = d && d.memberOf === roll.memberOf && d.memberOfKind !== "thisCommunity" ? d : undefined;
   return {
     memberOf: roll.memberOf,
     ...(told ? { memberOfKind: told.memberOfKind } : {}),
@@ -444,19 +447,17 @@ export function membershipCredentialFor(held: readonly HeldCredential[], memberO
   return usable.reduce((best, c) => (until(c) > until(best) ? c : best)).id;
 }
 
-/** How the party a roll names is spoken of to the member. */
+/** How the party a roll names is spoken of to the member: always by the DID the
+ *  manifest names, whose credential is the one presented, with what the
+ *  community calls it marked as the community's word. */
 export function rollPartyWords(rc: RollCredential): string {
+  if (rc.memberOfKind === "thisCommunity") return `this community (${rc.memberOf})`;
   const name = rc.memberOfName?.trim();
-  switch (rc.memberOfKind) {
-    case "thisCommunity":
-      return name ? `this community (${name})` : "this community";
-    case "communityGroup":
-      return name ? `the group ${name}` : `a group of this community (${rc.memberOf})`;
-    case "memberParty":
-      return name ? `${name}, a member of this community` : `${rc.memberOf}, a member of this community`;
-    default:
-      return name ? `${name} (${rc.memberOf})` : rc.memberOf;
-  }
+  const what =
+    rc.memberOfKind === "communityGroup" ? "one of its groups" : rc.memberOfKind === "memberParty" ? "a member of it" : undefined;
+  if (!name && !what) return rc.memberOf;
+  const says = [name ? `is called “${name}”` : undefined, what ? `is ${what}` : undefined].filter(Boolean).join(" and ");
+  return `${rc.memberOf} (which this community says ${says})`;
 }
 
 /**

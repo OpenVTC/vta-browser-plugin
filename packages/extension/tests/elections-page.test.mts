@@ -129,7 +129,7 @@ function harness(
   const disclosures: [string, string][] = [];
   const slept: number[] = [];
   let reachChecks = 0;
-  let shownNow: Record<string, unknown> = opts.revote ? { ...shown, disclosure: { ...shown.disclosure, revote: opts.revote } } : shown;
+  let shownNow: Record<string, unknown> = opts.revote ? { ...shown, manifest: { ...manifest, revote: opts.revote } } : shown;
   if (opts.rollOf) {
     shownNow = {
       ...shownNow,
@@ -504,6 +504,16 @@ test("vti_vot_025: a ticket under a credential roll says, first, that claiming i
   // Membership is checked before the window, and the window before the claim.
   const ops = h.asked.map((o) => o.op);
   assert.ok(ops.indexOf("membership") < ops.indexOf("takeTicket"));
+});
+
+test("vti_vot_090: the board's visibility, revote and the roll are shown as the manifest states them", () => {
+  const rollCredential = { memberOf: "did:key:zElse", memberOfKind: "memberParty", memberOfName: "Else" };
+  const said = { ...shown.disclosure, revote: "reject", boardVisibility: "private", rollCredential };
+  const plain = pageElectionViewOf({ ...shown, disclosure: said } as never).disclosure;
+  assert.deepEqual([plain.revote, plain.boardVisibility, plain.rollCredential], ["replace", "public", undefined]);
+  const roll = { rule: "credential", memberOf: PARTY };
+  const put = pageElectionViewOf({ ...shown, manifest: { ...manifest, roll }, disclosure: said } as never).disclosure;
+  assert.deepEqual(put.rollCredential, { memberOf: PARTY });
 });
 
 test("a ticket the member declines under a credential roll presents nothing", async () => {

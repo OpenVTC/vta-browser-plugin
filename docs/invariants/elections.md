@@ -62,6 +62,14 @@ check's and a notified election's. A ticket carries what the member was shown
 fresh read's differs. As both digests are worked out from a manifest, equal ones
 are one manifest.
 
+**The disclosure beside a manifest does not contradict it** (VTI-VOT-090). The
+digest covers the manifest alone, so `requireElectionShown` also refuses a
+`disclosure` that states another ballot box, board visibility, auditors, revote,
+trustees or roll (`requireDisclosureAgrees`). The board's visibility, revote and
+the roll are shown from the manifest. A roll's party is always named by the DID
+there, since that is whose credential the member presents; its name and kind are
+the community's word, and are said to be.
+
 **A membership credential is presented only after the member chose to**
 (credential rolls, VTI-VOT-015 – 018, 025, 090). Under `roll.rule: credential`
 the ticket claim carries a presentation of the member's membership credential

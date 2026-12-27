@@ -312,6 +312,7 @@ export function electionsPageParamsRefusal(raw: unknown): string | null {
 export function pageElectionViewOf(shown: ElectionShown): PageElectionView {
   const m = shown.manifest;
   const d = shown.disclosure;
+  const roll = rollCredentialOf(shown);
   const questions: PageElectionQuestion[] = m.questions.map((q) => {
     const base = {
       key: q.key,
@@ -346,18 +347,10 @@ export function pageElectionViewOf(shown: ElectionShown): PageElectionView {
       ballotBox: d.ballotBox,
       ballotBoxOperator: d.ballotBoxOperator,
       sameOperator: d.sameOperator,
-      boardVisibility: d.boardVisibility,
-      revote: d.revote,
+      boardVisibility: m.board.visibility,
+      revote: m.revote,
       auditors: [...d.auditors],
-      ...(d.rollCredential
-        ? {
-            rollCredential: {
-              memberOf: d.rollCredential.memberOf,
-              memberOfKind: d.rollCredential.memberOfKind,
-              ...(d.rollCredential.memberOfName !== undefined ? { memberOfName: d.rollCredential.memberOfName } : {}),
-            },
-          }
-        : {}),
+      ...(roll ? { rollCredential: roll } : {}),
     },
     ...(typeof m.textReleaseThreshold === "number" ? { textReleaseThreshold: m.textReleaseThreshold } : {}),
     ...(shown.ticketsIssued !== undefined ? { ticketsIssued: shown.ticketsIssued } : {}),
