@@ -26,6 +26,11 @@ import {
   type Response as ListResponse,
 } from "../specs/affinidi/payments/instruments/list/0.1/payload.js";
 import {
+  TYPE_URI as GET,
+  RESPONSE_TYPE_URI as GET_RESPONSE,
+  type Response as GetResponse,
+} from "../specs/affinidi/payments/instruments/get/0.1/payload.js";
+import {
   TYPE_URI as ENROL,
   RESPONSE_TYPE_URI as ENROL_RESPONSE,
   type Payload as EnrolPayload,
@@ -48,6 +53,7 @@ export type {
   AuthorizeResponse as PaymentAuthorized,
   EnrolPayload as PaymentEnrolRequest,
   EnrolResponse as PaymentEnrolled,
+  GetResponse as PaymentInstrumentRead,
   Instrument as PaymentInstrument,
   Limits as PaymentLimits,
   RailStatus as PaymentRail,
@@ -73,6 +79,13 @@ export async function paymentsProviders(sender: TrustTaskSender, agent: Payments
 /** The payment instruments the caller can see. */
 export async function paymentsInstrumentsList(sender: TrustTaskSender, agent: PaymentsAgent): Promise<Instrument[]> {
   return (await ask<ListResponse>(sender, agent, LIST, LIST_RESPONSE, {})).instruments;
+}
+
+/** One instrument. While it is `pending`, its owner is also given
+ *  `ownerActionUrl`: the provider's page again, or a fresh one where that has
+ *  lapsed or was used. The caller opens it and never stores, logs or shows it. */
+export function paymentsInstrumentsGet(sender: TrustTaskSender, agent: PaymentsAgent, instrumentId: string): Promise<GetResponse> {
+  return ask(sender, agent, GET, GET_RESPONSE, { instrumentId });
 }
 
 /** Start enrolling. `redirectUri` is this wallet's own address, exactly as the

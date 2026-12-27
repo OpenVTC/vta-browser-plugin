@@ -2,14 +2,19 @@
 // typed, and the one flow (`payments/instruments/enrol`, the provider's page,
 // `payments/instruments/authorize`).
 //
+// A link that stops midway stays at the agent, not finished, and the owner
+// continues it: `payments/instruments/get` answers the provider's page again.
+// This wallet keeps nothing to do that with, so a restart or another tab loses
+// nothing. Only the owner removes one.
+//
 // The `code` lives in this flow's locals between the redirect and the agent,
 // and nowhere else: not in storage, component state, a log or an error. The
 // flow takes the agent and the browser as arguments, so a test stands both in.
 
 import {
   paymentsInstrumentsAuthorize,
-  paymentsInstrumentsDelete,
   paymentsInstrumentsEnrol,
+  paymentsInstrumentsGet,
   readLinkRequest,
   readLinkReturn,
   type PaymentEnrolRequest,
@@ -19,6 +24,7 @@ import {
   type PaymentsAgent,
 } from "@openvtc/pnm-core/payments";
 import type { TrustTaskSender } from "@openvtc/pnm-core";
+import { ConsentRequiredError } from "./carrier.js";
 import type { SignInWay } from "./connectors.js";
 
 export const INSTRUMENT_WORDS: Record<PaymentInstrument["status"], string> = {
@@ -76,12 +82,14 @@ export function limitsOf(form: LimitsForm): { limits: PaymentLimits } | { proble
   return { limits: { currency: form.currency, perPayment, ...windows } as PaymentLimits };
 }
 
+const KEPT = "It stays in your list as not finished: continue it there, or give up and remove it.";
+
 /** The agent does not send the member back here: it does not list this wallet's
  *  address (`null`), or its page names another application's. */
 export class OtherAppRedirectError extends Error {
   readonly redirectUri: string | null;
   constructor(redirectUri: string | null) {
-    super("Your agent is set up to finish linking in another app, not in this browser.");
+    super(`Your agent is set up to finish linking in another app, not in this browser.${redirectUri === null ? "" : ` ${KEPT}`}`);
     this.name = "OtherAppRedirectError";
     this.redirectUri = redirectUri;
   }
@@ -89,9 +97,61 @@ export class OtherAppRedirectError extends Error {
 
 const REDIRECT_NOT_ALLOWED = "payments:redirectNotAllowed";
 
+const codeOf = (e: unknown): unknown => (e as { code?: unknown } | null)?.code;
+
 const REFUSED_WORDS: Record<string, string> = {
   access_denied: "You did not approve the link, so nothing was linked.",
 };
+
+/** What the agent's refusals of an answer mean to the owner. */
+const AUTHORIZE_WORDS: Record<string, string> = {
+  "payments:authorizationRefused":
+    "The provider's page was too old, or its answer was already used, so nothing was linked.",
+  "payments:railUnavailable": "Your agent could not finish with the provider.",
+};
+
+/** Whether `item` is on a rail that links an account at its provider, ready or
+ *  not: the only kind continued here. */
+export function isLinked(item: PaymentInstrument, rails: readonly PaymentRail[]): boolean {
+  return rails.some((r) => r.enrolment === "accountLink" && (item.rails as readonly string[]).includes(r.rail));
+}
+
+/**
+ * Open the provider's page and hand its answer over.
+ *
+ * When that stops, for whatever reason, the agent is asked how the instrument
+ * stands: another tab may have finished or removed it, and an answer whose
+ * reply was lost may have been taken. Still not finished, it stays, and the
+ * error says so. An answer is never sent twice.
+ */
+async function finish(
+  sender: TrustTaskSender,
+  agent: PaymentsAgent,
+  instrumentId: string,
+  page: string,
+  way: SignInWay,
+): Promise<PaymentInstrument> {
+  try {
+    const asked = readLinkRequest(page);
+    if (asked.redirectUri !== way.redirectUri) throw new OtherAppRedirectError(asked.redirectUri);
+    const back = readLinkReturn(await way.launch(page), asked);
+    if ("refused" in back) {
+      throw new Error(REFUSED_WORDS[back.refused] ?? `The provider did not link the account (${back.refused}).`);
+    }
+    return (await paymentsInstrumentsAuthorize(sender, agent, { instrumentId, state: asked.state, code: back.code })).instrument;
+  } catch (e) {
+    // Neither is a stop to explain: the pane shows an approval as its own, and
+    // a page that returns to another app was never opened.
+    if (e instanceof ConsentRequiredError || e instanceof OtherAppRedirectError) throw e;
+    const now = await paymentsInstrumentsGet(sender, agent, instrumentId).then(
+      (r) => r.instrument,
+      () => null,
+    );
+    if (now && now.status !== "pending") return now;
+    const words = AUTHORIZE_WORDS[String(codeOf(e))] ?? (e instanceof Error ? e.message : String(e));
+    throw new Error(`${words.replace(/[.\s]*$/, ".")} ${KEPT}`);
+  }
+}
 
 /**
  * Link an account: enrol, open the provider's page, hand the answer over.
@@ -99,10 +159,6 @@ const REFUSED_WORDS: Record<string, string> = {
  * The enrolment names this wallet's own address, which the agent compares with
  * the ones its operator lists: one agent serves several apps. The page it
  * answers is still checked before it is opened.
- *
- * Until the answer is sent, a link that stops is removed, so that none is left
- * half made. Once it is sent the agent may have redeemed it,
- * so whatever goes wrong then, the instrument stays and the caller lists again.
  */
 export async function linkAccount(
   sender: TrustTaskSender,
@@ -110,26 +166,30 @@ export async function linkAccount(
   request: Omit<PaymentEnrolRequest, "redirectUri">,
   way: SignInWay,
 ): Promise<PaymentInstrument> {
-  const { redirectUri } = way;
-  const made = await paymentsInstrumentsEnrol(sender, agent, { ...request, redirectUri }).catch((e: unknown) => {
-    if ((e as { code?: unknown } | null)?.code === REDIRECT_NOT_ALLOWED) throw new OtherAppRedirectError(null);
+  const made = await paymentsInstrumentsEnrol(sender, agent, { ...request, redirectUri: way.redirectUri }).catch((e: unknown) => {
+    if (codeOf(e) === REDIRECT_NOT_ALLOWED) throw new OtherAppRedirectError(null);
     throw e;
   });
   if (!made.ownerActionUrl) return made.instrument;
-  const { instrumentId } = made.instrument;
-  let answer: { state: string; code: string };
-  try {
-    const asked = readLinkRequest(made.ownerActionUrl);
-    if (asked.redirectUri !== redirectUri) throw new OtherAppRedirectError(asked.redirectUri);
-    const back = readLinkReturn(await way.launch(made.ownerActionUrl), asked);
-    if ("refused" in back) {
-      throw new Error(REFUSED_WORDS[back.refused] ?? `The provider did not link the account (${back.refused}).`);
-    }
-    answer = { state: asked.state, code: back.code };
-  } catch (e) {
-    // Best effort: a leftover shows in the list as "not finished", with Remove.
-    await paymentsInstrumentsDelete(sender, agent, instrumentId).catch(() => undefined);
-    throw e;
+  return finish(sender, agent, made.instrument.instrumentId, made.ownerActionUrl, way);
+}
+
+/**
+ * Finish a link that stopped, from the page the agent gives now: the same one
+ * while it waits for an answer, a fresh one once that has lapsed or was used.
+ * One already finished, in another tab or before a restart, is answered as it
+ * stands and nothing is opened.
+ */
+export async function continueLink(
+  sender: TrustTaskSender,
+  agent: PaymentsAgent,
+  instrumentId: string,
+  way: SignInWay,
+): Promise<PaymentInstrument> {
+  const { instrument, ownerActionUrl } = await paymentsInstrumentsGet(sender, agent, instrumentId);
+  if (instrument.status !== "pending") return instrument;
+  if (!ownerActionUrl) {
+    throw new Error("Your agent gave no page to finish at. The provider may not be ready: try again later, or remove this one.");
   }
-  return (await paymentsInstrumentsAuthorize(sender, agent, { instrumentId, ...answer })).instrument;
+  return finish(sender, agent, instrumentId, ownerActionUrl, way);
 }

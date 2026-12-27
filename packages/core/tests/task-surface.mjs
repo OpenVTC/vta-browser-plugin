@@ -66,6 +66,10 @@ const NOT_IN_SDK = [
     why: PAYMENTS_BRANCH,
   },
   {
+    prefix: "https://trust-tasks.affinidi.com/spec/payments/instruments/get/",
+    why: PAYMENTS_BRANCH,
+  },
+  {
     prefix: "https://trust-tasks.affinidi.com/spec/payments/instruments/enrol/",
     why: PAYMENTS_BRANCH,
   },

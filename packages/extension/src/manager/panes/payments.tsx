@@ -9,6 +9,7 @@
 import { useState } from "react";
 import {
   paymentsInstrumentsDelete,
+  paymentsInstrumentsGet,
   paymentsInstrumentsList,
   paymentsProviders,
   type PaymentInstrument,
@@ -24,6 +25,8 @@ import { ConsentCeremony, Destructive, runMutation } from "../destructive.js";
 import {
   INSTRUMENT_WORDS,
   OtherAppRedirectError,
+  continueLink,
+  isLinked,
   limitsOf,
   linkAccount,
   linkRails,
@@ -50,8 +53,74 @@ function scopeWords(s: PaymentScope): string {
   return s.kind === "context" ? `in ${s.path}` : `in ${s.path} and beneath it`;
 }
 
-function InstrumentRow({ parties, item, onChanged }: { parties: Parties; item: PaymentInstrument; onChanged: () => void }) {
+/** Finish an account that is "not finished": the agent gives the provider's
+ *  page again, so this works after a closed window, a lapsed page, or a restart. */
+function ContinueLink({ parties, item, way, onChanged }: { parties: Parties; item: PaymentInstrument; way: SignInWay; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [consent, setConsent] = useState<ConsentRequiredError | null>(null);
+  const go = async () => {
+    setBusy(true);
+    setError(null);
+    setConsent(null);
+    const finished = await runMutation(
+      async () => {
+        try {
+          await continueLink(managerSender, parties, item.instrumentId, way);
+        } catch (e) {
+          if (!(e instanceof OtherAppRedirectError)) throw e;
+          throw new Error(
+            `This was started in another app, which the provider sends you back to (${e.redirectUri}). Finish it there, or give up and link it again here.`,
+          );
+        }
+      },
+      { onConsent: setConsent, onError: setError },
+    );
+    setBusy(false);
+    if (finished) onChanged();
+  };
+  return (
+    <>
+      <Button kind="primary" disabled={busy} onClick={() => void go()}>
+        {busy ? "Waiting for you at the provider…" : "Continue"}
+      </Button>
+      {error && <Note tone="danger">{error}</Note>}
+      {consent && <ConsentCeremony pending={consent} />}
+    </>
+  );
+}
+
+function RemovalCost({ item }: { item: PaymentInstrument }) {
+  if (item.status === "pending") {
+    return (
+      <span>
+        {item.label} was never finished. Giving up removes it, with the limits you set, and it cannot be continued. To
+        finish it instead, cancel and choose Continue.
+      </span>
+    );
+  }
+  return (
+    <span>
+      {item.label} is {INSTRUMENT_WORDS[item.status]}. Once removed it can pay for nothing more, and your agent's
+      access to the account ends at the provider. Agents you let spend from it lose that too.
+    </span>
+  );
+}
+
+function InstrumentRow({
+  parties,
+  item,
+  way,
+  onChanged,
+}: {
+  parties: Parties;
+  item: PaymentInstrument;
+  /** How to continue it, when it is one that can be continued here. */
+  way: SignInWay | null;
+  onChanged: () => void;
+}) {
   const mine = item.owner === parties.holder.did && !item.governance;
+  const pending = item.status === "pending";
   return (
     <div style={{ ...row, justifyContent: "space-between" }}>
       <span style={row}>
@@ -65,18 +134,19 @@ function InstrumentRow({ parties, item, onChanged }: { parties: Parties; item: P
         <span style={{ color: c.muted }}>{scopeWords(item.scope)}</span>
       </span>
       {mine && item.status !== "removed" && (
-        <Destructive
-          label="Remove"
-          preview={async () => item}
-          renderPreview={(i) => (
-            <span>
-              {i.label} can pay for nothing more, and your agent's access to the account ends at the provider. Agents you
-              let spend from it lose that too.
-            </span>
-          )}
-          commit={() => paymentsInstrumentsDelete(managerSender, parties, item.instrumentId)}
-          onDone={onChanged}
-        />
+        <span style={row}>
+          {pending && way && <ContinueLink parties={parties} item={item} way={way} onChanged={onChanged} />}
+          <Destructive
+            label={pending ? "Give up and remove" : "Remove"}
+            // Asked again, not read from the list: another tab may have
+            // finished it, and removing it then ends a working account. Only the
+            // instrument is kept of the answer, never the provider's page.
+            preview={async () => (await paymentsInstrumentsGet(managerSender, parties, item.instrumentId)).instrument}
+            renderPreview={(i) => <RemovalCost item={i} />}
+            commit={() => paymentsInstrumentsDelete(managerSender, parties, item.instrumentId)}
+            onDone={onChanged}
+          />
+        </span>
       )}
     </div>
   );
@@ -285,7 +355,15 @@ export function PaymentsPane({
         {list.error && <LoadError what="your payment accounts" error={list.error} />}
         {!list.data && !list.error && <Loading what="your payment accounts" />}
         {list.data?.length === 0 && <Empty>None yet.</Empty>}
-        {list.data?.map((i) => <InstrumentRow key={i.instrumentId} parties={parties} item={i} onChanged={list.reload} />)}
+        {list.data?.map((i) => (
+          <InstrumentRow
+            key={i.instrumentId}
+            parties={parties}
+            item={i}
+            way={isLinked(i, rails.data ?? []) ? way : null}
+            onChanged={list.reload}
+          />
+        ))}
         <div>
           <Button onClick={list.reload}>Refresh</Button>
         </div>

@@ -26,6 +26,7 @@ tasks=(
   payments/community/approvers/enrol/finish/0.1
   payments/providers/status/0.1
   payments/instruments/list/0.1
+  payments/instruments/get/0.1
   payments/instruments/enrol/0.1
   payments/instruments/authorize/0.1
   payments/instruments/delete/0.1

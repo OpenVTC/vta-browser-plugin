@@ -2148,6 +2148,13 @@ digest = "sha256:fbc27e1b4163dc5d9a8488f5e7d96a2d3df68bbc980496e5ddc684ed05832b3
 
 [[task]]
 source = "affinidi"
+slug = "payments/instruments/get"
+version = "0.1"
+type_uri = "https://trust-tasks.affinidi.com/spec/payments/instruments/get/0.1"
+digest = "sha256:df54a027d0d29830cfcbdee042452bbba5b5fb79e3d9dbae6d816e7bb6a002f3"
+
+[[task]]
+source = "affinidi"
 slug = "payments/instruments/list"
 version = "0.1"
 type_uri = "https://trust-tasks.affinidi.com/spec/payments/instruments/list/0.1"

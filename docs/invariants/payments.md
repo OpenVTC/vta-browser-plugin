@@ -29,15 +29,25 @@ different flow: `step-up-and-pasted-links.md`.
 - **Signed as the owner.** The pane sends through `managerSender`, so the
   offscreen document mints and signs as the holder, and the holder that
   enrolled is the owner the agent requires.
-- **A link that stops before the answer is sent is removed**, so none is left
-  half made. After it is sent nothing is removed or
-  sent again: the agent may have redeemed the code.
+- **A link that stops stays at the agent, not finished** (user decision,
+  2026-12-27), whether the window was closed, the provider or the agent refused,
+  or the browser restarted. Nothing is kept here to finish it with: **Continue**
+  (`continueLink`) asks `payments/instruments/get`, which gives the owner the
+  provider's page again, or a fresh one where its `state` lapsed (30 minutes) or
+  was used. The page gets the same checks as at enrolment. One another tab has
+  finished is shown as it stands.
+- **Only the owner removes one**: **Give up and remove**, a two-step like every
+  removal, whose preview is read from the agent then, since another tab may have
+  finished it. The flow itself never sends `instruments/delete`.
+- **An answer is never sent twice.** After any stop the agent is asked how the
+  instrument stands, since it may have redeemed the code.
 - **Limits and scope are the owner's to give.** Nothing is filled in, and
   "anywhere" is never the default. Amounts are read digit by digit into minor
   units; there is no "unlimited".
 - **No card number is asked for or shown**, only a brand and last four digits.
 
-**What breaks it:** keeping or logging the code or either address; opening a
+**What breaks it:** keeping or logging the code or either address, the page from
+`instruments/get` included; removing an account the owner did not say to remove; opening a
 page whose redirect is not ours; dropping the `state` check; resending an
 answer; defaulting the scope or a limit; or letting a web page start or finish a
 link (no `payments/instruments/*` task is page-requestable).

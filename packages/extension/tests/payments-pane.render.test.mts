@@ -1,6 +1,6 @@
 // Linking a payment account in the console: the agent's page is opened only
 // when it returns here, the answer is relayed once and kept nowhere, and a link
-// that stops before that leaves no half-made account.
+// that stops stays at the agent, to continue or to give up.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -11,6 +11,7 @@ import { PaymentsPane } from "../src/manager/panes/payments.js";
 const SPEC = "https://trust-tasks.affinidi.com/spec/payments/";
 const STATUS = `${SPEC}providers/status/0.1`;
 const LIST = `${SPEC}instruments/list/0.1`;
+const GET = `${SPEC}instruments/get/0.1`;
 const ENROL = `${SPEC}instruments/enrol/0.1`;
 const AUTHORIZE = `${SPEC}instruments/authorize/0.1`;
 const DELETE = `${SPEC}instruments/delete/0.1`;
@@ -37,23 +38,31 @@ const instrument = (over: Record<string, unknown> = {}) => ({
   rails: ["com.stripe.link"],
   ...over,
 });
-const page = (redirect = OWN) =>
-  `https://login.link.com/auth?redirect_uri=${encodeURIComponent(redirect)}&response_type=code&state=${STATE}`;
+const page = (redirect = OWN, state = STATE) =>
+  `https://login.link.com/auth?redirect_uri=${encodeURIComponent(redirect)}&response_type=code&state=${state}`;
+const refusal = (code: string) => () => {
+  throw Object.assign(new Error("refused"), { code });
+};
 
 type View = Awaited<ReturnType<typeof render>>;
+
+/** The relay's answer to a send that threw: the words and the code. */
+const relay = (send: (m: unknown) => Promise<unknown>) => (m: unknown) =>
+  send(m).catch((e: Error & { code?: string }) => ({ ok: false, error: e.message, ...(e.code ? { code: e.code } : {}) }));
 
 async function mount(answers: Record<string, unknown>, launch: (url: string) => Promise<string>, rails = [rail()]) {
   const a = agent({
     [STATUS]: { rails },
     [LIST]: { instruments: [] },
     [ENROL]: { instrument: instrument(), ownerActionUrl: page() },
+    [GET]: { instrument: instrument(), policy: { lines: [] }, ownerActionUrl: page() },
     [DELETE]: {},
     ...answers,
   });
   const opened: string[] = [];
   const way = { redirectUri: OWN, launch: async (url: string) => (opened.push(url), launch(url)) };
   const view = await render(h(PaymentsPane, { parties: PARTIES, contexts: ["home"], way }), {
-    chrome: { runtime: { sendMessage: a.sendMessage } },
+    chrome: { runtime: { sendMessage: relay(a.sendMessage) } },
   });
   await view.settle();
   await view.settle();
@@ -72,8 +81,8 @@ async function fill(view: View) {
   }
 }
 
-async function press(view: View) {
-  await view.click(view.button("Link an account"));
+async function press(view: View, button = "Link an account") {
+  await view.click(view.button(button));
   for (let i = 0; i < 4; i++) await view.settle();
 }
 
@@ -114,20 +123,133 @@ test("an approved link is relayed with its state, once, and the code is on no sc
   await view.unmount();
 });
 
-test("a link that stops before the answer is sent relays nothing and is removed", async () => {
+test("a link that stops before the answer is sent relays nothing, and stays to be continued", async () => {
   const stops: [string, () => Promise<string>, RegExp][] = [
     ["declined", async () => `${OWN}?error=access_denied&state=${STATE}`, /You did not approve the link/],
     ["another state", async () => `${OWN}?code=c_SECRET&state=not-the-one-asked-for`, /different request/],
-    ["window closed", async () => Promise.reject(new Error("The user did not approve access.")), /did not approve access/],
+    ["window closed", async () => Promise.reject(new Error("The user did not approve access.")), /did not approve access\. It stays/],
   ];
   for (const [name, launch, words] of stops) {
     const { a, view } = await mount({}, launch);
     await fill(view);
     await press(view);
     assert.deepEqual(sent(a, AUTHORIZE), [], name);
-    assert.deepEqual(sent(a, DELETE), [{ instrumentId: "ins_1" }], name);
+    assert.deepEqual(sent(a, DELETE), [], name);
     assert.match(view.text(), words, name);
+    assert.match(view.text(), /stays in your list as not finished/, name);
     assert.doesNotMatch(view.container.innerHTML, /c_SECRET/, name);
+    await view.unmount();
+  }
+});
+
+/** The pane as it is after a restart: one account "not finished", nothing else known. */
+const unfinished = (answers: Record<string, unknown>, launch: (url: string) => Promise<string>, item = instrument()) =>
+  mount({ [LIST]: { instruments: [item] }, ...answers }, launch);
+
+test("an account not finished is continued from the page the agent gives now, with that page's state", async () => {
+  const fresh = "fRe5hStAtE0123456789abcd";
+  let done = false;
+  const { a, view, opened } = await mount(
+    {
+      [LIST]: () => ({ instruments: [instrument(done ? { status: "active", lastFour: "4242" } : {})] }),
+      [GET]: { instrument: instrument(), policy: { lines: [] }, ownerActionUrl: page(OWN, fresh) },
+      [AUTHORIZE]: () => ((done = true), { instrument: instrument({ status: "active" }) }),
+    },
+    async () => `${OWN}?code=c_SECRET&state=${fresh}`,
+  );
+  await press(view, "Continue");
+  assert.deepEqual(sent(a, GET), [{ instrumentId: "ins_1" }]);
+  assert.deepEqual(opened, [page(OWN, fresh)]);
+  assert.deepEqual(sent(a, AUTHORIZE), [{ instrumentId: "ins_1", state: fresh, code: "c_SECRET" }]);
+  assert.deepEqual([sent(a, ENROL), sent(a, DELETE)], [[], []]);
+  assert.match(view.text(), /••4242\s*ready/, "the list is read again");
+  assert.equal(view.byText("button", "Continue"), undefined);
+  assert.doesNotMatch(view.container.innerHTML, /c_SECRET|login\.link\.com|fRe5h/);
+  await view.unmount();
+});
+
+test("an answer the agent refuses, or that lapsed, is sent once and the account can be continued again", async () => {
+  for (const [code, words] of [
+    ["payments:authorizationRefused", /page was too old, or its answer was already used/],
+    ["payments:railUnavailable", /could not finish with the provider/],
+  ] as const) {
+    const { a, view } = await unfinished({ [AUTHORIZE]: refusal(code) }, async () => `${OWN}?code=c_SECRET&state=${STATE}`);
+    await press(view, "Continue");
+    assert.equal(sent(a, AUTHORIZE).length, 1, code);
+    assert.deepEqual(sent(a, DELETE), [], code);
+    assert.match(view.text(), words);
+    assert.match(view.text(), /stays in your list as not finished/);
+    assert.ok(view.byText("button", "Continue"), "and it can be tried again");
+    await view.unmount();
+  }
+});
+
+test("one finished in another tab is shown as it stands, before the page is opened or after it is closed", async () => {
+  const active = instrument({ status: "active", lastFour: "4242" });
+  // Finished before Continue is pressed: nothing is opened.
+  const before = await unfinished({ [GET]: { instrument: active, policy: { lines: [] } } }, async () => assert.fail("opened"));
+  await press(before.view, "Continue");
+  assert.deepEqual(before.opened, []);
+  assert.equal(sent(before.a, LIST).length, 2, "the list is read again");
+  await before.view.unmount();
+  // Finished while this tab's page was open, which is then closed.
+  let reads = 0;
+  const during = await unfinished(
+    {
+      [GET]: () =>
+        reads++ === 0
+          ? { instrument: instrument(), policy: { lines: [] }, ownerActionUrl: page() }
+          : { instrument: active, policy: { lines: [] } },
+    },
+    async () => Promise.reject(new Error("The user did not approve access.")),
+  );
+  await press(during.view, "Continue");
+  assert.doesNotMatch(during.view.text(), /did not approve access/);
+  assert.equal(sent(during.a, LIST).length, 2);
+  await during.view.unmount();
+});
+
+test("one started in another app is not opened here, and one with no page says so", async () => {
+  const other = await unfinished(
+    { [GET]: { instrument: instrument(), policy: { lines: [] }, ownerActionUrl: page("https://keyring.example/linked") } },
+    async () => assert.fail("opened"),
+  );
+  await press(other.view, "Continue");
+  assert.match(other.view.text(), /started in another app.*keyring\.example\/linked/);
+  await other.view.unmount();
+  const none = await unfinished({ [GET]: { instrument: instrument(), policy: { lines: [] } } }, async () => assert.fail("opened"));
+  await press(none.view, "Continue");
+  assert.match(none.view.text(), /gave no page to finish at/);
+  await none.view.unmount();
+});
+
+test("giving up is the owner's own act, on what the agent says now", async () => {
+  const { a, view } = await unfinished({}, async () => assert.fail("opened"));
+  await press(view, "Give up and remove");
+  assert.match(view.text(), /never finished\. Giving up removes it, with the limits you set/);
+  assert.deepEqual(sent(a, DELETE), [], "nothing is removed until it is confirmed");
+  assert.doesNotMatch(view.container.innerHTML, /login\.link\.com/);
+  await press(view, "Give up and remove");
+  assert.deepEqual(sent(a, DELETE), [{ instrumentId: "ins_1" }]);
+  await view.unmount();
+  // Another tab finished it: the owner is told it is a working account now.
+  const late = await unfinished(
+    { [GET]: { instrument: instrument({ status: "active" }), policy: { lines: [] } } },
+    async () => assert.fail("opened"),
+  );
+  await press(late.view, "Give up and remove");
+  assert.match(late.view.text(), /Link is ready\. Once removed it can pay for nothing more/);
+  await late.view.unmount();
+});
+
+test("only the owner's account at a provider that links one can be continued", async () => {
+  for (const item of [
+    instrument({ rails: ["com.stripe.card"] }),
+    instrument({ owner: "did:key:zSomeoneElse" }),
+    instrument({ status: "active" }),
+  ]) {
+    const { view } = await unfinished({}, async () => assert.fail("opened"), item);
+    assert.equal(view.byText("button", "Continue"), undefined);
     await view.unmount();
   }
 });
@@ -140,7 +262,7 @@ test("a provider that returns to another app's page is never opened", async () =
   await fill(view);
   await press(view);
   assert.deepEqual(opened, []);
-  assert.deepEqual(sent(a, DELETE), [{ instrumentId: "ins_1" }]);
+  assert.deepEqual(sent(a, DELETE), [], "it stays, for that app or for the owner to remove");
   assert.match(view.text(), /keyring\.example\/linked/);
   assert.match(view.text(), /abc\.chromiumapp\.org\/payments/);
   await view.unmount();

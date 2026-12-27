@@ -6,5 +6,6 @@ export * as PaymentsCommunityApproversEnrolStart_v0_1 from "./payments/community
 export * as PaymentsInstrumentsAuthorize_v0_1 from "./payments/instruments/authorize/0.1/payload.js";
 export * as PaymentsInstrumentsDelete_v0_1 from "./payments/instruments/delete/0.1/payload.js";
 export * as PaymentsInstrumentsEnrol_v0_1 from "./payments/instruments/enrol/0.1/payload.js";
+export * as PaymentsInstrumentsGet_v0_1 from "./payments/instruments/get/0.1/payload.js";
 export * as PaymentsInstrumentsList_v0_1 from "./payments/instruments/list/0.1/payload.js";
 export * as PaymentsProvidersStatus_v0_1 from "./payments/providers/status/0.1/payload.js";

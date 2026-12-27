@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   paymentsInstrumentsAuthorize,
+  paymentsInstrumentsGet,
   paymentsInstrumentsList,
   readLinkRequest,
   readLinkReturn,
@@ -27,6 +28,9 @@ test("authorize hands over the state and code as the owner, to the agent", async
   assert.equal(envelope.recipient, AGENT.service.did);
   assert.deepEqual(envelope.payload, { instrumentId: "ins_1", state: STATE, code: "c_1" });
   assert.deepEqual(sent[1].envelope.payload, {});
+  await paymentsInstrumentsGet(sender, AGENT, "ins_1");
+  assert.equal(sent[2].envelope.type, "https://trust-tasks.affinidi.com/spec/payments/instruments/get/0.1");
+  assert.deepEqual(sent[2].envelope.payload, { instrumentId: "ins_1" });
 });
 
 test("the provider's page says where it returns to and under what state, or is not opened", () => {
