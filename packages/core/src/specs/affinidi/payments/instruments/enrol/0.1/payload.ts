@@ -96,112 +96,14 @@ export type Response = PaymentsEnrolInstrumentResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The success response. Failures use trust-task-error, not this shape.",
-      "properties": {
-        "instrument": {
-          "$ref": "#/$defs/Instrument",
-          "description": "The instrument as the Wallet holds it."
-        },
-        "ownerActionUrl": {
-          "description": "Where the owner's device goes to finish enrolling, at the rail's provider. Present while the instrument is `pending` and the provider needs the owner.",
-          "maxLength": 2048,
-          "minLength": 9,
-          "pattern": "^https://",
-          "type": "string"
-        }
-      },
-      "required": [
-        "instrument"
-      ],
-      "title": "Payments — Enrol Instrument — response payload",
-      "type": "object"
-    },
-    "Instrument": {
-      "additionalProperties": false,
-      "description": "A payment instrument as the Wallet describes it. It carries no card number: at most a brand and the last four digits.",
-      "properties": {
-        "instrumentId": {
-          "$ref": "#/$defs/InstrumentId"
-        },
-        "kind": {
-          "description": "What the instrument is.",
-          "enum": [
-            "ownerCard",
-            "issuedCard",
-            "stablecoinAccount"
-          ],
-          "type": "string"
-        },
-        "owner": {
-          "$ref": "#/$defs/Did",
-          "description": "The owner: the only party that may change the instrument, and the party answerable for what is paid with it."
-        },
-        "label": {
-          "description": "The owner's name for it.",
-          "maxLength": 64,
-          "minLength": 1,
-          "type": "string"
-        },
-        "brand": {
-          "description": "The card brand, as the provider names it.",
-          "maxLength": 32,
-          "minLength": 1,
-          "pattern": "^[a-z][a-z0-9_-]*$",
-          "type": "string"
-        },
-        "lastFour": {
-          "description": "The last four digits of the card. Exactly four; never more.",
-          "pattern": "^[0-9]{4}$",
-          "type": "string"
-        },
-        "scope": {
-          "$ref": "#/$defs/Scope"
-        },
-        "status": {
-          "description": "`pending`: enrolment is not finished. `active`: usable. `suspended`: stopped by the owner. `frozen`: stopped by the Wallet or the provider. `removed`: deleted; kept for history.",
-          "enum": [
-            "pending",
-            "active",
-            "suspended",
-            "frozen",
-            "removed"
-          ],
-          "type": "string"
-        },
-        "rails": {
-          "description": "The rails the instrument is enrolled on.",
-          "items": {
-            "$ref": "#/$defs/RailId"
-          },
-          "maxItems": 16,
-          "type": "array"
-        },
-        "freeze": {
-          "$ref": "#/$defs/FreezeMark",
-          "description": "Present, to the owner only, while a freeze stands: on a `frozen` instrument, and on a `suspended` one that was frozen while suspended and will be `frozen` when resumed."
-        },
-        "governance": {
-          "$ref": "#/$defs/Governance",
-          "description": "Present on a community instrument: its scope's administrators decide in place of a single owner. Absent, the owner decides alone."
-        }
-      },
-      "required": [
-        "instrumentId",
-        "kind",
-        "owner",
-        "label",
-        "scope",
-        "status",
-        "rails"
-      ],
-      "type": "object"
-    },
     "Governance": {
       "additionalProperties": false,
       "description": "How a community instrument is governed. Its governors are the administrators who may act in the context its scope names (for a `vta` scope, the Wallet's unrestricted administrators), read when each request arrives. One administrator decides alone, as an owner does. Two or more need `approvals` of them for a change that starts or widens spending; any one of them may stop.",
@@ -226,43 +128,6 @@ export const PAYLOAD_SCHEMA = {
         "kind"
       ],
       "type": "object"
-    },
-    "FreezeMark": {
-      "additionalProperties": false,
-      "description": "Who stopped an instrument with `payments/freeze`, when, and the reason they gave. Shown to the instrument's owner only.",
-      "properties": {
-        "by": {
-          "$ref": "#/$defs/Did",
-          "description": "The party that froze it."
-        },
-        "at": {
-          "$ref": "#/$defs/Instant",
-          "description": "When."
-        },
-        "reason": {
-          "description": "The reason given, if one was.",
-          "maxLength": 200,
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "by",
-        "at"
-      ],
-      "type": "object"
-    },
-    "Instant": {
-      "description": "An RFC 3339 instant.",
-      "format": "date-time",
-      "type": "string"
-    },
-    "Did": {
-      "description": "A decentralized identifier.",
-      "maxLength": 2048,
-      "minLength": 7,
-      "pattern": "^did:[a-z0-9]+:.+$",
-      "type": "string"
     },
     "RailId": {
       "description": "A rail's identifier, in reverse-domain form. A rail is one way of turning an instrument into a credential a seller accepts; the identifier names an adapter, and no schema in this family names a provider.",
@@ -298,13 +163,6 @@ export const PAYLOAD_SCHEMA = {
       "maxLength": 512,
       "minLength": 1,
       "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$",
-      "type": "string"
-    },
-    "InstrumentId": {
-      "description": "The Wallet's identifier for a payment instrument. Opaque.",
-      "maxLength": 128,
-      "minLength": 1,
-      "pattern": "^[A-Za-z0-9._:-]+$",
       "type": "string"
     },
     "ApprovalPolicy": {
@@ -489,10 +347,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Payments — Enrol Instrument — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -701,138 +559,11 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
       "minLength": 1,
       "pattern": "^[A-Za-z0-9._:-]+$",
       "type": "string"
-    },
-    "ApprovalPolicy": {
-      "additionalProperties": false,
-      "description": "When the owner's approval needs a proof of user verification, by currency. A currency with no line always needs it.",
-      "properties": {
-        "lines": {
-          "description": "One line per currency. A currency MUST NOT appear twice.",
-          "items": {
-            "$ref": "#/$defs/ApprovalRule"
-          },
-          "maxItems": 16,
-          "minItems": 0,
-          "type": "array"
-        }
-      },
-      "required": [
-        "lines"
-      ],
-      "type": "object"
-    },
-    "ApprovalRule": {
-      "additionalProperties": false,
-      "description": "When the owner's approval of a payment in one currency must carry a proof that the owner was verified on their device (a biometric, a passkey or a PIN), beyond the device's signature.",
-      "properties": {
-        "currency": {
-          "$ref": "#/$defs/Currency"
-        },
-        "proof": {
-          "description": "`always`: every approval needs the proof. `above`: an approval of a payment of more than `amount` needs it. `never`: the device's signature is enough.",
-          "enum": [
-            "always",
-            "above",
-            "never"
-          ],
-          "type": "string"
-        },
-        "amount": {
-          "$ref": "#/$defs/MinorUnits",
-          "description": "The amount, in minor units, above which the proof is needed. REQUIRED when `proof` is `above`; MUST be absent otherwise."
-        }
-      },
-      "required": [
-        "currency",
-        "proof"
-      ],
-      "type": "object"
-    },
-    "MinorUnits": {
-      "description": "An amount in the currency's smallest unit (cents for USD). Never a decimal.",
-      "maximum": 9007199254740991,
-      "minimum": 0,
-      "type": "integer"
-    },
-    "Currency": {
-      "description": "A currency code in upper case: an ISO 4217 code, or an asset code of three to eight characters.",
-      "pattern": "^[A-Z][A-Z0-9]{2,7}$",
-      "type": "string"
-    },
-    "Policy": {
-      "additionalProperties": false,
-      "description": "Limits by currency. A currency with no line cannot be spent at all.",
-      "properties": {
-        "lines": {
-          "description": "One line per currency. A currency MUST NOT appear twice.",
-          "items": {
-            "$ref": "#/$defs/Limits"
-          },
-          "maxItems": 16,
-          "minItems": 0,
-          "type": "array"
-        }
-      },
-      "required": [
-        "lines"
-      ],
-      "type": "object"
-    },
-    "Limits": {
-      "additionalProperties": false,
-      "description": "The limits for one currency. Every limit is REQUIRED: there is no unlimited. Windows are calendar windows in UTC; a week starts on Monday.",
-      "properties": {
-        "currency": {
-          "$ref": "#/$defs/Currency"
-        },
-        "perPayment": {
-          "$ref": "#/$defs/MinorUnits",
-          "description": "The most one payment may be, in minor units."
-        },
-        "day": {
-          "$ref": "#/$defs/WindowLimit"
-        },
-        "week": {
-          "$ref": "#/$defs/WindowLimit"
-        },
-        "month": {
-          "$ref": "#/$defs/WindowLimit"
-        }
-      },
-      "required": [
-        "currency",
-        "perPayment",
-        "day",
-        "week",
-        "month"
-      ],
-      "type": "object"
-    },
-    "WindowLimit": {
-      "additionalProperties": false,
-      "description": "What may be spent in one window.",
-      "properties": {
-        "amount": {
-          "$ref": "#/$defs/MinorUnits",
-          "description": "The most that may be spent in the window, in minor units."
-        },
-        "count": {
-          "description": "The most payments in the window.",
-          "maximum": 1000000,
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "amount",
-        "count"
-      ],
-      "type": "object"
     }
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

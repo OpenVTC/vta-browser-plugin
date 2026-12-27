@@ -305,6 +305,18 @@ const AUTHENTICATE_PREFIX = "https://trusttasks.org/spec/auth/authenticate/";
 const TASK_CONSENT_PREFIX = "https://trusttasks.org/spec/task-consent/";
 
 /**
+ * Whether `type` names the slug family `family` (e.g. `task-consent/`) under
+ * any authority and in any letter case: the path form `…/spec/<family>…` or
+ * the URN form `…:spec:<family with ':'>…`. Read only to refuse, so it reads
+ * wide: an approval spelled `HTTPS://TRUSTTASKS.ORG/…`, under a private
+ * authority or as a URN never reaches the generic holder-key prompt.
+ */
+function namesFamily(type: string, family: string): boolean {
+  const t = type.toLowerCase();
+  return t.includes(`/spec/${family}`) || t.includes(`:spec:${family.replace(/\//g, ":")}`);
+}
+
+/**
  * Why a page may not have the wallet sign `envelope`, or `null` when it may.
  * `ownAgentDid` is the active connection's agent DID.
  */
@@ -322,13 +334,13 @@ export function pageSignRefusal(envelope: unknown, ownAgentDid: string): string 
   if (recipient === ownAgentDid) {
     return `${type} is addressed to the holder's own agent. A page asks the agent through requestTask, where the agent's policy applies; the wallet does not sign documents to it on a page's behalf.`;
   }
-  if (type.startsWith(APPROVAL_PREFIX)) {
+  if (type.startsWith(APPROVAL_PREFIX) || namesFamily(type, "auth/step-up/approve-")) {
     return `${type} cannot be signed for a page. A step-up approval is built only by the wallet's step-up flow (approveSessionStepUp), which verifies the relying party's request and asks the holder first.`;
   }
-  if (type.startsWith(AUTHENTICATE_PREFIX)) {
+  if (type.startsWith(AUTHENTICATE_PREFIX) || namesFamily(type, "auth/authenticate/")) {
     return `${type} cannot be signed for a page. A sign-in, and any session key it binds, goes through login(), whose prompt tells the holder what the site will be able to do.`;
   }
-  if (type.startsWith(TASK_CONSENT_PREFIX)) {
+  if (type.startsWith(TASK_CONSENT_PREFIX) || namesFamily(type, "task-consent/")) {
     return `${type} cannot be signed for a page. A decision on a gated action is signed only with approverSigned evidence from approveDecision, whose prompt shows the action and the decision.`;
   }
   return materialTaskRefusal(type) ?? refusedFamily(type);

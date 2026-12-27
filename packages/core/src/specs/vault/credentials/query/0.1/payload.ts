@@ -141,95 +141,14 @@ export type Response = VaultCredentialsQueryResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "properties": {
-        "credentials": {
-          "description": "Matching descriptors. Empty when nothing matched — a successful answer, not an error.",
-          "items": {
-            "$ref": "#/$defs/CredentialDescriptor"
-          },
-          "type": "array"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext",
-          "description": "Ecosystem-defined extension members per SPEC.md §4.5.1."
-        }
-      },
-      "required": [
-        "credentials"
-      ],
-      "title": "Vault Credentials Query — response payload",
-      "type": "object"
-    },
-    "CredentialDescriptor": {
-      "additionalProperties": false,
-      "description": "A body-free projection of a stored credential. Carries no claim content by construction.",
-      "properties": {
-        "id": {
-          "description": "Local handle. Opaque to the consumer; the id `get`, `archive`, `delete` and the rest are keyed on.",
-          "maxLength": 256,
-          "minLength": 1,
-          "type": "string"
-        },
-        "types": {
-          "description": "VC `type` tags carried by the credential.",
-          "items": {
-            "maxLength": 256,
-            "minLength": 1,
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "issuerDid": {
-          "$ref": "#/$defs/Did"
-        },
-        "purpose": {
-          "$ref": "#/$defs/CredentialPurpose"
-        },
-        "status": {
-          "$ref": "#/$defs/CredentialStatus"
-        },
-        "lifecycle": {
-          "$ref": "#/$defs/VaultLifecycle",
-          "description": "Omitted for active credentials, so an active-only result is unchanged by this member's existence."
-        },
-        "validFrom": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "validUntil": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "archivedAt": {
-          "description": "Present iff `lifecycle` is `archived`.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "deletedAt": {
-          "description": "Present iff `lifecycle` is `deleted`.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "graceUntil": {
-          "description": "Present iff `lifecycle` is `deleted`. Restorable while now < graceUntil.",
-          "format": "date-time",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "types",
-        "status"
-      ],
-      "title": "Credential descriptor",
-      "type": "object"
-    },
     "CredentialStatus": {
       "description": "Validity, driven by the credential's own window and by status-list checks. Orthogonal to lifecycle.",
       "enum": [
@@ -244,15 +163,6 @@ export const PAYLOAD_SCHEMA = {
       "description": "Semantic classification. `invite`, `membership`, `role`, `endorsement` and `personhood` are defined; a maintainer MAY use another token.",
       "maxLength": 128,
       "minLength": 1,
-      "type": "string"
-    },
-    "VaultLifecycle": {
-      "description": "Archival state, chosen through this family. Orthogonal to validity.",
-      "enum": [
-        "active",
-        "archived",
-        "deleted"
-      ],
       "type": "string"
     },
     "Did": {
@@ -317,10 +227,10 @@ export const PAYLOAD_SCHEMA = {
   },
   "title": "Vault Credentials — Query",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -451,7 +361,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

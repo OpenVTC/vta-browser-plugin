@@ -8,8 +8,63 @@ For history before this file, see `git log` on `packages/core`.
 
 ## [Unreleased]
 
+### Changed
+
+- **`KeyCurve` includes the ML-DSA parameter sets** (`"ML-DSA-44"`,
+  `"ML-DSA-65"`, `"ML-DSA-87"`). `publicKeyOf` / `selectKey` can return them,
+  read through `@openvtc/vti-didcomm-js` 0.19's `verification-method`. That
+  release is required (`^0.19.0`).
+
 ### Added
 
+- **Trust-Task proofs may be Data Integrity proof sets, with ML-DSA members
+  (VTI-KEY-103, VTI-KEY-222; VTI #3508).** `verifyTrustTaskProof` takes
+  `proof` as one object or an array, verifies **every** member, each over its
+  own configuration without `proofValue` plus the document without `proof`,
+  and requires one signer across the set. An empty array, a non-object member
+  or a suite it does not implement is refused, never skipped. Suites, as
+  `vta-signing`'s `di.rs` makes them: `eddsa-jcs-2022` (Ed25519, SHA-256,
+  base58btc), `mldsa44-jcs-2024` (SHA-256, base64url), `mldsa65-jcs-2024`
+  (SHA-384, base64url), `mldsa87-jcs-2024` (SHA-512, base58btc), with the
+  base enforced per suite. Members must declare one `proofPurpose` and name
+  distinct verification methods. A verified result also carries `proofs`. As
+  VTI's `verify_core` does, a signer whose effective posture is `pq` (its
+  declared `cryptoPosture`, capped at what its document publishes) must carry a proof under every algorithm it publishes for the
+  proofs' relationship, so its ML-DSA proof cannot be stripped. A
+  `classical` or `hybrid` signer is held to the proofs it sent.
+  `did/posture` adds `effectiveCryptoPosture`, a port of
+  `affinidi-did-common`'s `crypto_posture`. `verifyTrustTaskReply` takes an
+  optional `resolveDid`. `did/vm-key` exports `ML_DSA_44`, `ML_DSA_65`, `ML_DSA_87`,
+  `ML_DSA_CURVES` and `isMlDsa`. New dependency: `@noble/post-quantum` 0.8.0,
+  pinned exactly.
+
+- **A step-up link is read with `auth/step-up/requests/show/0.2` and answered
+  with approve-response 0.8 (VTI-LNK-129, VTI-KEY-089).** `buildStepUpShow`
+  and `checkStepUpShown` take the show version (0.2 unless given);
+  `checkStepUpShown` requires the approve-request version that show version
+  returns (0.7 for 0.2, 0.5 for 0.1) and records it as `ShownStepUp.show`.
+  `stepUpAnswerTypeFor(show, subjectDocument?)` gives the answer: show 0.1 →
+  0.7, show 0.2 → 0.8, or 0.7 for a level-1 subject whose document lists no
+  `authentication` key (show 0.2 producer item 5); `buildStepUpAnswer` takes
+  the subject's document for that. An unknown show version throws before
+  anything is sent or asked. `STEP_UP_SHOW_TYPES` (0.2, then 0.1) and
+  `isUnservedShowRefusal` (`unsupportedVersion` / `unsupportedType`, never
+  `requests/show:notFound`) let a reader fall back to 0.1 at a community that
+  does not answer 0.2. The lock pins `requests/show` at 0.1 and 0.2 and
+  `approve-request` at 0.5 and 0.7.
+
+- **A step-up is answered with `auth/step-up/approve-response` 0.8 when the
+  relying party asks for it (VTI-KEY-089).** `stepUpApproveResponseTypeFor`
+  reads the hold's `expects`: 0.8 whenever it is named — signed for
+  `authentication`, never downgraded — 0.7 when it names nothing (the
+  did-hosting control plane accepts only 0.7), and a refusal, before the human
+  is asked, when it names neither. `performRpStepUp` / `verifyRpStepUpRequest`
+  take `expects`; `buildStepUpApproval` takes `responseType` and signs for the
+  purpose that version's type decides. A disclosure step-up reads the agent's
+  `details.expects` the same way (`DisclosureStepUpRequired.expects`,
+  `verifyDisclosureStepUp`'s `responseType`, `approveDisclosureStepUp`'s
+  `responseType`). The lock pins approve-response at 0.7 and 0.8 (the
+  recorded multi-version exception).
 - **`writeMessageAsMember`** writes a chat message to a room as the member:
   the text with no `title`, plus `kind: "message"` and `writtenAt` where the
   room's profile lists them (`MESSAGE_KIND`). A room listing neither takes it
@@ -29,6 +84,8 @@ For history before this file, see `git log` on `packages/core`.
 
 ### Changed
 
+- **Breaking:** `APPROVER_RESPONSE_TYPE` is now `APPROVER_RESPONSE_TYPES`, the
+  approve-response versions (0.7 and 0.8) an `approverSigned` answer may take.
 - **`@openvtc/vti-didcomm-js` 0.17.0** (SEC-4254). Its `net-guard` is now a
   port of `affinidi-net-guard` 0.1.4: `192.88.99.0/24`, `100:0:0:1::/64` and
   IPv6 outside `2000::/3` are refused. `isPublicHost` keeps its stricter IPv6
@@ -353,6 +410,12 @@ For history before this file, see `git log` on `packages/core`.
   everything.** `[]` is the agent's instruction to clear a narrowing, and a
   list of additive names alone narrows nothing either. `narrowingToSend` refuses
   it rather than widening the entry to its whole role.
+
+### Removed
+
+- `STEP_UP_REQUESTS_SHOW_TYPE` and `STEP_UP_APPROVE_RESPONSE_TYPE`, each one
+  version: use `STEP_UP_REQUESTS_SHOW_0_1` / `STEP_UP_REQUESTS_SHOW_0_2` and
+  `stepUpAnswerTypeFor`.
 
 ## [0.9.1] - 2026-09-07
 

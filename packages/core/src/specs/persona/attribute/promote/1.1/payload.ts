@@ -109,70 +109,14 @@ export type Response = PersonaAttributePromoteResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to persona/attribute/promote. Type https://trusttasks.org/spec/persona/attribute/promote/1.1#response.",
-      "properties": {
-        "profileId": {
-          "$ref": "#/$defs/Ulid",
-          "description": "Unchanged: the face keeps its id. It is now read through persona/profile/get."
-        },
-        "version": {
-          "$ref": "#/$defs/Version",
-          "description": "The face's version in the pool."
-        },
-        "promoted": {
-          "description": "For each promoted position, in request order, the pool attribute the entry now references and whether this promote created it. `wasCreated: false` means the holder already kept exactly this value, and the face now shares it with whatever else presents it.",
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "entry": {
-                "minimum": 0,
-                "type": "integer"
-              },
-              "attributeId": {
-                "$ref": "#/$defs/Ulid"
-              },
-              "wasCreated": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "entry",
-              "attributeId",
-              "wasCreated"
-            ],
-            "type": "object"
-          },
-          "maxItems": 64,
-          "minItems": 1,
-          "type": "array"
-        },
-        "reboundPersonaDids": {
-          "description": "Personas in `contextId` that wore the local face and now wear it from the pool. What they present is unchanged. Absent when none did.",
-          "items": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "maxItems": 256,
-          "type": "array"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "profileId",
-        "version",
-        "promoted"
-      ],
-      "title": "Persona Attribute Promote — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -237,10 +181,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Persona Attribute Promote — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -328,7 +272,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

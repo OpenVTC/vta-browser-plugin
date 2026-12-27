@@ -68,32 +68,14 @@ export type Response = VTACalendarSyncResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The success response to a vta/calendar/sync/0.1 request. Carried in a Trust Task document whose type is https://trusttasks.org/spec/vta/calendar/sync/0.1#response.",
-      "properties": {
-        "results": {
-          "description": "One per community the VTA read, or would have read, for the contexts asked about.",
-          "items": {
-            "$ref": "#/$defs/VtaCalendarSyncResult"
-          },
-          "maxItems": 500,
-          "type": "array"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "results"
-      ],
-      "title": "VTA Calendar — Sync — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -103,68 +85,6 @@ export const PAYLOAD_SCHEMA = {
       },
       "title": "Ext",
       "type": "object"
-    },
-    "VtaCalendarSyncResult": {
-      "additionalProperties": false,
-      "description": "One community's read.",
-      "properties": {
-        "contextId": {
-          "$ref": "#/$defs/VtaCalendarContextId"
-        },
-        "community": {
-          "$ref": "#/$defs/VtaCalendarDid"
-        },
-        "status": {
-          "$ref": "#/$defs/VtaCalendarSyncStatus"
-        },
-        "changed": {
-          "description": "Entries added or changed by this read.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "lastReadAt": {
-          "$ref": "#/$defs/VtaCalendarInstant",
-          "description": "When the community last answered a read."
-        },
-        "code": {
-          "description": "`refused` only: the community's error code.",
-          "maxLength": 128,
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "contextId",
-        "community",
-        "status"
-      ],
-      "title": "VtaCalendarSyncResult",
-      "type": "object"
-    },
-    "VtaCalendarInstant": {
-      "description": "An RFC 3339 instant in UTC, whole seconds.",
-      "format": "date-time",
-      "title": "VtaCalendarInstant",
-      "type": "string"
-    },
-    "VtaCalendarSyncStatus": {
-      "description": "How one community's read went. `read`: answered. `notSyncing`: the context's `sync` is off. `unavailable`: the community did not answer; the VTA tries again later. `refused`: the community refused the read (for example, the member has left).",
-      "enum": [
-        "read",
-        "notSyncing",
-        "unavailable",
-        "refused"
-      ],
-      "title": "VtaCalendarSyncStatus",
-      "type": "string"
-    },
-    "VtaCalendarDid": {
-      "description": "A DID: a community, or an identifier of the principal's.",
-      "maxLength": 2048,
-      "minLength": 7,
-      "pattern": "^did:[a-z0-9]+:",
-      "title": "VtaCalendarDid",
-      "type": "string"
     },
     "VtaCalendarContextId": {
       "description": "A trust context of the VTA, by its identifier.",
@@ -189,10 +109,10 @@ export const PAYLOAD_SCHEMA = {
   },
   "title": "VTA Calendar — Sync — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -299,7 +219,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

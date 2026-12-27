@@ -65,31 +65,14 @@ export type Response = VTAWebVHDIDsGetResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to vta/webvh/dids/get. Type https://trusttasks.org/spec/vta/webvh/dids/get/1.0#response.",
-      "properties": {
-        "record": {
-          "$ref": "#/$defs/WebvhDidRecord"
-        },
-        "log": {
-          "description": "The DID log, present only when `includeLog` was true. Its absence means it was not asked for — never that the DID has no history.",
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "record"
-      ],
-      "title": "VTA WebVH DIDs Get — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -98,77 +81,6 @@ export const PAYLOAD_SCHEMA = {
         "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
       },
       "title": "Ext",
-      "type": "object"
-    },
-    "WebvhDidRecord": {
-      "additionalProperties": false,
-      "description": "A did:webvh DID as the VTA holds it. The DID document itself is not here — it lives in the log, which `vta/webvh/dids/get` returns on request.",
-      "properties": {
-        "did": {
-          "description": "The DID, e.g. `did:webvh:<scid>:example.com:alice`.",
-          "type": "string"
-        },
-        "serverId": {
-          "description": "Id of the hosting server serving this DID's log. Empty for a serverless DID, whose location comes from the URL it was created with.",
-          "type": "string"
-        },
-        "mnemonic": {
-          "description": "The hosting server's handle for the record. Unrelated to a BIP-39 phrase; the collision of terms is historical.",
-          "type": "string"
-        },
-        "scid": {
-          "description": "Self-certifying identifier: the hash committing to the log's first entry. It is what makes the DID's history tamper-evident, and it changes only when the log is re-created — never in place.",
-          "type": "string"
-        },
-        "contextId": {
-          "description": "Context this DID belongs to. Deleting that context destroys this DID.",
-          "type": "string"
-        },
-        "portable": {
-          "description": "Whether the DID may be moved to another domain without losing its identity. Fixed at creation: a DID created non-portable cannot be made portable later, because portability is a commitment recorded in the log's first entry.",
-          "type": "boolean"
-        },
-        "logEntryCount": {
-          "description": "Number of entries in the log.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "preRotationCount": {
-          "default": 0,
-          "description": "Pre-rotation keys committed by the most recent entry. `0` means pre-rotation is disabled — a compromise of the current key is then unrecoverable by rotation, because the successor was never committed in advance.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "nextFragmentId": {
-          "default": 1,
-          "description": "Next `#key-{n}` fragment id to mint. Monotonic and never decremented, so a fragment is never reused for a different key.",
-          "minimum": 1,
-          "type": "integer"
-        },
-        "createdAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "updatedAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "did",
-        "serverId",
-        "mnemonic",
-        "scid",
-        "contextId",
-        "portable",
-        "logEntryCount",
-        "createdAt",
-        "updatedAt"
-      ],
-      "title": "WebvhDidRecord",
       "type": "object"
     }
   },
@@ -194,10 +106,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA WebVH DIDs Get — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -305,7 +217,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

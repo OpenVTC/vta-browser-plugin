@@ -230,37 +230,14 @@ export type Response = VTADIDsListResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to vta/dids/list. Type https://trusttasks.org/spec/vta/dids/list/0.1#response.",
-      "properties": {
-        "dids": {
-          "description": "Matching identities the caller may see, one summary each. An empty array is a successful answer, and does not imply the VTA holds none.",
-          "items": {
-            "$ref": "#/$defs/DidSummary"
-          },
-          "type": "array"
-        },
-        "nextCursor": {
-          "description": "Position of the next page. Absent on the last page.",
-          "maxLength": 512,
-          "minLength": 1,
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "dids"
-      ],
-      "title": "VTA DIDs List — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -269,101 +246,6 @@ export const PAYLOAD_SCHEMA = {
         "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
       },
       "title": "Ext",
-      "type": "object"
-    },
-    "DidSummary": {
-      "additionalProperties": false,
-      "description": "One identity the VTA holds, as every method has it, with what only its method has under `methodDetails`. CONVENTIONS.md §20.3.",
-      "properties": {
-        "did": {
-          "description": "The identity, in the form it is presented in. A did:scid:vh:1 identity is presented in its did:scid form or its did:webvh form, and the other is in `alsoKnownAs`.",
-          "pattern": "^did:[a-z0-9]+:",
-          "type": "string"
-        },
-        "method": {
-          "$ref": "#/$defs/DidMethodName",
-          "description": "The method profile that governs the identity: `webvh`, `scid:vh`, `webs`, `key`."
-        },
-        "contextId": {
-          "description": "The context the identity belongs to. Absent for an identity in no context, which only an unrestricted caller sees.",
-          "type": "string"
-        },
-        "class": {
-          "$ref": "#/$defs/DidClass",
-          "description": "The DID class the identity was created in. Absent where none was recorded; a VTA never infers one."
-        },
-        "level": {
-          "$ref": "#/$defs/KeyAssuranceLevel",
-          "description": "The identity's key assurance level. `1` for every identity that is not a key-role identity."
-        },
-        "primary": {
-          "description": "Whether the identity is its context's own DID.",
-          "type": "boolean"
-        },
-        "deactivated": {
-          "description": "Whether the identity has been ended. It still resolves, as deactivated.",
-          "type": "boolean"
-        },
-        "serverId": {
-          "description": "The VTA's id for the hosting server the identity is published through. Absent where it is published through none: a serverless did:webvh, a did:key.",
-          "type": "string"
-        },
-        "label": {
-          "description": "The VTA's own label for the identity. Not published.",
-          "type": "string"
-        },
-        "signingKeyId": {
-          "description": "The VTA's id for the key the identity currently signs with — what a caller names to have the VTA sign as it. Absent where it has none.",
-          "type": "string"
-        },
-        "keyAgreementKeyId": {
-          "description": "The VTA's id for the identity's current key agreement key. Absent where it has none.",
-          "type": "string"
-        },
-        "alsoKnownAs": {
-          "description": "Other identifiers the identity is published as: a did:scid identity's other form, a did:webs identity's did:web and did:keri forms. Empty where there are none.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "createdAt": {
-          "description": "When the VTA created or adopted the identity.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "updatedAt": {
-          "description": "When the VTA last changed its record of the identity.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "methodDetails": {
-          "additionalProperties": {
-            "type": "object"
-          },
-          "description": "What only the identity's method has, as one member named by its `method`, defined by that method profile's Summary details (CONVENTIONS.md §18). Absent where the profile defines none. A consumer ignores a member it does not recognise.",
-          "maxProperties": 1,
-          "minProperties": 1,
-          "propertyNames": {
-            "$ref": "#/$defs/DidMethodName"
-          },
-          "type": "object"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "did",
-        "method",
-        "level",
-        "primary",
-        "deactivated",
-        "alsoKnownAs",
-        "createdAt",
-        "updatedAt"
-      ],
-      "title": "DidSummary",
       "type": "object"
     },
     "DidClass": {
@@ -381,16 +263,6 @@ export const PAYLOAD_SCHEMA = {
       "pattern": "^[a-z0-9]+(:[a-z0-9]+)*$",
       "title": "DidMethodName",
       "type": "string"
-    },
-    "KeyAssuranceLevel": {
-      "description": "A service DID's key assurance level (VTI-KEY-194; CONVENTIONS.md §3.4). `1` — single key: no `keyRoles`, one key signs everything. `2` — role-separated: `keyRoles`, with the `attestation` and `update` keys held by the VTA, which may derive them and back them up. `3` — recoverable: level 2 with those keys generated and in no backup, a recovery key held by a recovery custodian outside the VTA, and a witness enforcing it. Declared in the document's `keyAssurance` member.",
-      "enum": [
-        1,
-        2,
-        3
-      ],
-      "title": "KeyAssuranceLevel",
-      "type": "integer"
     }
   },
   "$id": "https://trusttasks.org/spec/vta/dids/list/0.1",
@@ -447,10 +319,10 @@ export const PAYLOAD_SCHEMA = {
   },
   "title": "VTA DIDs List — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -614,7 +486,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

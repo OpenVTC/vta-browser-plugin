@@ -87,199 +87,19 @@ export type Response = VTANotificationsListResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "One page of the held notifications that match, most recently received first.",
-      "properties": {
-        "items": {
-          "items": {
-            "$ref": "#/$defs/HeldNotification"
-          },
-          "type": "array"
-        },
-        "nextCursor": {
-          "description": "Present when more items remain; absent on the last page.",
-          "maxLength": 512,
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "items"
-      ],
-      "title": "VTA Notifications — List — response payload",
-      "type": "object"
-    },
-    "HeldNotification": {
-      "additionalProperties": false,
-      "dependentSchemas": {
-        "dismissedAt": {
-          "properties": {
-            "state": {
-              "const": "dismissed"
-            }
-          }
-        },
-        "state": {
-          "anyOf": [
-            {
-              "required": [
-                "dismissedAt"
-              ]
-            },
-            {
-              "properties": {
-                "state": {
-                  "const": "active"
-                }
-              }
-            }
-          ]
-        }
-      },
-      "description": "One notification the VTA holds, as a client with standing in its context sees it. `originator` and every entry of `relayedBy` were verified by the VTA when it accepted the notification (VTI-NTF-042); a client that does not take the VTA's word for them reads the document with vta/notifications/show and verifies it itself.",
-      "properties": {
-        "recordId": {
-          "$ref": "#/$defs/RecordId"
-        },
-        "contextId": {
-          "$ref": "#/$defs/ContextId"
-        },
-        "addressee": {
-          "$ref": "#/$defs/Did",
-          "description": "The principal's DID the notification, or the relay that delivered it, was addressed to."
-        },
-        "originator": {
-          "$ref": "#/$defs/Did",
-          "description": "The issuer of the notifications/notify document: who said the thing exists."
-        },
-        "relayedBy": {
-          "description": "The relayers the held revision passed through, in the order they relayed it: the first is the notification's own addressee, the last the relayer that delivered it to `addressee`. Empty for a notification the originator sent to `addressee` directly. The acceptance policy counted the last one (VTI-NTF-031).",
-          "items": {
-            "$ref": "#/$defs/Did"
-          },
-          "maxItems": 4,
-          "type": "array"
-        },
-        "notification": {
-          "$ref": "#/$defs/Notification",
-          "description": "The notification's members at the revision held."
-        },
-        "state": {
-          "$ref": "#/$defs/State"
-        },
-        "receivedAt": {
-          "description": "When the VTA accepted the revision held.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "dismissedAt": {
-          "description": "When the principal dismissed it. Present exactly when `state` is `dismissed`.",
-          "format": "date-time",
-          "type": "string"
-        }
-      },
-      "required": [
-        "recordId",
-        "contextId",
-        "addressee",
-        "originator",
-        "relayedBy",
-        "notification",
-        "state",
-        "receivedAt"
-      ],
-      "title": "HeldNotification",
-      "type": "object"
-    },
-    "State": {
-      "description": "The principal's disposition of a held notification: `active`, or `dismissed` by vta/notifications/dismiss. Dismissal is the principal's alone and changes nothing outside the VTA (VTI-NTF-052).",
-      "enum": [
-        "active",
-        "dismissed"
-      ],
-      "title": "State",
-      "type": "string"
-    },
     "ContextId": {
       "description": "The trust context the notification is held in: the one the addressed DID belongs to.",
       "maxLength": 256,
       "minLength": 1,
       "title": "ContextId",
-      "type": "string"
-    },
-    "RecordId": {
-      "description": "The VTA's own identifier for one held notification, stable across the revisions that replace it. Opaque and compared for equality only; unguessable, because a show of a record in a context the caller may not read is refused and an enumerable identifier would turn the refusal into an oracle.",
-      "maxLength": 128,
-      "minLength": 16,
-      "pattern": "^[A-Za-z0-9._~:-]+$",
-      "title": "RecordId",
-      "type": "string"
-    },
-    "Notification": {
-      "additionalProperties": false,
-      "description": "The members of one notification, as notifications/notify carries them and as a recipient's agent records them. The originator is the `issuer` of the notifications/notify document and the addressee its `recipient`; neither is repeated here, because the originator's proof covers both.",
-      "properties": {
-        "notificationId": {
-          "$ref": "#/$defs/NotificationId"
-        },
-        "revision": {
-          "description": "The revision of this notification. A recipient replaces the record it holds with a higher revision and leaves it unchanged for an equal or lower one (VTI-NTF-022). The first revision is 1.",
-          "maximum": 1000000,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "kind": {
-          "$ref": "#/$defs/Kind"
-        },
-        "subject": {
-          "$ref": "#/$defs/Subject"
-        },
-        "audience": {
-          "$ref": "#/$defs/Did",
-          "description": "The DID whose holders or members the thing concerns — for an election under a credential roll, the DID the roll names (`roll.memberOf`); otherwise the community's own. It says whom the thing is for, not that the recipient is one of them: a recipient may be the audience itself, or a party the audience relayed the notification to."
-        },
-        "status": {
-          "$ref": "#/$defs/Status"
-        },
-        "relayable": {
-          "description": "Whether the addressee may relay this notification to the parties it stands for (notifications/relay). The originator states it explicitly; an addressee MUST NOT relay a notification whose `relayable` is false, or whose kind may not be relayed (VTI-NTF-041).",
-          "type": "boolean"
-        },
-        "validFrom": {
-          "description": "When the thing can first be acted on — for an election, when voting opens. Absent: it can be acted on now.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "validUntil": {
-          "description": "When the thing can no longer be acted on, and the notification lapses — for an election, when voting closes. A recipient discards a notification received after it (VTI-NTF-032). Absent: the kind's definition says when it lapses.",
-          "format": "date-time",
-          "type": "string"
-        }
-      },
-      "required": [
-        "notificationId",
-        "revision",
-        "kind",
-        "subject",
-        "audience",
-        "status",
-        "relayable"
-      ],
-      "title": "Notification",
-      "type": "object"
-    },
-    "Status": {
-      "description": "Whether the thing is still open to the audience: `available`, or `withdrawn` — cancelled by its holder, or no longer open to the audience — in which case the recipient keeps the record only to show that it was withdrawn (VTI-NTF-024).",
-      "enum": [
-        "available",
-        "withdrawn"
-      ],
-      "title": "Status",
       "type": "string"
     },
     "Did": {
@@ -290,50 +110,12 @@ export const PAYLOAD_SCHEMA = {
       "title": "Did",
       "type": "string"
     },
-    "Subject": {
-      "additionalProperties": false,
-      "description": "Where the thing is and how to open it. Only these three members: what the thing contains is shown by its holder, to a reader it admits, when the thing is opened with `openWith`.",
-      "properties": {
-        "heldBy": {
-          "$ref": "#/$defs/Did",
-          "description": "The DID of the party holding the thing — for an election, the community. The party a recipient sends `openWith` to."
-        },
-        "id": {
-          "description": "The thing's identifier at `heldBy`, in the form the `openWith` task takes it — for an election, its `electionId`.",
-          "maxLength": 256,
-          "minLength": 1,
-          "type": "string"
-        },
-        "openWith": {
-          "description": "The Type URI of the Trust Task by which a recipient opens the thing at `heldBy` — for an election, `https://trusttasks.org/spec/vtc/elections/show/0.6`. A recipient opens it only at its principal's choice (VTI-NTF-053), and only by a version of that task it and `heldBy` both serve.",
-          "maxLength": 512,
-          "minLength": 1,
-          "pattern": "^https://\\S+$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "heldBy",
-        "id",
-        "openWith"
-      ],
-      "title": "Subject",
-      "type": "object"
-    },
     "Kind": {
       "description": "What the thing is. Either a registered kind — one lowerCamelCase name in the VTI specification's notification kind registry (Appendix G), such as `election` — or an unregistered kind, written `<reverse-DNS domain>:<name>` under a domain its definer controls, such as `org.example:meetingInvite`. A recipient that does not recognise a kind holds, lists and discards it and does nothing else with it (VTI-NTF-012).",
       "maxLength": 256,
       "minLength": 1,
       "pattern": "^([a-z][a-zA-Z0-9]{0,63}|[a-z0-9]+(-[a-z0-9]+)*(\\.[a-z0-9]+(-[a-z0-9]+)*)+:[a-z][a-zA-Z0-9]{0,63})$",
       "title": "Kind",
-      "type": "string"
-    },
-    "NotificationId": {
-      "description": "The originator's identifier for one notification, unique among the notifications that originator issues and the same in every document that carries it — retries, re-issued documents and relayed copies alike. It is the notification's idempotency key (VTI-NTF-021). Compared for equality only. An originator SHOULD make it unguessable and SHOULD NOT make it descriptive: it travels as far as the notification does.",
-      "maxLength": 256,
-      "minLength": 1,
-      "pattern": "^[A-Za-z0-9._~:-]+$",
-      "title": "NotificationId",
       "type": "string"
     },
     "Ext": {
@@ -392,10 +174,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA Notifications — List — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -642,21 +424,11 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
       "pattern": "^[A-Za-z0-9._~:-]+$",
       "title": "NotificationId",
       "type": "string"
-    },
-    "Ext": {
-      "additionalProperties": true,
-      "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
-      "minProperties": 1,
-      "propertyNames": {
-        "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
-      },
-      "title": "Ext",
-      "type": "object"
     }
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

@@ -358,6 +358,8 @@ import type { StepUpReadResult, StepUpAnswerResult } from "./step-up-flows.js";
 import {
   RUNTIME_PASTED_LINK,
   OFFSCREEN_STEP_UP_FLOW,
+  STEP_UP_IDENTITY_CHOICE_PREFIX,
+  type StepUpIdentityChoiceView,
   type RuntimePastedLinkRequest,
   type RuntimeStepUpLinkResponse,
   type OffscreenStepUpFlowOp,
@@ -370,6 +372,12 @@ import {
   OFFSCREEN_KEY_AUTHORIZATION_STEP,
   type OffscreenKeyAuthorizationStepRequest,
   type OffscreenKeyAuthorizationStepResponse,
+  RUNTIME_APPROVAL_UV_OPEN,
+  OFFSCREEN_APPROVAL_UV_STEP,
+  type RuntimeApprovalUvOpenRequest,
+  type RuntimeApprovalUvOpenResponse,
+  type OffscreenApprovalUvStepRequest,
+  type OffscreenApprovalUvStepResponse,
   RUNTIME_UV_SETTINGS,
   OFFSCREEN_UV_SETTINGS,
   type RuntimeUvSettingsRequest,
@@ -1825,6 +1833,9 @@ async function runDisclosureStepUp(
       previewId: refusal.previewId,
       previewRetained: refusal.previewRetained,
       unverifiedApproveRequest: refusal.unverifiedApproveRequest,
+      // Which approve-response version the agent expects; absent from an
+      // agent that names none, which is then answered 0.7.
+      ...(refusal.expects !== undefined ? { expects: refusal.expects } : {}),
     },
   };
   const result = (await chrome.runtime.sendMessage(ask)) as
@@ -4308,6 +4319,39 @@ function stepUpReasonMessage(reason: Parameters<typeof outcomeOf>[0]): string {
   return triggerLinkMessage(outcomeOf(reason)) ?? "This code can't be used.";
 }
 
+/** Ask the person which of the wallet's identities at a community reads a
+ *  step-up (VTI-LNK-129). Resolves to the chosen vault entry's id, held to the
+ *  identities offered, or `null` when the person cancelled or closed the
+ *  window. */
+async function requestStepUpIdentityChoice(view: StepUpIdentityChoiceView): Promise<string | null> {
+  const consentId = crypto.randomUUID();
+  const key = `${STEP_UP_IDENTITY_CHOICE_PREFIX}${consentId}`;
+  await chrome.storage.session.set({ [key]: view });
+  const url = `${chrome.runtime.getURL("confirm.html")}?cid=${consentId}&kind=step-up-identity`;
+  const bounds = await consentWindowBounds(560);
+  return new Promise((resolve) => {
+    let settled = false;
+    const settle = (entryId: string | null) => {
+      if (settled) return;
+      settled = true;
+      pendingConsents.delete(consentId);
+      void chrome.storage.session.remove(key);
+      resolve(entryId);
+    };
+    pendingConsents.set(consentId, (approved, _remember, _prf, selected) => {
+      const offered = view.identities.some((i) => i.entryId === selected);
+      settle(approved && typeof selected === "string" && offered ? selected : null);
+    });
+    openConsentWindow({
+      url,
+      bounds,
+      deny: () => settle(null),
+      tag: "[pnm step-up]",
+      what: "step-up identity window",
+    });
+  });
+}
+
 async function runStepUpLink(link: string): Promise<RuntimeStepUpLinkResponse> {
   const parsed = parseTriggerLink(link, { now: Math.floor(Date.now() / 1000) });
   if (!parsed.ok) return { ok: false, error: stepUpReasonMessage(parsed.reason) };
@@ -4315,14 +4359,28 @@ async function runStepUpLink(link: string): Promise<RuntimeStepUpLinkResponse> {
   const active = await readActiveConnection();
   if (!active.ok) return { ok: false, error: active.error };
 
-  const read = await stepUpFlowOp({
-    op: "read",
-    link,
-    vtaDid: active.conn.vtaDid,
-    ...(active.conn.restBaseUrl ? { restBaseUrl: active.conn.restBaseUrl } : {}),
-  });
+  const readAs = (entryId?: string) =>
+    stepUpFlowOp({
+      op: "read",
+      link,
+      vtaDid: active.conn.vtaDid,
+      ...(active.conn.restBaseUrl ? { restBaseUrl: active.conn.restBaseUrl } : {}),
+      ...(entryId !== undefined ? { entryId } : {}),
+    });
+  let read = await readAs();
   if (!read.ok) return { ok: false, error: read.error };
-  const shown = read.result as StepUpReadResult;
+  let shown = read.result as StepUpReadResult;
+  // VTI-LNK-129: more than one identity there, so nothing was sent; the
+  // person chooses which one reads the step-up. The read goes once, as that
+  // identity — a refusal is never retried as another.
+  if (shown.ok === "choose") {
+    const entryId = await requestStepUpIdentityChoice({ vtcDid: shown.vtcDid, identities: shown.identities });
+    if (entryId === null) return { ok: true, result: { outcome: "declined" } };
+    read = await readAs(entryId);
+    if (!read.ok) return { ok: false, error: read.error };
+    shown = read.result as StepUpReadResult;
+  }
+  if (shown.ok === "choose") return { ok: false, error: stepUpReasonMessage("not-in-records") };
   if (!shown.ok) {
     console.warn("[pnm step-up] read refused", { reason: shown.reason });
     return { ok: false, error: stepUpReasonMessage(shown.reason) };
@@ -4567,6 +4625,66 @@ async function handleKeyAuthorizationStep(
   return { ok: true, result };
 }
 
+// ─── An approval's user verification (VTI-KEY-089, item 7a) ───
+//
+// The offscreen document asks for the sign-in window when the member's agent
+// will sign an approval as a held identity only on the person's user
+// verification of exactly that document (`approval-uv-flows.ts`). The document
+// and the flow stay in the offscreen document; this opens the window, relays
+// its steps, and turns a closed window into a cancel. The record names nothing
+// but the flow.
+
+const APPROVAL_UV_FLOW_PREFIX = "approval-uv-flow:";
+
+async function handleApprovalUvOpen(req: RuntimeApprovalUvOpenRequest): Promise<RuntimeApprovalUvOpenResponse> {
+  if (typeof req.flowId !== "string" || req.flowId === "") return { ok: false, error: "no flow" };
+  const key = `${APPROVAL_UV_FLOW_PREFIX}${req.flowId}`;
+  await chrome.storage.session.set({ [key]: { at: Date.now() } });
+  const url = `${chrome.runtime.getURL("confirm.html")}?kind=approval-uv&flow=${encodeURIComponent(req.flowId)}`;
+  const bounds = await consentWindowBounds(620, 560);
+  openConsentWindow({
+    url,
+    bounds,
+    // Closed, or never opened: a cancel. A flow already finished ignores it.
+    deny: () => void endApprovalUvFlow(req.flowId),
+    tag: "[pnm approval-uv]",
+    what: "approval window",
+  });
+  return { ok: true };
+}
+
+async function endApprovalUvFlow(flowId: string): Promise<void> {
+  const key = `${APPROVAL_UV_FLOW_PREFIX}${flowId}`;
+  await chrome.storage.session.remove(key);
+  try {
+    await ensureOffscreenDocument();
+    await chrome.runtime.sendMessage({
+      target: OFFSCREEN_TARGET,
+      type: OFFSCREEN_APPROVAL_UV_STEP,
+      flowId,
+      step: "cancel",
+    } satisfies OffscreenApprovalUvStepRequest);
+  } catch {
+    // The offscreen document is gone, and the flow with it.
+  }
+}
+
+async function handleApprovalUvStep(msg: RuntimeSignInStepRequest): Promise<RuntimeSignInStepResponse> {
+  await ensureOffscreenDocument();
+  const { type: _type, flowId, ...step } = msg;
+  const res = (await chrome.runtime.sendMessage({
+    ...step,
+    target: OFFSCREEN_TARGET,
+    type: OFFSCREEN_APPROVAL_UV_STEP,
+    flowId,
+  } as OffscreenApprovalUvStepRequest)) as OffscreenApprovalUvStepResponse | undefined;
+  if (!res) return { ok: false, error: "the offscreen document did not answer" };
+  if (res.ok && (res.result.kind === "done" || res.result.kind === "failed")) {
+    await chrome.storage.session.remove(`${APPROVAL_UV_FLOW_PREFIX}${flowId}`);
+  }
+  return res;
+}
+
 /** Relay the options page's sign-in approval settings to the offscreen
  *  document, with every agent this wallet is onboarded to from the worker's
  *  own record: the page names an agent, never where to reach it. */
@@ -4590,6 +4708,8 @@ async function handleSignInStep(msg: RuntimeSignInStepRequest): Promise<RuntimeS
     const kaKey = `${KEY_AUTHORIZATION_FLOW_PREFIX}${msg.flowId}`;
     const ka = (await chrome.storage.session.get(kaKey))[kaKey] as KeyAuthorizationFlowRecord | undefined;
     if (ka) return handleKeyAuthorizationStep(msg, ka);
+    const auKey = `${APPROVAL_UV_FLOW_PREFIX}${msg.flowId}`;
+    if ((await chrome.storage.session.get(auKey))[auKey] !== undefined) return handleApprovalUvStep(msg);
     return {
       ok: true,
       result: { kind: "failed", code: "sign-in/out-of-order", message: "Refresh the code on the website and try again." },
@@ -5120,6 +5240,15 @@ function routeRuntimeMessage(
     requestTaskConsent(m.request, m.approver === true)
       .then(sendResponse)
       .catch(() => sendResponse({ approved: false }));
+    return true; // async sendResponse
+  }
+
+  if ((message as { type?: string })?.type === RUNTIME_APPROVAL_UV_OPEN) {
+    handleApprovalUvOpen(message as RuntimeApprovalUvOpenRequest)
+      .then(sendResponse)
+      .catch((e: unknown) =>
+        sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) } satisfies RuntimeApprovalUvOpenResponse),
+      );
     return true; // async sendResponse
   }
 

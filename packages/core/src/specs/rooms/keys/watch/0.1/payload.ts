@@ -135,8 +135,13 @@ export type Response = RoomsKeysWatchResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "RoomWatchRequest": {
       "additionalProperties": false,
@@ -158,86 +163,6 @@ export const PAYLOAD_SCHEMA = {
         "roomId"
       ],
       "title": "Room to watch",
-      "type": "object"
-    },
-    "RoomWatchOutcome": {
-      "additionalProperties": false,
-      "description": "What became of one room of the request.",
-      "properties": {
-        "roomId": {
-          "description": "The room, echoed.",
-          "maxLength": 2048,
-          "minLength": 1,
-          "type": "string"
-        },
-        "armed": {
-          "description": "`true`: the host holds the watch armed and the recipient will pass on its signal with rooms/keys/changed. `false`: the watch was cancelled, there was none to cancel, or it was refused (`refused` says why).",
-          "type": "boolean"
-        },
-        "expiresAt": {
-          "description": "Present when `armed` is `true`: when the watch lapses if it has not fired — the expiresAt the host answered, or earlier where the recipient bounds it. The caller re-arms before then if it still wants a signal.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "refused": {
-          "description": "Present when this room's watch was not armed or cancelled because of a refusal. `notAMember`: the recipient holds no credential the room issued to `member`. `actionNotHeld`: the member's credentials do not confer `read`. `limitReached`: the recipient holds as many watches as it allows — the caller polls this room. `hostUnreachable`: the host could not be resolved, advertises no transport the recipient speaks, or did not answer — a retry may succeed. `hostRefused`: the host answered with a trust-task-error, whose code is in `hostCode`.",
-          "enum": [
-            "notAMember",
-            "actionNotHeld",
-            "limitReached",
-            "hostUnreachable",
-            "hostRefused"
-          ],
-          "type": "string"
-        },
-        "hostCode": {
-          "description": "Present when `refused` is `hostRefused`: the code of the host's trust-task-error, unaltered — for instance `rooms/watch:limitReached` or the standard `permissionDenied`.",
-          "maxLength": 256,
-          "type": "string"
-        }
-      },
-      "required": [
-        "roomId",
-        "armed"
-      ],
-      "title": "Outcome for one room",
-      "type": "object"
-    },
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to rooms/keys/watch: one outcome per room requested, in the order requested. Type https://trusttasks.org/spec/rooms/keys/watch/0.1#response.",
-      "properties": {
-        "member": {
-          "description": "The member, echoed.",
-          "maxLength": 2048,
-          "pattern": "^did:",
-          "type": "string"
-        },
-        "host": {
-          "description": "The host, echoed.",
-          "maxLength": 2048,
-          "pattern": "^did:",
-          "type": "string"
-        },
-        "watches": {
-          "items": {
-            "$ref": "#/$defs/RoomWatchOutcome"
-          },
-          "maxItems": 64,
-          "minItems": 1,
-          "type": "array"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "member",
-        "host",
-        "watches"
-      ],
-      "title": "Rooms Keys — Watch — response payload",
       "type": "object"
     },
     "Ext": {
@@ -300,33 +225,11 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Rooms Keys — Watch — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "RoomWatchRequest": {
-      "additionalProperties": false,
-      "description": "One room of the request, with the version the caller has read it to.",
-      "properties": {
-        "roomId": {
-          "description": "The room.",
-          "maxLength": 2048,
-          "minLength": 1,
-          "type": "string"
-        },
-        "sinceVersion": {
-          "description": "The highest version of the room the caller has read to, passed to the host as rooms/watch's sinceVersion: the host signals as soon as the room is above it, at once if it already is. Absent means the room's latest version when the host arms the watch. Ignored on a cancel.",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "roomId"
-      ],
-      "title": "Room to watch",
-      "type": "object"
-    },
     "RoomWatchOutcome": {
       "additionalProperties": false,
       "description": "What became of one room of the request.",
@@ -420,7 +323,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

@@ -13,6 +13,8 @@ export type StepUpEvidence = DidSigned | WebAuthn | ApproverSigned;
 
 /**
  * The approver's signed ratification of a step-up: subject + challenge (+ sessionId, when the request carried one) are echoed inside a document signed by the approver, backed by the approver's own evidence — its own DID's proof, a WebAuthn assertion by a passkey registered to it, or (beside its own proof) a bound step-up approver's signed statement — so the relying party can elevate the session, or apply the approval to the one operation it was bound to.
+ *
+ * @deprecated superseded by auth/step-up/approve-response/0.8
  */
 export interface AuthStepUpApproveResponse {
   /**
@@ -64,6 +66,8 @@ export interface ApproverSigned {
 }
 /**
  * Acknowledgement the relying party returns after processing the approval. Carried in a Trust Task document whose type is https://trusttasks.org/spec/auth/step-up/approve-response/0.7#response.
+ *
+ * @deprecated superseded by auth/step-up/approve-response/0.8
  */
 export interface AuthStepUpApproveResponseRelyingPartyAck {
   /**
@@ -105,15 +109,23 @@ export const EXTENDS: string | null = null;
  * this package in a later scheduled batch (SPEC "Superseded and Withdrawn
  * Versions").
  */
-export const DEPRECATION: string | null = null;
+export const DEPRECATION: string | null = "superseded by auth/step-up/approve-response/0.8";
 
-/** Stable alias for this specification's request payload shape. */
+/**
+ * Stable alias for this specification's request payload shape.
+ *
+ * @deprecated superseded by auth/step-up/approve-response/0.8
+ */
 export type Payload = AuthStepUpApproveResponse;
 
 /** Trust Task response type URI (request type URI + "#response"). */
 export const RESPONSE_TYPE_URI = "https://trusttasks.org/spec/auth/step-up/approve-response/0.7#response" as const;
 
-/** Stable alias for this specification's success-response payload shape. */
+/**
+ * Stable alias for this specification's success-response payload shape.
+ *
+ * @deprecated superseded by auth/step-up/approve-response/0.8
+ */
 export type Response = AuthStepUpApproveResponseRelyingPartyAck;
 
 /**
@@ -124,8 +136,13 @@ export type Response = AuthStepUpApproveResponseRelyingPartyAck;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Evidence": {
       "$anchor": "evidence",
@@ -184,44 +201,6 @@ export const PAYLOAD_SCHEMA = {
       ],
       "title": "Step-up Evidence"
     },
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Acknowledgement the relying party returns after processing the approval. Carried in a Trust Task document whose type is https://trusttasks.org/spec/auth/step-up/approve-response/0.7#response.",
-      "properties": {
-        "status": {
-          "description": "`elevated` — the approval was applied and the session's assurance level was raised. `recorded` — the approval was applied to the single operation it was bound to, and NO session was elevated; see `boundTo`. `rejected` — the approval was not applied.",
-          "enum": [
-            "elevated",
-            "recorded",
-            "rejected"
-          ],
-          "type": "string"
-        },
-        "session": {
-          "$ref": "#/$defs/Session",
-          "description": "Present when status is `elevated`. Absent for `recorded`, which changes no session."
-        },
-        "boundTo": {
-          "description": "Present when status is `recorded`. The opaque relying-party identifier for the single operation this approval authorised. Not a capability.",
-          "maxLength": 256,
-          "type": "string"
-        },
-        "reason": {
-          "description": "Present when status is `rejected`.",
-          "maxLength": 1024,
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "status"
-      ],
-      "title": "Auth Step-up Approve Response — relying party ack",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -230,58 +209,6 @@ export const PAYLOAD_SCHEMA = {
         "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
       },
       "title": "Ext",
-      "type": "object"
-    },
-    "Session": {
-      "$anchor": "session",
-      "additionalProperties": false,
-      "description": "A logical authentication context bound to a subject. Producers and consumers exchange Session-shaped data in challenge issuance, authentication responses, and introspection (whoami).",
-      "properties": {
-        "id": {
-          "description": "Opaque, server-chosen session identifier. Stable for the lifetime of the session. Consumers MUST treat the value as opaque; no structure is implied.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "subject": {
-          "description": "The authenticated party's VID (typically a DID URL).",
-          "minLength": 1,
-          "type": "string"
-        },
-        "issuedAt": {
-          "description": "ISO-8601 timestamp when the session was created.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "expiresAt": {
-          "description": "ISO-8601 timestamp when the session ceases to be valid. Producers SHOULD refresh before this time; consumers MUST reject after.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "amr": {
-          "description": "Authentication Methods References per [RFC 8176]. Typical values: \"did\" (challenge-response), \"passkey\" (WebAuthn), \"vta\" (verifiable-trust agent approval). Multi-factor sessions list every method used.",
-          "items": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "minItems": 1,
-          "type": "array"
-        },
-        "acr": {
-          "description": "Authentication Context Class Reference per [OIDC Core §2]. Profiles define their own values; the recommended set is \"aal1\" (single-factor DID auth), \"aal2\" (a second possession-or-biometric factor confirmed), and \"aal3\" (hardware-bound second factor).",
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext",
-          "description": "Ecosystem-defined extension members per SPEC.md §4.5.1."
-        }
-      },
-      "required": [
-        "id",
-        "subject",
-        "issuedAt",
-        "expiresAt"
-      ],
-      "title": "Session",
       "type": "object"
     },
     "AttestStatement": {
@@ -402,68 +329,11 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Auth — Step-up Approve Response",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Evidence": {
-      "$anchor": "evidence",
-      "description": "Tagged union over `kind` describing the cryptographic factor the approver presents to back the approval.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "description": "The approval is gated by the document's framework `proof` alone. The default when `evidence` is omitted. `amr` reflects \"vta\"/\"did\".",
-          "properties": {
-            "kind": {
-              "const": "didSigned"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "title": "DidSigned",
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "webauthn"
-            },
-            "assertion": {
-              "$ref": "#/$defs/AssertionResponse",
-              "description": "The unmodified AuthenticatorAssertionResponse from the platform WebAuthn API, made by a passkey the relying party has registered to the approver. Its `clientDataJSON` challenge MUST equal the step-up `challenge`, which the relying party bound to this one approval. Verified per WebAuthn Level 2 §7.2, with user verification required when the document carries no proof by the approver; `amr` reflects \"passkey\"."
-            }
-          },
-          "required": [
-            "kind",
-            "assertion"
-          ],
-          "title": "WebAuthn",
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "approverSigned"
-            },
-            "statement": {
-              "$ref": "#/$defs/AttestStatement",
-              "description": "A complete, signed auth/step-up/approver/attest/0.1 document with `purpose: stepUp`, issued by one of the subject's bound step-up approvers over the step-up `challenge` and `boundTo`, addressed to the relying party. The statement is the factor; the document carrying it MUST still be proved by the subject's own DID — never a delegated key. Verified as received, in addition to the framework proof; `amr` reflects \"approver\"."
-            }
-          },
-          "required": [
-            "kind",
-            "statement"
-          ],
-          "title": "ApproverSigned",
-          "type": "object"
-        }
-      ],
-      "title": "Step-up Evidence"
-    },
     "Response": {
       "$anchor": "response",
       "additionalProperties": false,
@@ -563,76 +433,11 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
       ],
       "title": "Session",
       "type": "object"
-    },
-    "AttestStatement": {
-      "description": "A complete, signed auth/step-up/approver/attest/0.1 Trust Task document — envelope, payload and proof — issued by the approver. Deliberately an open object here rather than a typed one: the consumer verifies it as a document in its own right (envelope, proof and payload against that specification's schemas), and verifies its proof over the members exactly as received, which a binding that narrowed it to a typed struct and re-serialised it could silently break.",
-      "minProperties": 1,
-      "title": "AttestStatement",
-      "type": "object"
-    },
-    "AssertionResponse": {
-      "$anchor": "assertionResponse",
-      "additionalProperties": false,
-      "description": "The credential the client returns from `navigator.credentials.get`. Binary fields are base64url-encoded.",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "rawId": {
-          "type": "string"
-        },
-        "type": {
-          "const": "public-key"
-        },
-        "response": {
-          "additionalProperties": false,
-          "properties": {
-            "clientDataJSON": {
-              "type": "string"
-            },
-            "authenticatorData": {
-              "type": "string"
-            },
-            "signature": {
-              "type": "string"
-            },
-            "userHandle": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "clientDataJSON",
-            "authenticatorData",
-            "signature"
-          ],
-          "type": "object"
-        },
-        "authenticatorAttachment": {
-          "enum": [
-            "platform",
-            "cross-platform"
-          ]
-        },
-        "clientExtensionResults": {
-          "type": "object"
-        }
-      },
-      "required": [
-        "id",
-        "rawId",
-        "type",
-        "response"
-      ],
-      "title": "AuthenticatorAssertionResponse (login)",
-      "type": "object"
     }
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

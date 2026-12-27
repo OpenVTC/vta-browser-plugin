@@ -62,30 +62,14 @@ export type Response = ConfigShowResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "properties": {
-        "fields": {
-          "description": "The effective value of each requested (or every) configuration key.",
-          "items": {
-            "$ref": "#/$defs/ConfigField"
-          },
-          "type": "array"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "fields"
-      ],
-      "title": "Config Show — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -94,38 +78,6 @@ export const PAYLOAD_SCHEMA = {
         "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
       },
       "title": "Ext",
-      "type": "object"
-    },
-    "ConfigField": {
-      "$anchor": "configField",
-      "additionalProperties": false,
-      "description": "One runtime configuration key as the maintainer currently sees it, after resolving whatever layered overlay it uses.",
-      "properties": {
-        "key": {
-          "description": "The configuration key, e.g. `server.port` or `log.level`.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "value": {
-          "description": "The effective value. Any JSON scalar the key holds (string, number, boolean, or null). A maintainer MUST redact the value of a secret-bearing key (see the spec) rather than return it here."
-        },
-        "source": {
-          "description": "Which layer supplied the effective value. An opaque maintainer-defined label — the framework does not enumerate it. A maintainer with a layered overlay reports the winning layer (e.g. `env`, `db`, `toml`, `default`); one without layers reports its single source.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "requiresRestart": {
-          "description": "True when a change to this key takes effect only after a restart, rather than on the next read.",
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "key",
-        "value",
-        "source",
-        "requiresRestart"
-      ],
-      "title": "ConfigField",
       "type": "object"
     }
   },
@@ -149,10 +101,10 @@ export const PAYLOAD_SCHEMA = {
   },
   "title": "Config Show — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -220,7 +172,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

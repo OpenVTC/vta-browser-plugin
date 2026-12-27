@@ -75,39 +75,14 @@ export type Response = AuthPasskeyLoginFinishResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Carried in a Trust Task document whose type is https://trusttasks.org/spec/auth/passkey/login/finish/0.1#response. For `purpose: login` the payload includes the new session + tokens; for `purpose: step-up` only the elevated session is included (the producer's existing tokens are unchanged — they now carry a higher acr at the next token introspection).",
-      "properties": {
-        "session": {
-          "$ref": "#/$defs/Session"
-        },
-        "purpose": {
-          "enum": [
-            "login",
-            "stepUp"
-          ],
-          "type": "string"
-        },
-        "tokens": {
-          "$ref": "#/$defs/TokenBundle",
-          "description": "Present when `purpose: login` (a new session). Absent for `stepUp` — the producer's existing tokens remain valid and now carry the elevated acr."
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "session",
-        "purpose"
-      ],
-      "title": "Auth Passkey Login Finish — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -116,109 +91,6 @@ export const PAYLOAD_SCHEMA = {
         "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
       },
       "title": "Ext",
-      "type": "object"
-    },
-    "TokenBundle": {
-      "$anchor": "tokenBundle",
-      "additionalProperties": false,
-      "description": "An access token (typically short-lived JWT) paired with an optional refresh token (typically long-lived opaque string). The shapes follow OAuth 2.0 (RFC 6749 §5.1) conventions but are not coupled to any particular OAuth profile.",
-      "properties": {
-        "accessToken": {
-          "description": "Bearer-style access token. Consumers presenting this token to downstream services prove the holder of the original session. Format is consumer-defined — JWT is common, but opaque strings are also valid.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "refreshToken": {
-          "description": "Long-lived token redeemable via auth/refresh for a new access token. MAY be absent when the issuer does not support refresh.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "tokenType": {
-          "description": "Token presentation scheme. Almost always \"Bearer\"; reserved for future schemes.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "expiresIn": {
-          "description": "Seconds from issuance until the access token expires.",
-          "minimum": 1,
-          "type": "integer"
-        },
-        "refreshExpiresIn": {
-          "description": "Seconds from issuance until the refresh token expires, when one was issued.",
-          "minimum": 1,
-          "type": "integer"
-        },
-        "scope": {
-          "description": "Capability tags effective on this token. Format is consumer-defined; the framework imposes no syntax.",
-          "items": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext",
-          "description": "Ecosystem-defined extension members per SPEC.md §4.5.1."
-        }
-      },
-      "required": [
-        "accessToken",
-        "tokenType",
-        "expiresIn"
-      ],
-      "title": "TokenBundle",
-      "type": "object"
-    },
-    "Session": {
-      "$anchor": "session",
-      "additionalProperties": false,
-      "description": "A logical authentication context bound to a subject. Producers and consumers exchange Session-shaped data in challenge issuance, authentication responses, and introspection (whoami).",
-      "properties": {
-        "id": {
-          "description": "Opaque, server-chosen session identifier. Stable for the lifetime of the session. Consumers MUST treat the value as opaque; no structure is implied.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "subject": {
-          "description": "The authenticated party's VID (typically a DID URL).",
-          "minLength": 1,
-          "type": "string"
-        },
-        "issuedAt": {
-          "description": "ISO-8601 timestamp when the session was created.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "expiresAt": {
-          "description": "ISO-8601 timestamp when the session ceases to be valid. Producers SHOULD refresh before this time; consumers MUST reject after.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "amr": {
-          "description": "Authentication Methods References per [RFC 8176]. Typical values: \"did\" (challenge-response), \"passkey\" (WebAuthn), \"vta\" (verifiable-trust agent approval). Multi-factor sessions list every method used.",
-          "items": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "minItems": 1,
-          "type": "array"
-        },
-        "acr": {
-          "description": "Authentication Context Class Reference per [OIDC Core §2]. Profiles define their own values; the recommended set is \"aal1\" (single-factor DID auth), \"aal2\" (a second possession-or-biometric factor confirmed), and \"aal3\" (hardware-bound second factor).",
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext",
-          "description": "Ecosystem-defined extension members per SPEC.md §4.5.1."
-        }
-      },
-      "required": [
-        "id",
-        "subject",
-        "issuedAt",
-        "expiresAt"
-      ],
-      "title": "Session",
       "type": "object"
     },
     "AssertionResponse": {
@@ -306,10 +178,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Auth — Passkey Login (finish)",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -453,70 +325,11 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
       ],
       "title": "Session",
       "type": "object"
-    },
-    "AssertionResponse": {
-      "$anchor": "assertionResponse",
-      "additionalProperties": false,
-      "description": "The credential the client returns from `navigator.credentials.get`. Binary fields are base64url-encoded.",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "rawId": {
-          "type": "string"
-        },
-        "type": {
-          "const": "public-key"
-        },
-        "response": {
-          "additionalProperties": false,
-          "properties": {
-            "clientDataJSON": {
-              "type": "string"
-            },
-            "authenticatorData": {
-              "type": "string"
-            },
-            "signature": {
-              "type": "string"
-            },
-            "userHandle": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "clientDataJSON",
-            "authenticatorData",
-            "signature"
-          ],
-          "type": "object"
-        },
-        "authenticatorAttachment": {
-          "enum": [
-            "platform",
-            "cross-platform"
-          ]
-        },
-        "clientExtensionResults": {
-          "type": "object"
-        }
-      },
-      "required": [
-        "id",
-        "rawId",
-        "type",
-        "response"
-      ],
-      "title": "AuthenticatorAssertionResponse (login)",
-      "type": "object"
     }
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

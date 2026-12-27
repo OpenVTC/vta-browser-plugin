@@ -82,60 +82,14 @@ export type Response = PersonaProfileDeleteResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to persona/profile/delete. Type https://trusttasks.org/spec/persona/profile/delete/1.0#response. Deleting an absent profile is a success carrying existed: false, which is what makes a repeated delete converge.",
-      "properties": {
-        "profileId": {
-          "$ref": "#/$defs/Ulid"
-        },
-        "existed": {
-          "description": "False when no live profile was present. A repeat delete returns false and deliberately takes no new version, so watchers never observe a change that did not happen.",
-          "type": "boolean"
-        },
-        "disclosedTo": {
-          "additionalProperties": false,
-          "description": "How many distinct parties this face has disclosed to, across how many contexts, from the holder's disclosure history. Counts, not identifiers; persona/disclosure/history names them. Returned on the delete because the delete does not un-tell anyone: the history, and what those parties hold, remain.",
-          "properties": {
-            "partyCount": {
-              "minimum": 0,
-              "type": "integer"
-            },
-            "contextCount": {
-              "minimum": 0,
-              "type": "integer"
-            }
-          },
-          "required": [
-            "partyCount",
-            "contextCount"
-          ],
-          "type": "object"
-        },
-        "unboundPersonas": {
-          "description": "Persona DIDs whose bindings were cleared. Present only when `unbind` was true and something was cleared — a holder is owed the list of which personas their one action left presenting nothing.",
-          "items": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "maxItems": 256,
-          "type": "array"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "profileId",
-        "existed"
-      ],
-      "title": "Persona Profile Delete — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -184,10 +138,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Persona Profile Delete — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -255,17 +209,11 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
       "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
       "title": "Ulid",
       "type": "string"
-    },
-    "ExpectedVersion": {
-      "description": "Optimistic-concurrency precondition. A positive value requires the record's current `version` to equal it exactly; zero means create-only and applies only when no live record exists at the address.",
-      "minimum": 0,
-      "title": "ExpectedVersion",
-      "type": "integer"
     }
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

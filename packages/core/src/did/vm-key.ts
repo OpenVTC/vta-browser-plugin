@@ -20,8 +20,23 @@ import * as lib from "@openvtc/vti-didcomm-js/verification-method";
 export const ED25519 = lib.ED25519;
 export const X25519 = lib.X25519;
 export const P256 = lib.P256;
+/** ML-DSA parameter sets (FIPS 204), by their JOSE names (RFC 9964): signature
+ *  keys only, read from a `Multikey` (0x1210 / 0x1211 / 0x1212) or an `AKP`
+ *  JWK. */
+export const ML_DSA_44 = lib.ML_DSA_44;
+export const ML_DSA_65 = lib.ML_DSA_65;
+export const ML_DSA_87 = lib.ML_DSA_87;
 
-export type KeyCurve = typeof ED25519 | typeof X25519 | typeof P256;
+export type MlDsaCurve = typeof ML_DSA_44 | typeof ML_DSA_65 | typeof ML_DSA_87;
+export type KeyCurve = typeof ED25519 | typeof X25519 | typeof P256 | MlDsaCurve;
+
+/** Every ML-DSA parameter set, for a `curves` filter. */
+export const ML_DSA_CURVES: readonly MlDsaCurve[] = [ML_DSA_44, ML_DSA_65, ML_DSA_87];
+
+/** Whether `crv` names an ML-DSA parameter set. */
+export function isMlDsa(crv: unknown): crv is MlDsaCurve {
+  return lib.isMlDsa(crv);
+}
 
 /** The DID Core verification relationships a key can be chosen from. */
 export type VerificationRelationship =
@@ -45,7 +60,8 @@ export function isVerificationRelationship(value: unknown): value is Verificatio
 }
 
 /** A public key read from a verification method. `publicKey` is 32 raw bytes
- *  for Ed25519 / X25519 and the 65-byte uncompressed SEC1 point for P-256. */
+ *  for Ed25519 / X25519, the 65-byte uncompressed SEC1 point for P-256, and
+ *  the raw FIPS 204 verifying key (1312 / 1952 / 2592 bytes) for ML-DSA. */
 export interface VerificationMethodKey {
   crv: KeyCurve;
   publicKey: Uint8Array;

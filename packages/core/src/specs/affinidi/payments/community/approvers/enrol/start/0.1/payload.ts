@@ -72,53 +72,13 @@ export type Response = PaymentsCommunityStartEnrollingAPaymentApproverResponsePa
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
-  "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The success response. Failures use trust-task-error, not this shape.",
-      "properties": {
-        "enrollmentId": {
-          "description": "The enrolment, echoed in finish and bound as the statement's `boundTo`.",
-          "maxLength": 256,
-          "minLength": 1,
-          "type": "string"
-        },
-        "challenge": {
-          "description": "What the approver signs, as the `challenge` of its enrolment statement.",
-          "maxLength": 256,
-          "minLength": 43,
-          "type": "string"
-        },
-        "audience": {
-          "description": "The Community's DID: the statement's `audience`.",
-          "maxLength": 4096,
-          "minLength": 5,
-          "pattern": "^did:",
-          "type": "string"
-        },
-        "expiresAt": {
-          "$ref": "#/$defs/Instant",
-          "description": "When the enrolment lapses."
-        }
-      },
-      "required": [
-        "enrollmentId",
-        "challenge",
-        "audience",
-        "expiresAt"
-      ],
-      "title": "Payments — Community — Start enrolling a payment approver — response payload",
-      "type": "object"
-    },
-    "Instant": {
-      "description": "An RFC 3339 instant.",
-      "format": "date-time",
-      "type": "string"
-    }
-  },
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$id": "https://trust-tasks.affinidi.com/spec/payments/community/approvers/enrol/start/0.1",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
@@ -126,10 +86,10 @@ export const PAYLOAD_SCHEMA = {
   "properties": {},
   "title": "Payments — Community — Start enrolling a payment approver — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -177,7 +137,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

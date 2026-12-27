@@ -125,8 +125,13 @@ export type Response = TaskConsentDecisionResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Evidence": {
       "$anchor": "evidence",
@@ -190,51 +195,6 @@ export const PAYLOAD_SCHEMA = {
         }
       ],
       "title": "Decision Evidence"
-    },
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Acknowledgement of the recorded decision, and whether the approval threshold is now met.",
-      "properties": {
-        "status": {
-          "description": "`granted` = the threshold is met: the requester's re-submit will now execute, or — for a VTC action — the executor has executed (or is executing) the parked operation itself. `pending` = the approval was recorded but more are needed. `denied` = the request was aborted.",
-          "enum": [
-            "granted",
-            "pending",
-            "denied"
-          ],
-          "type": "string"
-        },
-        "payloadDigest": {
-          "$ref": "#/$defs/DigestMultibase",
-          "description": "The digest this decision concerned, in the encoding the pending request carried it."
-        },
-        "actionId": {
-          "description": "Echoed when the decision carried one.",
-          "maxLength": 128,
-          "minLength": 1,
-          "type": "string"
-        },
-        "approvals": {
-          "description": "Distinct approvals recorded so far.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "needed": {
-          "description": "Distinct approvals required. Present when status is `pending`.",
-          "minimum": 1,
-          "type": "integer"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "status",
-        "payloadDigest"
-      ],
-      "title": "Task Consent Decision — response payload",
-      "type": "object"
     },
     "Ext": {
       "additionalProperties": true,
@@ -367,74 +327,11 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Task Consent Decision — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Evidence": {
-      "$anchor": "evidence",
-      "description": "An additional factor backing the decision, tagged on `kind`: a WebAuthn assertion, a signed step-up approver statement, or a PIN the executor checks. It never replaces the document's proof — that proof is still REQUIRED and is by the approver's own DID — and it is verified by the executor on top of it. Absent, the proof alone is the authorization, exactly as in 0.1.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "webauthn"
-            },
-            "assertion": {
-              "$ref": "#/$defs/AssertionResponse",
-              "description": "The unmodified AuthenticatorAssertionResponse from the platform WebAuthn API, the same shape auth/step-up/approve-response/0.8 carries. The WebAuthn challenge the approver's client passed to the authenticator MUST be the UTF-8 bytes of this decision's `challenge` value, so `clientDataJSON.challenge` is their base64url (no padding) encoding; the executor, as relying party, verifies it per WebAuthn Level 2 §7.2 against a credential enrolled to the approver whose DID made the document's proof. The commitment to the payload is the executor's binding: it issued that challenge for exactly one pending request, whose `payloadDigest` is salted with it."
-            }
-          },
-          "required": [
-            "kind",
-            "assertion"
-          ],
-          "title": "WebAuthn",
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "approverSigned"
-            },
-            "statement": {
-              "description": "A complete, signed https://trusttasks.org/spec/auth/step-up/approver/attest Trust Task document of version 0.1 or later, with an `id` the executor has never accepted before, whose `purpose` is `decision`, issued by a step-up approver enrolled to the decision's signer: its `subject` is the DID that made this document's proof, its `audience` the executor, its `challenge` this decision's `challenge`, and its `boundTo` this decision's `payloadDigest`. The executor verifies it as a document in its own right — envelope, proof and payload against the schemas of the version its `type` names — and over its members exactly as received: its proof covers every member, including ones this schema does not name, so it is deliberately an open object here rather than a typed one a binding could narrow.",
-              "type": "object"
-            }
-          },
-          "required": [
-            "kind",
-            "statement"
-          ],
-          "title": "ApproverSigned",
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "pin",
-              "description": "A PIN the executor checks against the verifier enrolled for the proven signer."
-            },
-            "proof": {
-              "description": "The base64url (no padding) Ed25519 signature, 64 bytes, by the seed the approver's device derives from the PIN (PBKDF2-HMAC-SHA256 over the NFC-normalised PIN with the enrolled salt and iteration count, then HKDF-SHA256 with the enrolled info string) over the UTF-8 bytes of `task-consent/decision/0.3/pin|` + this document's `recipient` + `|` + `challenge` + `|` + `payloadDigest`. Never the PIN or anything else derived from it. Checked only by the executor holding the PIN's enrolled verifier, under a persisted guess limit; no other party can check it or relies on it.",
-              "pattern": "^[A-Za-z0-9_-]{86}$",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "proof"
-          ],
-          "title": "Pin",
-          "type": "object"
-        }
-      ],
-      "title": "Decision Evidence"
-    },
     "Response": {
       "$anchor": "response",
       "additionalProperties": false,
@@ -499,79 +396,11 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
       "pattern": "^(z[1-9A-HJ-NP-Za-km-z]+|u[A-Za-z0-9_-]+)$",
       "title": "DigestMultibase",
       "type": "string"
-    },
-    "AssertionResponse": {
-      "$anchor": "assertionResponse",
-      "additionalProperties": false,
-      "description": "The credential the client returns from `navigator.credentials.get`. Binary fields are base64url-encoded.",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "rawId": {
-          "type": "string"
-        },
-        "type": {
-          "const": "public-key"
-        },
-        "response": {
-          "additionalProperties": false,
-          "properties": {
-            "clientDataJSON": {
-              "type": "string"
-            },
-            "authenticatorData": {
-              "type": "string"
-            },
-            "signature": {
-              "type": "string"
-            },
-            "userHandle": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "clientDataJSON",
-            "authenticatorData",
-            "signature"
-          ],
-          "type": "object"
-        },
-        "authenticatorAttachment": {
-          "enum": [
-            "platform",
-            "cross-platform"
-          ]
-        },
-        "clientExtensionResults": {
-          "type": "object"
-        }
-      },
-      "required": [
-        "id",
-        "rawId",
-        "type",
-        "response"
-      ],
-      "title": "AuthenticatorAssertionResponse (login)",
-      "type": "object"
-    },
-    "Decision": {
-      "description": "The approver's answer. `deny` aborts the pending request; a subsequent submit of the same task starts a fresh one.",
-      "enum": [
-        "approve",
-        "deny"
-      ],
-      "title": "Decision",
-      "type": "string"
     }
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

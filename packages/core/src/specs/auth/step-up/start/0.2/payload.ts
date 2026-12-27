@@ -83,75 +83,14 @@ export type Response = AuthStepUpStartResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "properties": {
-        "approveRequest": {
-          "additionalProperties": false,
-          "description": "A complete, signed auth/step-up/approve-request/0.5 document for this session: issuer the relying party, recipient the approver. The approver verifies it on its own terms; the framework-level envelope members are modelled here so none are lost on receipt, but `payload` and `proof` are carried opaque (unpacked and re-validated by that spec, not by this one) so the proof survives.",
-          "properties": {
-            "id": {
-              "minLength": 1,
-              "type": "string"
-            },
-            "type": {
-              "const": "https://trusttasks.org/spec/auth/step-up/approve-request/0.5"
-            },
-            "threadId": {
-              "minLength": 1,
-              "type": "string"
-            },
-            "issuer": {
-              "minLength": 1,
-              "type": "string"
-            },
-            "recipient": {
-              "minLength": 1,
-              "type": "string"
-            },
-            "issuedAt": {
-              "format": "date-time",
-              "type": "string"
-            },
-            "expiresAt": {
-              "format": "date-time",
-              "type": "string"
-            },
-            "payload": {
-              "description": "The auth/step-up/approve-request/0.5 payload, opaque here — see that spec for its shape."
-            },
-            "proof": {
-              "description": "A W3C Data Integrity proof (SPEC §4.7), opaque here — the approver verifies it on its own terms.",
-              "type": "object"
-            },
-            "ext": {
-              "$ref": "#/$defs/Ext"
-            }
-          },
-          "required": [
-            "id",
-            "type",
-            "issuer",
-            "recipient",
-            "payload",
-            "proof"
-          ],
-          "type": "object"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "approveRequest"
-      ],
-      "title": "Auth Step-up Start — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -187,10 +126,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Auth Step-up Start — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -271,7 +210,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

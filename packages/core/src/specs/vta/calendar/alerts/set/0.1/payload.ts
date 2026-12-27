@@ -66,27 +66,14 @@ export type Response = VTACalendarAlertsSetResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The success response to a vta/calendar/alerts/set/0.1 request. Carried in a Trust Task document whose type is https://trusttasks.org/spec/vta/calendar/alerts/set/0.1#response.",
-      "properties": {
-        "alert": {
-          "$ref": "#/$defs/VtaCalendarAlert"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "alert"
-      ],
-      "title": "VTA Calendar — Alerts — Set — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -95,33 +82,6 @@ export const PAYLOAD_SCHEMA = {
         "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
       },
       "title": "Ext",
-      "type": "object"
-    },
-    "VtaCalendarAlert": {
-      "additionalProperties": false,
-      "description": "The principal's own reminders for one event (VTI-CAL-041).",
-      "properties": {
-        "contextId": {
-          "$ref": "#/$defs/VtaCalendarContextId"
-        },
-        "community": {
-          "$ref": "#/$defs/VtaCalendarDid"
-        },
-        "eventId": {
-          "$ref": "#/$defs/EventId"
-        },
-        "reminderMinutes": {
-          "$ref": "#/$defs/VtaCalendarReminderList",
-          "description": "Empty: no reminders for this event."
-        }
-      },
-      "required": [
-        "contextId",
-        "community",
-        "eventId",
-        "reminderMinutes"
-      ],
-      "title": "VtaCalendarAlert",
       "type": "object"
     },
     "VtaCalendarReminderList": {
@@ -193,10 +153,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA Calendar — Alerts — Set — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -294,7 +254,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

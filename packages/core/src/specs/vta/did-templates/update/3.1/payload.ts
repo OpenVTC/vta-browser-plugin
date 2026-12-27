@@ -77,191 +77,14 @@ export type Response = DidTemplateRecord;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "$ref": "#/$defs/DidTemplateRecord",
-      "description": "The persisted DidTemplateRecord after replacement. The DidTemplate fields are flattened at the top level alongside the resolved scope and provenance metadata (createdAt/createdBy preserved, updatedAt advanced). Same shape returned by create/get.",
-      "title": "VTA DID-Template Update — response payload"
-    },
-    "DidTemplateRecord": {
-      "additionalProperties": false,
-      "description": "A persisted template. The DidTemplate fields are flattened at the top level alongside the resolved scope and provenance metadata. Same shape returned by get/create/update and carried per-item by list.",
-      "properties": {
-        "schemaVersion": {
-          "description": "Template schema version. 1 is the historical shape, whose keys are implicitly an Ed25519 signing key and an X25519 key-agreement key. 2 adds the `keys` block, which makes those explicit and allows others.",
-          "enum": [
-            1,
-            2
-          ],
-          "type": "integer"
-        },
-        "name": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z0-9-]+$",
-          "type": "string"
-        },
-        "kind": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "description": {
-          "maxLength": 1024,
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "methods": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "requiredVars": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "optionalVars": {
-          "additionalProperties": true,
-          "type": "object"
-        },
-        "defaults": {
-          "additionalProperties": true,
-          "type": "object"
-        },
-        "keys": {
-          "additionalProperties": {
-            "additionalProperties": false,
-            "properties": {
-              "purpose": {
-                "description": "What the key is for. Deliberately coarser than DID Core's five verification relationships: the template says what the key is, and the `document` body says where it appears. Encoding the relationship here as well would let the two disagree.",
-                "enum": [
-                  "signing",
-                  "keyAgreement"
-                ],
-                "type": "string"
-              },
-              "algorithms": {
-                "description": "Acceptable algorithms, MOST PREFERRED FIRST. A list rather than a single value because a fleet does not migrate atomically: `[\"mldsa44\", \"ed25519\"]` means mint ML-DSA-44 where the implementation can and Ed25519 otherwise, so one template serves a VTA with post-quantum support and one without. An implementation MUST NOT substitute an algorithm absent from this list; running out of candidates is an error, never a silent downgrade — a deployment intended to be post-quantum would otherwise ship classical keys with nothing reporting it. `minItems: 1` for the same reason: an empty list would express no preference and inherit whatever the implementation defaulted to.",
-                "items": {
-                  "enum": [
-                    "ed25519",
-                    "x25519",
-                    "p256",
-                    "mldsa44",
-                    "mldsa65"
-                  ],
-                  "type": "string"
-                },
-                "minItems": 1,
-                "type": "array"
-              }
-            },
-            "required": [
-              "purpose",
-              "algorithms"
-            ],
-            "type": "object"
-          },
-          "description": "The keys this template needs, by slot name. REQUIRES `schemaVersion` 2.\n\nA slot's name becomes a document placeholder by an explicit rule — uppercase, `-` to `_`, suffix `_KEY_MB` — so slot `signing` is rendered into `{SIGNING_KEY_MB}` and slot `ka` into `{KA_KEY_MB}`. Those are the two names a `schemaVersion` 1 template already uses, which is deliberate: a v1 template is exactly a v2 template whose `keys` block is `{signing: [ed25519], ka: [x25519]}`, so an implementation can read both through one path and raising the version cannot change how a v1 template renders.\n\nAn implementation MUST refuse a template that declares a slot whose placeholder never appears in `document` — the key would be minted and never published, so verifiers would continue to see only the keys that are, while the operator believes the template migrated. It MUST likewise refuse a slot placeholder in `document` that no slot declares, which would render as an unsubstituted literal.",
-          "minProperties": 1,
-          "propertyNames": {
-            "pattern": "^[a-z0-9-]+$"
-          },
-          "type": "object"
-        },
-        "document": {
-          "type": "object"
-        },
-        "scope": {
-          "$ref": "#/$defs/Scope",
-          "description": "Resolved scope of the stored template."
-        },
-        "createdAt": {
-          "description": "When the template was first stored (RFC 3339).",
-          "format": "date-time",
-          "type": "string"
-        },
-        "updatedAt": {
-          "description": "When the template was last written (RFC 3339).",
-          "format": "date-time",
-          "type": "string"
-        },
-        "createdBy": {
-          "description": "DID of the admin who last wrote the template.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "schemaVersion",
-        "name",
-        "kind",
-        "document",
-        "scope",
-        "createdAt",
-        "updatedAt",
-        "createdBy"
-      ],
-      "title": "DidTemplateRecord",
-      "type": "object"
-    },
-    "Scope": {
-      "description": "Where a stored template lives. Tagged by `type`.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "builtin"
-            }
-          },
-          "required": [
-            "type"
-          ],
-          "title": "Builtin",
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "global"
-            }
-          },
-          "required": [
-            "type"
-          ],
-          "title": "Global",
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "context"
-            },
-            "contextId": {
-              "minLength": 1,
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "contextId"
-          ],
-          "title": "Context",
-          "type": "object"
-        }
-      ],
-      "title": "Scope",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -414,10 +237,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA DID-Template Update — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -600,132 +423,11 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
       ],
       "title": "Scope",
       "type": "object"
-    },
-    "Ext": {
-      "additionalProperties": true,
-      "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
-      "minProperties": 1,
-      "propertyNames": {
-        "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
-      },
-      "title": "Ext",
-      "type": "object"
-    },
-    "DidTemplate": {
-      "additionalProperties": false,
-      "description": "Authored template shape: a DID document with `{TOKEN}` placeholders plus the variable contract the VTA's renderer enforces.",
-      "properties": {
-        "schemaVersion": {
-          "description": "Template schema version. 1 is the historical shape, whose keys are implicitly an Ed25519 signing key and an X25519 key-agreement key. 2 adds the `keys` block, which makes those explicit and allows others.",
-          "enum": [
-            1,
-            2
-          ],
-          "type": "integer"
-        },
-        "name": {
-          "description": "Template id within its scope. Lowercase alphanumeric and hyphen only.",
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z0-9-]+$",
-          "type": "string"
-        },
-        "kind": {
-          "description": "Classification hint, e.g. `mediator`, `did-host-http`, `app`. Drives downstream provisioning behaviour.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "description": {
-          "description": "Human-readable description of what the template provisions.",
-          "maxLength": 1024,
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "methods": {
-          "description": "DID methods this template targets, e.g. [\"webvh\", \"web\"] for a hosted DID or [\"key\"] for a did:key.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "requiredVars": {
-          "description": "Variables the caller MUST supply at render time. MUST NOT include reserved ambient names (DID, SIGNING_KEY_MB, KA_KEY_MB, VTA_DID, VTA_URL, CONTEXT_ID, CONTEXT_DID, NOW).",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "optionalVars": {
-          "additionalProperties": true,
-          "description": "Variables with default values, keyed by variable name.",
-          "type": "object"
-        },
-        "defaults": {
-          "additionalProperties": true,
-          "description": "Hints for CLI / setup wizards (e.g. preRotationCount, portable, addMediatorService).",
-          "type": "object"
-        },
-        "keys": {
-          "additionalProperties": {
-            "additionalProperties": false,
-            "properties": {
-              "purpose": {
-                "description": "What the key is for. Deliberately coarser than DID Core's five verification relationships: the template says what the key is, and the `document` body says where it appears. Encoding the relationship here as well would let the two disagree.",
-                "enum": [
-                  "signing",
-                  "keyAgreement"
-                ],
-                "type": "string"
-              },
-              "algorithms": {
-                "description": "Acceptable algorithms, MOST PREFERRED FIRST. A list rather than a single value because a fleet does not migrate atomically: `[\"mldsa44\", \"ed25519\"]` means mint ML-DSA-44 where the implementation can and Ed25519 otherwise, so one template serves a VTA with post-quantum support and one without. An implementation MUST NOT substitute an algorithm absent from this list; running out of candidates is an error, never a silent downgrade — a deployment intended to be post-quantum would otherwise ship classical keys with nothing reporting it. `minItems: 1` for the same reason: an empty list would express no preference and inherit whatever the implementation defaulted to.",
-                "items": {
-                  "enum": [
-                    "ed25519",
-                    "x25519",
-                    "p256",
-                    "mldsa44",
-                    "mldsa65"
-                  ],
-                  "type": "string"
-                },
-                "minItems": 1,
-                "type": "array"
-              }
-            },
-            "required": [
-              "purpose",
-              "algorithms"
-            ],
-            "type": "object"
-          },
-          "description": "The keys this template needs, by slot name. REQUIRES `schemaVersion` 2.\n\nA slot's name becomes a document placeholder by an explicit rule — uppercase, `-` to `_`, suffix `_KEY_MB` — so slot `signing` is rendered into `{SIGNING_KEY_MB}` and slot `ka` into `{KA_KEY_MB}`. Those are the two names a `schemaVersion` 1 template already uses, which is deliberate: a v1 template is exactly a v2 template whose `keys` block is `{signing: [ed25519], ka: [x25519]}`, so an implementation can read both through one path and raising the version cannot change how a v1 template renders.\n\nAn implementation MUST refuse a template that declares a slot whose placeholder never appears in `document` — the key would be minted and never published, so verifiers would continue to see only the keys that are, while the operator believes the template migrated. It MUST likewise refuse a slot placeholder in `document` that no slot declares, which would render as an unsubstituted literal.",
-          "minProperties": 1,
-          "propertyNames": {
-            "pattern": "^[a-z0-9-]+$"
-          },
-          "type": "object"
-        },
-        "document": {
-          "description": "The DID document body with `{TOKEN}` placeholders. `document.id` MUST contain the `{DID}` placeholder. Every `{TOKEN}` MUST be declared in requiredVars/optionalVars or be a reserved ambient name.",
-          "type": "object"
-        }
-      },
-      "required": [
-        "schemaVersion",
-        "name",
-        "kind",
-        "document"
-      ],
-      "title": "DidTemplate",
-      "type": "object"
     }
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

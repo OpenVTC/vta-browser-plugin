@@ -72,32 +72,14 @@ export type Response = VTAEventsInvitationsSendResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The success response to a vta/events/invitations/send/0.1 request. Carried in a Trust Task document whose type is https://trusttasks.org/spec/vta/events/invitations/send/0.1#response.",
-      "properties": {
-        "invitations": {
-          "description": "One per invitee, in request order. An invitee already invited answers the invitation held.",
-          "items": {
-            "$ref": "#/$defs/VtaEventInvitation"
-          },
-          "maxItems": 50,
-          "type": "array"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "invitations"
-      ],
-      "title": "VTA Events — Invitations — Send — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -108,68 +90,12 @@ export const PAYLOAD_SCHEMA = {
       "title": "Ext",
       "type": "object"
     },
-    "VtaEventInvitation": {
-      "additionalProperties": false,
-      "description": "One invitation: a contact of the host the principal named (VTI-PEV-010).",
-      "properties": {
-        "invitationId": {
-          "$ref": "#/$defs/VtaEventInvitationId"
-        },
-        "eventId": {
-          "$ref": "#/$defs/EventId"
-        },
-        "invitee": {
-          "$ref": "#/$defs/VtaEventDid",
-          "description": "The invitee's identifier: the notification's audience and the only signer the host accepts invitee operations from for this event (VTI-PEV-020)."
-        },
-        "status": {
-          "$ref": "#/$defs/VtaEventInvitationStatus"
-        },
-        "createdAt": {
-          "$ref": "#/$defs/EventInstant"
-        },
-        "updatedAt": {
-          "$ref": "#/$defs/EventInstant"
-        }
-      },
-      "required": [
-        "invitationId",
-        "eventId",
-        "invitee",
-        "status",
-        "createdAt",
-        "updatedAt"
-      ],
-      "title": "VtaEventInvitation",
-      "type": "object"
-    },
-    "VtaEventInvitationStatus": {
-      "description": "`active`: in force; its `event` notification stands. `revoked`: the principal revoked it, or the invitee ceased to be a contact of the host; its notification is withdrawn (VTI-PEV-012).",
-      "enum": [
-        "active",
-        "revoked"
-      ],
-      "title": "VtaEventInvitationStatus",
-      "type": "string"
-    },
     "VtaEventDid": {
       "description": "A DID: the event's host (a persona identifier the principal holds), or an invitee's identifier.",
       "maxLength": 2048,
       "minLength": 7,
       "pattern": "^did:[a-z0-9]+:",
       "title": "VtaEventDid",
-      "type": "string"
-    },
-    "VtaEventInvitationId": {
-      "description": "An invitation's identifier at its host.",
-      "pattern": "^inv_[A-Za-z0-9_-]{16,64}$",
-      "title": "VtaEventInvitationId",
-      "type": "string"
-    },
-    "EventInstant": {
-      "description": "An RFC 3339 instant in UTC, whole seconds, such as `2026-11-30T18:30:00Z`.",
-      "format": "date-time",
-      "title": "EventInstant",
       "type": "string"
     },
     "EventId": {
@@ -207,10 +133,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA Events — Invitations — Send — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -318,7 +244,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

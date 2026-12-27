@@ -208,8 +208,13 @@ export type Response = VTAWebVHDIDsCreateResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "WebvhPathMode": {
       "description": "Where under the host the DID is served. `wellKnown` puts it at the host root (`/.well-known/did.jsonl`) — at most one DID per host can hold that. `explicit` names the path. `autoAssign` lets the server allocate one.",
@@ -266,97 +271,6 @@ export const PAYLOAD_SCHEMA = {
       ],
       "title": "DidMethod",
       "type": "string"
-    },
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to vta/webvh/dids/create. Type https://trusttasks.org/spec/vta/webvh/dids/create/1.2#response.",
-      "properties": {
-        "did": {
-          "description": "The new identity, in the form `didMethod` names: the did:webvh DID, or the bare `did:scid:vh:1:<scid>` DID.",
-          "type": "string"
-        },
-        "contextId": {
-          "type": "string"
-        },
-        "serverId": {
-          "description": "The hosting server the DID was published through. Absent exactly when `serverless` is true.",
-          "type": "string"
-        },
-        "serverless": {
-          "description": "True when no hosting server was published to: the VTA holds the log, and the DID does not resolve until the caller serves `logEntry` at the DID's URL. Stated, rather than left to be inferred from an absent `serverId`, so a client can refuse to rely on a DID nobody serves.",
-          "type": "boolean"
-        },
-        "mnemonic": {
-          "description": "The hosting server's handle for the record. Absent for a serverless DID.",
-          "type": "string"
-        },
-        "scid": {
-          "description": "Self-certifying identifier committing to the log's first entry.",
-          "type": "string"
-        },
-        "portable": {
-          "type": "boolean"
-        },
-        "signingKeyId": {
-          "type": "string"
-        },
-        "kaKeyId": {
-          "type": "string"
-        },
-        "preRotationKeyCount": {
-          "description": "Successor keys committed. `0` means pre-rotation is off for this DID.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "createdAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "didDocument": {
-          "description": "The published document, when the VTA composed one.",
-          "type": "object"
-        },
-        "logEntry": {
-          "description": "The log's first entry. For a serverless DID this is what the caller must serve — the DID does not resolve until they do.",
-          "type": "string"
-        },
-        "didMethod": {
-          "$ref": "#/$defs/DidMethod"
-        },
-        "scidAlsoKnownAs": {
-          "description": "Whether the first log entry lists `scidDidUrl` in `alsoKnownAs`.",
-          "type": "boolean"
-        },
-        "webvhDid": {
-          "description": "The did:webvh DID of the log. Equal to `did` when `didMethod` is `webvh`.",
-          "type": "string"
-        },
-        "scidDidUrl": {
-          "description": "The `did:scid:vh:1:<scid>?src=<source>` DID URL of the log: the did:scid DID with the locator a recipient needs to resolve it. A producer gives this out, rather than the bare DID, wherever the recipient may not hold a source.",
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "did",
-        "contextId",
-        "serverless",
-        "scid",
-        "portable",
-        "signingKeyId",
-        "kaKeyId",
-        "preRotationKeyCount",
-        "createdAt",
-        "didMethod",
-        "scidAlsoKnownAs",
-        "webvhDid",
-        "scidDidUrl"
-      ],
-      "title": "VTA WebVH DIDs Create — response payload",
-      "type": "object"
     },
     "Ext": {
       "additionalProperties": true,
@@ -479,58 +393,11 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA WebVH DIDs Create — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "WebvhPathMode": {
-      "description": "Where under the host the DID is served. `wellKnown` puts it at the host root (`/.well-known/did.jsonl`) — at most one DID per host can hold that. `explicit` names the path. `autoAssign` lets the server allocate one.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "mode": {
-              "const": "wellKnown"
-            }
-          },
-          "required": [
-            "mode"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "mode": {
-              "const": "explicit"
-            },
-            "path": {
-              "minLength": 1,
-              "type": "string"
-            }
-          },
-          "required": [
-            "mode",
-            "path"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "mode": {
-              "const": "autoAssign"
-            }
-          },
-          "required": [
-            "mode"
-          ],
-          "type": "object"
-        }
-      ],
-      "title": "WebvhPathMode"
-    },
     "DidMethod": {
       "description": "The identity a did:webvh log is presented as. `webvh` is `did:webvh:<scid>:<host>[:<path>]`. `scid` is `did:scid:vh:1:<scid>`, verified by the same log and located by `?src=<host>[/<path>]`; it requires the alias in `alsoKnownAs`. In a request, absent means the VTA applies its configuration (`webvh` unless configured otherwise); in a response, the form the VTA applied, and `did` is in that form.",
       "enum": [
@@ -644,7 +511,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

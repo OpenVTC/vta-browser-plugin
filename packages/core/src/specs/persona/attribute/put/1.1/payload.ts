@@ -133,116 +133,14 @@ export type Response = PersonaAttributePutResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to persona/attribute/put. Type https://trusttasks.org/spec/persona/attribute/put/1.1#response. A failed precondition is not a success: it is a trust-task-error carrying persona/attribute/put:versionConflict, whose details carry the maintainer's current version and value.",
-      "properties": {
-        "attributeId": {
-          "$ref": "#/$defs/Ulid"
-        },
-        "version": {
-          "$ref": "#/$defs/Version"
-        },
-        "wasCreated": {
-          "description": "True when this write created the attribute, false when it replaced one. A producer that omitted `attributeId` can still be told which happened, because a retried create with a supplied id is a replacement.",
-          "type": "boolean"
-        },
-        "correlation": {
-          "additionalProperties": false,
-          "description": "Advisory result of the correlation check the maintainer runs over the new value (see persona/correlation/analyze). Returned on the write so a producer's builder can warn at the moment of composition rather than requiring a second round trip. Advisory only: the write has already applied, and a maintainer MUST NOT refuse a write on correlation grounds — the holder decides.",
-          "properties": {
-            "severity": {
-              "enum": [
-                "none",
-                "low",
-                "high"
-              ],
-              "type": "string"
-            },
-            "sharedWithProfileCount": {
-              "description": "How many other profiles already present this exact value. A count, not identifiers — the identifiers are available from the analyze task, which is where a producer should go to render remedies.",
-              "minimum": 0,
-              "type": "integer"
-            }
-          },
-          "required": [
-            "severity"
-          ],
-          "type": "object"
-        },
-        "refreshed": {
-          "description": "Every place this write changed what a persona presents: each binding whose projection was re-pushed because a face wearing it shows this attribute live. An edit propagates by design, and a holder told only that it saved cannot tell whether it refreshed one face or nine. Holder-authorized, so identifiers are returned. Absent when nothing was bound to a face showing it.",
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "profileId": {
-                "$ref": "#/$defs/Ulid"
-              },
-              "contextId": {
-                "minLength": 1,
-                "type": "string"
-              },
-              "personaDid": {
-                "minLength": 1,
-                "type": "string"
-              }
-            },
-            "required": [
-              "profileId",
-              "contextId",
-              "personaDid"
-            ],
-            "type": "object"
-          },
-          "maxItems": 256,
-          "type": "array"
-        },
-        "heldByPin": {
-          "description": "Faces that pin this attribute to an earlier version and so did NOT follow the edit — the counterparties that must keep seeing the value they verified. Named so the holder can decide, per face, whether that is still what they want. Absent when no face pins it.",
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "profileId": {
-                "$ref": "#/$defs/Ulid"
-              },
-              "pinVersion": {
-                "$ref": "#/$defs/Version"
-              }
-            },
-            "required": [
-              "profileId",
-              "pinVersion"
-            ],
-            "type": "object"
-          },
-          "maxItems": 256,
-          "type": "array"
-        },
-        "createdAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "updatedAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "attributeId",
-        "version",
-        "wasCreated",
-        "updatedAt"
-      ],
-      "title": "Persona Attribute Put — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -252,12 +150,6 @@ export const PAYLOAD_SCHEMA = {
       },
       "title": "Ext",
       "type": "object"
-    },
-    "Version": {
-      "description": "A value of the store's monotonic write counter. Server-assigned; a producer never chooses one.",
-      "minimum": 1,
-      "title": "Version",
-      "type": "integer"
     },
     "Ulid": {
       "description": "A ULID in Crockford base32, uppercase. Used for `attributeId` and `profileId`. Chosen over a UUID because the leading 48 bits are a timestamp, so a key-ordered scan of the store is also creation-ordered and a `list` needs no secondary sort. Server-assigned on create; a producer MAY supply one to make a create idempotent, and a maintainer MUST reject a supplied value that already exists rather than silently overwriting.",
@@ -483,10 +375,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Persona Attribute Put — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -616,167 +508,11 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
       "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
       "title": "Ulid",
       "type": "string"
-    },
-    "ExpectedVersion": {
-      "description": "Optimistic-concurrency precondition. A positive value requires the record's current `version` to equal it exactly; zero means create-only and applies only when no live record exists at the address.",
-      "minimum": 0,
-      "title": "ExpectedVersion",
-      "type": "integer"
-    },
-    "ReleaseRequirement": {
-      "description": "What it takes to let a value LEAVE. Distinct from `Sensitivity`, which governs showing it to the holder.\n\n`consent` is the ordinary gate: `persona/disclosure/preview` renders what would leave and `persona/disclosure/present` releases it, so a human sees it once.\n\n`stepUp` additionally requires a fresh authentication bound to THAT preview — not to the session. Without the binding, \"each time\" degrades into \"once per login\", which is the failure the requirement exists to prevent; the single-use `previewId` the preview already mints is what an implementation binds to. A maintainer MUST refuse `persona/disclosure/present` for a `stepUp` attribute when no such approval accompanies it.\n\nAbsent means *not decided by the holder* and resolves from the claim-type registry, which defaults `payment.*` and `gov.*` to `stepUp`.",
-      "enum": [
-        "consent",
-        "stepUp"
-      ],
-      "title": "ReleaseRequirement",
-      "type": "string"
-    },
-    "Sensitivity": {
-      "description": "How carefully a value is shown TO ITS OWN HOLDER. `high` means a consumer masks it by default, reveals it one attribute at a time on a deliberate act, and — the half that is not cosmetic — omits it from a listing that did not ask for sensitive values.\n\nAbsent means *not decided by the holder*, not `normal`: a consumer resolves it from the claim-type registry (see CLAIM-TYPES.md §4), which is why this member is optional and why an unregistered token resolves conservatively rather than permissively.\n\nDistinct from how linkable the value is. A payment card is highly sensitive and barely linkable — every card number is unique, so knowing one tells a second verifier nothing about the first. Reading either as a proxy for the other produces a consumer that hides the wrong things.",
-      "enum": [
-        "normal",
-        "high"
-      ],
-      "title": "Sensitivity",
-      "type": "string"
-    },
-    "Provenance": {
-      "description": "Where a value comes from, and the member that makes this family worth building on a trust stack rather than in an address book. It survives to the verifier, so a recipient can tell — per field — what the holder typed from what an issuer attested.\n\n`selfAsserted` — the holder supplied it.\n\n`credentialBacked` — the value is derived from a credential in the vault at `claimPath`. The stored value is a CACHE FOR DISPLAY; the credential is the truth. A maintainer MUST re-derive it on read and MUST fail closed (never presenting a stale value) when the credential has been revoked, has expired, or has been archived or deleted.\n\n`generated` — the value is minted per verifier at disclosure time and recorded against that verifier, so every relying party receives a different one that routes back to the holder. This is the shape of the most widely adopted consumer privacy feature in this space; a maintainer need not operate a relay to conform, but the shape must exist, because retrofitting per-verifier values into a pool-of-values model is a migration rather than an addition.\n\n`derived` — the value was taken from a source the holder connected or supplied — a code-hosting profile, an uploaded CV — rather than typed by them or attested by an issuer. Nobody signed it: it is the holder's claim that the source said so, and a consumer MUST NOT present it as attested. It exists as its own kind because a derived value is neither of the others — the holder did not author it, and no one vouches for it — and a holder deciding whether to disclose deserves to know which of their values they typed.\n\nFor how strongly a disclosed value identifies the holder, the kinds rank `credentialBacked` above `derived` above `selfAsserted`; `generated` values are per-verifier and do not correlate.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "selfAsserted"
-            }
-          },
-          "required": [
-            "kind"
-          ]
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "credentialBacked"
-            },
-            "credentialId": {
-              "description": "Vault identifier of the backing credential.",
-              "minLength": 1,
-              "type": "string"
-            },
-            "claimPath": {
-              "description": "RFC 6901 JSON Pointer to the claim within the credential, e.g. `/credentialSubject/familyName`.",
-              "pattern": "^(/[^/~]*(~[01][^/~]*)*)*$",
-              "type": "string"
-            },
-            "issuerDid": {
-              "description": "Issuer of the backing credential. Advisory: a consumer MUST verify the credential rather than trusting this member.",
-              "minLength": 1,
-              "type": "string"
-            },
-            "proof": {
-              "$ref": "#/$defs/ProofRung",
-              "description": "The disclosure rung this claim was, or will be, presented at."
-            }
-          },
-          "required": [
-            "kind",
-            "credentialId",
-            "claimPath"
-          ]
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "generated"
-            },
-            "generator": {
-              "description": "Names the minting scheme, e.g. `relayEmail`. Maintainer-defined.",
-              "maxLength": 64,
-              "minLength": 1,
-              "type": "string"
-            },
-            "perVerifier": {
-              "default": true,
-              "description": "When true (the default and the only useful setting), a distinct value is minted for each verifier.",
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "kind",
-            "generator"
-          ]
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "derived"
-            },
-            "source": {
-              "description": "The KIND of source the value was taken from — `github`, `cvUpload`, `linkedIn` — never an account, handle or URL. Provenance survives to the verifier, so this member is disclosed with the claim; a handle here would disclose an identifier the holder never chose to share.",
-              "maxLength": 64,
-              "minLength": 1,
-              "pattern": "^[a-z][A-Za-z0-9.-]*$",
-              "type": "string"
-            },
-            "derivedAt": {
-              "description": "When the value was taken from the source. A derived value is a snapshot: the source may have changed since, and nothing re-derives it.",
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "source",
-            "derivedAt"
-          ]
-        }
-      ],
-      "required": [
-        "kind"
-      ],
-      "title": "Provenance",
-      "type": "object"
-    },
-    "ProofRung": {
-      "description": "How strongly a credential-backed claim is hidden when presented, ordered most private first. `predicate` proves a statement over a claim without disclosing the claim. `derived` discloses exactly the claims needed via an unlinkable derived proof, so two presentations cannot be joined. `selectiveDisclosure` discloses exactly the claims needed but carries the issuer's signature unchanged, so two presentations ARE linkable. `whole` discloses the entire credential.\n\nThe distinction between the first two and the last two is of kind, not degree: only `predicate` and `derived` avoid handing two verifiers a join key. A maintainer MUST default to the highest rung the credential's format supports, and MUST NOT silently fall to a lower one — a request that cannot be satisfied at the rung a producer asked for is refused, because a silent privacy downgrade discloses material the holder believed was hidden.",
-      "enum": [
-        "predicate",
-        "derived",
-        "selectiveDisclosure",
-        "whole"
-      ],
-      "title": "ProofRung",
-      "type": "string"
-    },
-    "ValueType": {
-      "description": "The JSON shape of `value`, declared so that a consumer can render and compare without guessing. The maintainer validates that `value` agrees with this member and does nothing further: it does NOT validate a phone number against a phone-number grammar. That is a producer's affordance, and a store that grows opinions about the contents of its records eventually blocks its consumer's release.",
-      "enum": [
-        "string",
-        "number",
-        "boolean",
-        "date",
-        "object"
-      ],
-      "title": "ValueType",
-      "type": "string"
-    },
-    "ClaimType": {
-      "description": "The vocabulary token naming what a value IS — `name.legal`, `phone.mobile`, `address.postal`, `person.birthDate`. Dotted, most-general segment first, so that a consumer with no knowledge of the specific token can still group by its prefix.\n\nThe token is the maintainer's own; no external vocabulary is primary. External vocabularies (vCard/jCard, OIDC standard claims, schema.org) are mappings applied at PRESENTATION by a renderer, not at rest, so that a query written in any of them can be matched without the store having to live inside any one of them.\n\nThe `x:` prefix is an open extension namespace and is not decoration. The closest prior art — Windows CardSpace's self-issued card — supported exactly fifteen predefined claim types with no extensibility, and that is the specific way it failed the requirement a holder actually has. An `x:` attribute stores, composes, binds and discloses exactly like a known one; it renders generically and matches only an explicit query.",
-      "maxLength": 128,
-      "minLength": 1,
-      "pattern": "^(x:)?[a-z][a-zA-Z0-9]*(\\.[a-z][a-zA-Z0-9]*)*$",
-      "title": "ClaimType",
-      "type": "string"
     }
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

@@ -69,32 +69,14 @@ export type Response = VTAFindTimeInvitedListResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The success response to a vta/findtime/invited/list/0.1 request. Carried in a Trust Task document whose type is https://trusttasks.org/spec/vta/findtime/invited/list/0.1#response.",
-      "properties": {
-        "requests": {
-          "description": "The held requests, newest first.",
-          "items": {
-            "$ref": "#/$defs/VtaFindTimeHeld"
-          },
-          "maxItems": 500,
-          "type": "array"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "requests"
-      ],
-      "title": "VTA Find Time — Invited — List — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -103,50 +85,6 @@ export const PAYLOAD_SCHEMA = {
         "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
       },
       "title": "Ext",
-      "type": "object"
-    },
-    "VtaFindTimeHeld": {
-      "additionalProperties": false,
-      "description": "A request to find a time the invitee's VTA holds a `findTime` notification for (VTI-PEV-061, VTI-PEV-063). Carries nothing the notification does not: the request itself is read from the host.",
-      "properties": {
-        "host": {
-          "$ref": "#/$defs/VtaFindTimeDid"
-        },
-        "requestId": {
-          "$ref": "#/$defs/VtaFindTimeId"
-        },
-        "invited": {
-          "$ref": "#/$defs/VtaFindTimeDid",
-          "description": "The principal's identifier the host invited."
-        },
-        "contextId": {
-          "$ref": "#/$defs/VtaFindTimeContextId",
-          "description": "The trust context of the invited identifier."
-        },
-        "status": {
-          "$ref": "#/$defs/VtaFindTimeHeldStatus"
-        },
-        "answeredBy": {
-          "description": "Whether answers were sent, and by whom: nobody yet, the principal, or the agent from the calendar.",
-          "enum": [
-            "none",
-            "invitee",
-            "agent"
-          ],
-          "type": "string"
-        },
-        "receivedAt": {
-          "$ref": "#/$defs/EventInstant"
-        }
-      },
-      "required": [
-        "host",
-        "requestId",
-        "invited",
-        "status",
-        "answeredBy"
-      ],
-      "title": "VtaFindTimeHeld",
       "type": "object"
     },
     "VtaFindTimeHeldStatus": {
@@ -163,26 +101,6 @@ export const PAYLOAD_SCHEMA = {
       "maxLength": 256,
       "minLength": 1,
       "title": "VtaFindTimeContextId",
-      "type": "string"
-    },
-    "VtaFindTimeDid": {
-      "description": "A DID: the host (a persona identifier the principal holds) or an invitee's identifier.",
-      "maxLength": 2048,
-      "minLength": 7,
-      "pattern": "^did:[a-z0-9]+:",
-      "title": "VtaFindTimeDid",
-      "type": "string"
-    },
-    "VtaFindTimeId": {
-      "description": "Opaque identifier of a request to find a time: `ftr_` followed by 16 to 64 base64url characters, unique at the host's VTA.",
-      "pattern": "^ftr_[A-Za-z0-9_-]{16,64}$",
-      "title": "VtaFindTimeId",
-      "type": "string"
-    },
-    "EventInstant": {
-      "description": "An RFC 3339 instant in UTC, whole seconds, such as `2026-11-30T18:30:00Z`.",
-      "format": "date-time",
-      "title": "EventInstant",
       "type": "string"
     }
   },
@@ -207,10 +125,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA Find Time — Invited — List — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -328,7 +246,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

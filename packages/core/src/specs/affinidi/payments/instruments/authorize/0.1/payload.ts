@@ -76,210 +76,14 @@ export type Response = PaymentsAuthorizeInstrumentResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The success response. Failures use trust-task-error, not this shape.",
-      "properties": {
-        "instrument": {
-          "$ref": "#/$defs/Instrument",
-          "description": "The instrument as the Wallet holds it after the authorization: `active` once the provider confirmed a payment method, still `pending` otherwise."
-        },
-        "ownerActionUrl": {
-          "description": "Where the owner's device goes next, at the rail's provider, when the instrument is still `pending` and the provider needs the owner.",
-          "maxLength": 2048,
-          "minLength": 9,
-          "pattern": "^https://",
-          "type": "string"
-        }
-      },
-      "required": [
-        "instrument"
-      ],
-      "title": "Payments — Authorize Instrument — response payload",
-      "type": "object"
-    },
-    "Instrument": {
-      "additionalProperties": false,
-      "description": "A payment instrument as the Wallet describes it. It carries no card number: at most a brand and the last four digits.",
-      "properties": {
-        "instrumentId": {
-          "$ref": "#/$defs/InstrumentId"
-        },
-        "kind": {
-          "description": "What the instrument is.",
-          "enum": [
-            "ownerCard",
-            "issuedCard",
-            "stablecoinAccount"
-          ],
-          "type": "string"
-        },
-        "owner": {
-          "$ref": "#/$defs/Did",
-          "description": "The owner: the only party that may change the instrument, and the party answerable for what is paid with it."
-        },
-        "label": {
-          "description": "The owner's name for it.",
-          "maxLength": 64,
-          "minLength": 1,
-          "type": "string"
-        },
-        "brand": {
-          "description": "The card brand, as the provider names it.",
-          "maxLength": 32,
-          "minLength": 1,
-          "pattern": "^[a-z][a-z0-9_-]*$",
-          "type": "string"
-        },
-        "lastFour": {
-          "description": "The last four digits of the card. Exactly four; never more.",
-          "pattern": "^[0-9]{4}$",
-          "type": "string"
-        },
-        "scope": {
-          "$ref": "#/$defs/Scope"
-        },
-        "status": {
-          "description": "`pending`: enrolment is not finished. `active`: usable. `suspended`: stopped by the owner. `frozen`: stopped by the Wallet or the provider. `removed`: deleted; kept for history.",
-          "enum": [
-            "pending",
-            "active",
-            "suspended",
-            "frozen",
-            "removed"
-          ],
-          "type": "string"
-        },
-        "rails": {
-          "description": "The rails the instrument is enrolled on.",
-          "items": {
-            "$ref": "#/$defs/RailId"
-          },
-          "maxItems": 16,
-          "type": "array"
-        },
-        "freeze": {
-          "$ref": "#/$defs/FreezeMark",
-          "description": "Present, to the owner only, while a freeze stands: on a `frozen` instrument, and on a `suspended` one that was frozen while suspended and will be `frozen` when resumed."
-        },
-        "governance": {
-          "$ref": "#/$defs/Governance",
-          "description": "Present on a community instrument: its scope's administrators decide in place of a single owner. Absent, the owner decides alone."
-        }
-      },
-      "required": [
-        "instrumentId",
-        "kind",
-        "owner",
-        "label",
-        "scope",
-        "status",
-        "rails"
-      ],
-      "type": "object"
-    },
-    "Governance": {
-      "additionalProperties": false,
-      "description": "How a community instrument is governed. Its governors are the administrators who may act in the context its scope names (for a `vta` scope, the Wallet's unrestricted administrators), read when each request arrives. One administrator decides alone, as an owner does. Two or more need `approvals` of them for a change that starts or widens spending; any one of them may stop.",
-      "properties": {
-        "kind": {
-          "const": "administrators"
-        },
-        "approvals": {
-          "description": "Distinct administrators a change that starts or widens spending needs when there are two or more, the one asking included. Absent means 2. With fewer administrators than this, every one of them.",
-          "maximum": 16,
-          "minimum": 2,
-          "type": "integer"
-        },
-        "paymentApprovals": {
-          "description": "Distinct administrators a payment waiting for approval needs. Absent means 1. With fewer administrators than this, every one of them.",
-          "maximum": 16,
-          "minimum": 1,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "kind"
-      ],
-      "type": "object"
-    },
-    "FreezeMark": {
-      "additionalProperties": false,
-      "description": "Who stopped an instrument with `payments/freeze`, when, and the reason they gave. Shown to the instrument's owner only.",
-      "properties": {
-        "by": {
-          "$ref": "#/$defs/Did",
-          "description": "The party that froze it."
-        },
-        "at": {
-          "$ref": "#/$defs/Instant",
-          "description": "When."
-        },
-        "reason": {
-          "description": "The reason given, if one was.",
-          "maxLength": 200,
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "by",
-        "at"
-      ],
-      "type": "object"
-    },
-    "Instant": {
-      "description": "An RFC 3339 instant.",
-      "format": "date-time",
-      "type": "string"
-    },
-    "Did": {
-      "description": "A decentralized identifier.",
-      "maxLength": 2048,
-      "minLength": 7,
-      "pattern": "^did:[a-z0-9]+:.+$",
-      "type": "string"
-    },
-    "RailId": {
-      "description": "A rail's identifier, in reverse-domain form. A rail is one way of turning an instrument into a credential a seller accepts; the identifier names an adapter, and no schema in this family names a provider.",
-      "maxLength": 128,
-      "minLength": 3,
-      "pattern": "^[a-z0-9]+(\\.[a-z0-9-]+)+$",
-      "type": "string"
-    },
-    "Scope": {
-      "additionalProperties": false,
-      "description": "Where an instrument may be used. `vta`: anywhere in the Wallet. `context`: in the one context at `path`. `contextTree`: in that context and every context beneath it. `path` is REQUIRED for `context` and `contextTree` and MUST be absent for `vta`.",
-      "properties": {
-        "kind": {
-          "description": "The kind of scope.",
-          "enum": [
-            "vta",
-            "context",
-            "contextTree"
-          ],
-          "type": "string"
-        },
-        "path": {
-          "$ref": "#/$defs/ContextPath"
-        }
-      },
-      "required": [
-        "kind"
-      ],
-      "type": "object"
-    },
-    "ContextPath": {
-      "description": "A context of the Wallet, as a path of identifiers separated by `/`.",
-      "maxLength": 512,
-      "minLength": 1,
-      "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$",
-      "type": "string"
-    },
     "InstrumentId": {
       "description": "The Wallet's identifier for a payment instrument. Opaque.",
       "maxLength": 128,
@@ -319,10 +123,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Payments — Authorize Instrument — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -535,7 +339,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

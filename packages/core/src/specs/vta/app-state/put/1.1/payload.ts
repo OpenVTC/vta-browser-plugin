@@ -109,59 +109,14 @@ export type Response = VTAApplicationStatePutResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to vta/app-state/put. Type https://trusttasks.org/spec/vta/app-state/put/1.1#response. A failed precondition is not a success: it is a trust-task-error carrying vta/app-state/put:versionConflict, whose details carry the maintainer's current version and value.",
-      "properties": {
-        "contextId": {
-          "description": "Echoed from the request.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "namespace": {
-          "$ref": "#/$defs/Namespace"
-        },
-        "key": {
-          "$ref": "#/$defs/Key"
-        },
-        "version": {
-          "$ref": "#/$defs/Version",
-          "description": "The version this write took. Supply it as `expectedVersion` on the next write to chain conditional updates without an intervening read."
-        },
-        "wasCreated": {
-          "description": "True when no live record existed at the address beforehand — including when the address held a tombstone, since a tombstone is not a live record.",
-          "type": "boolean"
-        },
-        "updatedAt": {
-          "description": "When the write was applied.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "valueBytes": {
-          "description": "Size of the stored value in bytes as the maintainer measured it against its per-record cap. Lets a writer see how close it is to the limit before it hits it.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext",
-          "description": "Ecosystem-defined extension members per SPEC.md §4.5.1."
-        }
-      },
-      "required": [
-        "contextId",
-        "namespace",
-        "key",
-        "version",
-        "wasCreated",
-        "updatedAt"
-      ],
-      "title": "VTA Application State Put — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -171,12 +126,6 @@ export const PAYLOAD_SCHEMA = {
       },
       "title": "Ext",
       "type": "object"
-    },
-    "Version": {
-      "description": "A value of the namespace's monotonic write counter (see this schema's description). Server-assigned; a producer never chooses one.",
-      "minimum": 1,
-      "title": "Version",
-      "type": "integer"
     },
     "Key": {
       "description": "Application-chosen identifier for a record within a namespace. Opaque to the maintainer: it MUST NOT be parsed, normalized, or case-folded, and prefix matching in `list` is a byte-prefix comparison over the UTF-8 encoding. Applications SHOULD use `/`-delimited hierarchical keys (`community/acme`, `contact/z6Mk…`) so that `prefix` can address a record family, but the delimiter is a convention between an application and itself — the maintainer attaches no meaning to it.",
@@ -262,10 +211,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA Application State Put — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -348,17 +297,11 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
       "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
       "title": "Namespace",
       "type": "string"
-    },
-    "ExpectedVersion": {
-      "description": "Optimistic-concurrency precondition on a write. A positive value requires that the record's current `version` equals it exactly. Zero means \"create only\" — the write applies only if no LIVE record exists at the address, which is what makes lease acquisition safe: without it two instances can each read \"absent\", each write, and each believe it won. A tombstone is not a live record, so `expectedVersion: 0` succeeds over one; the created record takes the namespace's next counter value, which is necessarily greater than the tombstone's.",
-      "minimum": 0,
-      "title": "ExpectedVersion",
-      "type": "integer"
     }
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

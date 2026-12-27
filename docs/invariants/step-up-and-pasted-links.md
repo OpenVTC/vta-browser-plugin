@@ -53,7 +53,8 @@ labelled unverified; the operation is the checked part.
 the one carrying, unchanged, a statement `approveStepUp` issued to that origin
 within five minutes, for the same RP, subject and challenge, signed `asDid` the
 subject — once (`approverResponseRefusal`, consumed before signing). It takes
-no second prompt; every other `auth/step-up/approve-*` stays refused by
+no second approval prompt (signed as an identity the agent holds, it takes the
+person's user verification: see the last section); every other `auth/step-up/approve-*` stays refused by
 `pageSignRefusal`. The holder signs a page's document for the purpose its type
 decides (`proofPurposeForDocumentType`, mirroring the VTA's
 `ATTESTATION_SLUGS`): an approve-response is `assertionMethod`.
@@ -127,26 +128,50 @@ sign-in window). `background.ts::runStepUpLink` drives it:
 
 1. `OFFSCREEN_STEP_UP_FLOW` `read` (`step-up-flows.ts`): only a community the
    wallet holds a `didSelfIssued` identity at (`isEntryFor`), or nothing is
-   sent (`not-in-records`); its DID document resolved and verified;
-   `auth/step-up/requests/show/0.1` from a fresh key with the handle
-   (`core/vtc/step-up-handoff.ts`); the returned `request` must be an
-   approve-request the community signed, to its subject, unexpired, and bound
-   to the returned operation (`binding-mismatch`); the subject must be one of
-   the wallet's identities there (`not-the-subject`). `notFound` is
-   `step-up-gone` (outcome `expired`).
+   sent (`not-in-records`). Where it holds more than one, the read sends
+   nothing and answers `choose`; the background asks the person which
+   (`requestStepUpIdentityChoice`, `kind=step-up-identity`,
+   `step-up-identity-choice.tsx`, the labels the wallet's own records hold)
+   and reads again with that `entryId`, held to the identities offered
+   (VTI-LNK-129). Then its DID document resolved and verified;
+   `auth/step-up/requests/show/0.2` **issued by that identity and signed by
+   the agent as it** (`signTaskAsEntry`, `authentication`, checked unchanged
+   by `assertSignedAsSent`), with the handle
+   (`core/vtc/step-up-handoff.ts`). Only a refusal of that version or type
+   (`unsupportedVersion`, `unsupportedType`, `isUnservedShowRefusal`) sends
+   the same read again as `requests/show/0.1`, as the same identity; the
+   returned request must be the approve-request version the show version
+   returns (0.7 for show 0.2, 0.5 for 0.1). Never a key made for the read: the
+   community answers a handle only to a reading signed by its step-up's
+   subject, and refuses any other as an unknown handle without spending it
+   (VTI-LNK-126), so a fresh key would never be answered — and one that
+   *was* answered would be a community letting anyone who saw the link take
+   the step-up. The returned `request` must be an approve-request the
+   community signed, to its subject, unexpired, and bound to the returned
+   operation (`binding-mismatch`); the subject must be the identity the read
+   was signed as (`not-the-subject`). `notFound` is `step-up-gone` (outcome
+   `expired`), and the read is **never retried as another identity**
+   (VTI-LNK-129).
 2. The same `check-step-up`, approver prompt (`via: { kind: "link" }`: the
    identity from the wallet's own record, the reason labelled as signed by the
    community) and `sign-step-up` as `approveStepUp`. There is no page and no
    origin pin: the audience is the community the read came from.
-3. `answer`: the approve-response, signed by the agent as the subject
-   (`signTaskAsEntry`, purpose from `proofPurposeForDocumentType`), posted to
-   the community. Never back to whoever made the link.
+3. `answer`: the approve-response at the version the show version fixes —
+   0.8 (`authentication`) for show 0.2, 0.7 (`assertionMethod`) for 0.1 —
+   signed by the agent as the subject (`signTaskAsEntry`, purpose from
+   `proofPurposeForDocumentType`), posted to the community. Never back to
+   whoever made the link.
 
 The outcome is a notification, since the popup closes when the prompt opens.
 
 **What breaks it:** showing anything from the link or the link's producer as
 what is being approved; reading a step-up for a community not in the records;
-skipping the binding recompute; answering through anything but the
+signing the read with anything but the identity the records hold there
+(`newApproverKey`, a holder key, a session key); picking among several
+identities for the person, or trying the next after a refusal;
+skipping the binding recompute; falling back to show 0.1 on
+`requests/show:notFound` (the handle's refusal is final), or reading at a
+show version outside `READING`; answering through anything but the
 community's own endpoint; or letting a page send `RUNTIME_PASTED_LINK`.
 `core/tests/vtc.step-up-handoff.mjs` and `extension/tests/step-up-flows.test.mts`
 pin these.
@@ -286,3 +311,71 @@ signing either document with anything but the member's own identity;
 treating a payment device as an answer to anything but the member's own
 payment; or letting a resume send anything but the stored `finish` for its own
 page and member. `extension/tests/payments-page.test.mts` pins these.
+
+# An approval signed as a held identity needs the person's user verification (VTI-KEY-089)
+
+The member's agent signs an approving `auth/step-up/approve-response` or
+`task-consent/decision` as an identity it holds **only** through
+`vault/sign-trust-task/0.4`, on item 7a's user verification: a
+`task-consent/decision/0.3` to the agent, `approve`, with `challenge` =
+`payloadDigest` = the digest of exactly the envelope (`userVerificationDigest`),
+signed by this browser's UV key (unsealed by the passkey's PRF output, the
+`signInUv` domain) or by this device with a PIN's proof. It refuses such an
+approval at `vault/sign-trust-task` 0.1 / 0.2 in every version and at
+`keys/sign-document` / `keys/derive-and-sign-document` always, and refuses a
+type the member signs on their own device (`auth/step-up/approver/attest`,
+`consent/decision`, `confirm/response`, `git-ns/right/ratify`,
+`hcp/entries/confirm`, `hcp/grants/elect`) at every door. That is the agent's
+one signing classification; `@openvtc/pnm-core`'s
+`trust-tasks/signing-class.ts` is this wallet's copy of it, and every door
+helper reads it before sending: `vaultSignTrustTask` (0.2) refuses an approval
+or an own-device type with a `SigningDoorError` (`sign/user-verification-required`,
+`sign/own-device`), `vaultSignWithUserVerification` refuses an approving one
+with no verification, and `keysDeriveAndSignDocument` / `agentSignCard` refuse
+every gated type.
+
+**Every signature as a vault entry goes through `signAsEntry`** (offscreen):
+the page's `signTrustTask` with `asDid` (an approve-response carrying an
+approver statement, a decision carrying approver evidence), a persona's
+step-up answer (`personaTaskSigner`), a step-up link's answer and a join
+request (`signTaskAsEntry`). It reads the door from the classification
+(`vaultSigningDoor`): 0.2 for everything it signs there, a declining approval of
+a version signed for `assertionMethod` included; 0.4 without verification for a
+declining `approve-response/0.8` or `decision/0.3`; and for an approving one, the
+sign-in window (`?kind=approval-uv`, `approval-uv-flows.ts`), opened by the
+background at the offscreen document's request (`RUNTIME_APPROVAL_UV_OPEN`,
+offscreen only). The window shows what is approved, as whom and for whom, binds
+the passkey ceremony to the envelope's digest, and hands the PRF output or a PIN
+of six or more to the flow, which signs at 0.4 and checks the answer is exactly
+the envelope sent. A remote approval (item 7a form 2) is not served by the agent
+yet: the chooser does not offer the phone, and a browser whose only way of
+approving is the phone is refused at `prepare`, with words naming what to do
+(“Sign-in approval” → “Switch to PIN” in the options page). A decline, a cancel
+or a closed window signs nothing. The flow holds a copy of the envelope, and a
+deadline — its `expiresAt`, never more than five minutes — after which the
+window cancels and closes itself, the flow rejects its caller, and a
+confirmation is refused; an approval already lapsed is never shown. The agent
+session the signature goes through is fetched after the person confirms, not
+before the wait.
+
+A Type URI is read with `@openvtc/trust-tasks`' `tryParseTypeUri`, the mirror
+of the agent's own parser, so every SPEC §6.1 form (a path prefix, a DID URL,
+the URN form) is classified by its slug as the agent classifies it.
+`pageSignRefusal` likewise refuses an approval, a decision or a sign-in in any
+letter case of the registry's authority, under another authority or as a URN,
+before the generic prompt.
+
+So a persona-held identity's approval now takes **a second gesture**: the
+approval prompt (the step-up consent, the approver prompt) decides *what*, and
+this one proves *who*, in its own key domain. The holder-signed path (no
+`asDid`, or `asDid` the holder) is unchanged: the wallet signs with its own key
+and no agent door is involved.
+
+**What breaks it:** sending an approving approve-response or decision to
+`vaultSignTrustTask`, `vaultTaskSigner` or a `keys/sign-*` door; signing as an
+entry anywhere but through `signAsEntry`; letting the window supply or change the
+envelope, or see its signature; computing the digest over anything but the
+envelope sent; or offering a remote approval on this path before the agent
+serves form 2. `core/tests/vault.signing-door.mjs` and
+`extension/tests/approval-uv-flows.test.mts` pin these; the last also checks
+that `signAsEntry` is the only place the offscreen document signs as an entry.

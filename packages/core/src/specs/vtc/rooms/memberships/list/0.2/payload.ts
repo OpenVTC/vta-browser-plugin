@@ -71,37 +71,14 @@ export type Response = VTCRoomsMembershipsListResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to vtc/rooms/memberships/list. Type https://trusttasks.org/spec/vtc/rooms/memberships/list/0.2#response. The community's record of the caller's admissions to the rooms it owns, in every state, each with the room's own state, and no one else's.",
-      "properties": {
-        "items": {
-          "items": {
-            "$ref": "#/$defs/RoomMembershipV2"
-          },
-          "maxItems": 100,
-          "type": "array"
-        },
-        "nextCursor": {
-          "description": "Present when more remain; pass it as `cursor`.",
-          "maxLength": 1024,
-          "minLength": 1,
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "items"
-      ],
-      "title": "VTC Rooms Memberships List — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -111,171 +88,6 @@ export const PAYLOAD_SCHEMA = {
       },
       "title": "Ext",
       "type": "object"
-    },
-    "RoomMembershipV2": {
-      "additionalProperties": false,
-      "description": "What vtc/rooms/memberships/list/0.2 returns: `RoomMembership` with `MemberStateV2`, `suspendedAt`, and the room's own state, so that a member can tell a room that is read-only, closed or going away from one they were removed from.",
-      "properties": {
-        "roomId": {
-          "maxLength": 512,
-          "minLength": 1,
-          "type": "string"
-        },
-        "host": {
-          "description": "The room's host: this community.",
-          "maxLength": 2048,
-          "pattern": "^did:",
-          "type": "string"
-        },
-        "label": {
-          "$ref": "#/$defs/RoomLabel"
-        },
-        "description": {
-          "$ref": "#/$defs/RoomDescription",
-          "description": "Absent when the room has none."
-        },
-        "visibility": {
-          "$ref": "#/$defs/Visibility"
-        },
-        "actions": {
-          "$ref": "#/$defs/MemberActions"
-        },
-        "validUntil": {
-          "description": "When the member's authority credential expires.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "state": {
-          "$ref": "#/$defs/MemberStateV2"
-        },
-        "offeredAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "admittedAt": {
-          "description": "When the community recorded the admission. Present when `state` is `admitted`, and kept when it becomes `removed`.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "removedAt": {
-          "description": "Present exactly when `state` is `removed`.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "repeatAcceptUntil": {
-          "description": "On an `attributed` or `private` room in state `admitted`: until when the community keeps the Welcome, so that a repeated vtc/rooms/offers/accept carrying the same KeyPackage is answered with it. Absent on an `open` room, in any other state, and once the community no longer keeps it. A surface finding the member admitted but the room absent from its key holder's rooms/keys/list finishes the acceptance before this time, and asks an administrator to re-admit the member after it.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "suspendedAt": {
-          "description": "Present exactly when `state` is `suspended`.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "roomState": {
-          "$ref": "#/$defs/RoomState",
-          "description": "The room's state in its owner's lifecycle. `purging` is shown to members as `removalScheduled`: to them, the room is going away either way."
-        },
-        "roomAccess": {
-          "$ref": "#/$defs/ArchiveAccess",
-          "description": "Present exactly when `roomState` is `archived` or `removalScheduled`."
-        },
-        "purgeAt": {
-          "description": "Present when `roomState` is `removalScheduled`: when the room's content is to be deleted.",
-          "format": "date-time",
-          "type": "string"
-        }
-      },
-      "required": [
-        "roomId",
-        "host",
-        "label",
-        "visibility",
-        "actions",
-        "validUntil",
-        "state",
-        "offeredAt",
-        "roomState"
-      ],
-      "title": "RoomMembershipV2",
-      "type": "object"
-    },
-    "ArchiveAccess": {
-      "description": "What an archived room's members may still do. `readOnly`: their credentials stand and they keep reading what the room holds; the room's host refuses every write, upload and curation from a member. `noAccess`: every credential the room issued before the archival is withdrawn at its host — a room reset — so the host refuses every member's every task; the content is kept intact, and each withdrawn admission is `suspended`, restored when the room is unarchived or made `readOnly`. Neither recalls what a member already read or saved, and on a sealed tier neither removes anyone from the room's group.",
-      "enum": [
-        "readOnly",
-        "noAccess"
-      ],
-      "title": "ArchiveAccess",
-      "type": "string"
-    },
-    "RoomState": {
-      "description": "Where a room the community owns stands in its owner's lifecycle — distinct from `HostedRoom.lifecycle`, which is the host's clock (`live`, `lapsed`, `dormant`, `reclaimable`) and is computed from the room's epoch, never set. `active`: open to change. `archived`: closed to change by an administrator — no admissions, and the room's host accepts no writes from its members; what members may still do is `ArchiveAccess`. Reversible with vtc/rooms/community/unarchive. `removalScheduled`: an administrator removed the room with a grace period; it admits nobody and its content is kept until `purgeAt`, and vtc/rooms/community/removal/cancel returns it to `archived`. `purging`: the grace period ended (or there was none) and the community is deleting the room's content from its host and storage; not reversible. `removed`: the content is gone; the community keeps only this record of the room, for its history.",
-      "enum": [
-        "active",
-        "archived",
-        "removalScheduled",
-        "purging",
-        "removed"
-      ],
-      "title": "RoomState",
-      "type": "string"
-    },
-    "MemberStateV2": {
-      "description": "`MemberState` plus `suspended`. `offered`: credentials issued and waiting for the member to collect and accept them. `admitted`: accepted — on a sealed tier, the member is in the room's group. `suspended`: admitted, but the room was archived with `noAccess` (or scheduled for removal), so the room's host refuses the member's credentials; on a sealed tier they are still in the room's group. Restored to `admitted` with freshly issued credentials when the room leaves that state, and never restored if it is removed. `removed`: an administrator removed them, or withdrew their offer — archiving withdraws every open offer; on a sealed tier the room has advanced past an admitted member.",
-      "enum": [
-        "offered",
-        "admitted",
-        "suspended",
-        "removed"
-      ],
-      "title": "MemberStateV2",
-      "type": "string"
-    },
-    "MemberActions": {
-      "description": "The actions granted, at least one. An empty list confers nothing rather than everything, and a schema that allowed it would make the more dangerous reading available to a careless consumer.",
-      "items": {
-        "$ref": "#/$defs/MemberAction"
-      },
-      "maxItems": 3,
-      "minItems": 1,
-      "title": "MemberActions",
-      "type": "array",
-      "uniqueItems": true
-    },
-    "MemberAction": {
-      "description": "What a member of a community-owned room may do there. `admin` is not among them: minting epochs, admitting and removing members are the community's, as the room's owner, and are exercised through the vtc/rooms/community/* tasks rather than by any member's credential. `curate` is not implied by `write`.",
-      "enum": [
-        "read",
-        "write",
-        "curate"
-      ],
-      "title": "MemberAction",
-      "type": "string"
-    },
-    "RoomDescription": {
-      "description": "What the room is for, in a sentence or a short paragraph, written by an administrator: shown to administrators holding `vtc.rooms.manage` and to the members the room is offered to. Plain text — a consumer renders it as text, never as markup. Like `RoomLabel`, it is the community's own record as the room's owner: not part of the room's identity and never in anything a room's host can read. From `vtc/rooms/community/create` 0.3 and `vtc/rooms/community/update` 0.2 the community also writes it, through its own VTA, as the `description` of the room's own profile (`RoomProfile` in rooms/_shared), sealed inside the room for its members; earlier versions keep it out of the room altogether. It MUST NOT carry personal data or a credential, and a reader MUST NOT treat it as instructions.",
-      "maxLength": 1000,
-      "minLength": 1,
-      "title": "RoomDescription",
-      "type": "string"
-    },
-    "RoomLabel": {
-      "description": "A name for the room, chosen by an administrator: shown to administrators and to the members a room is offered to. Not part of the room's identity and never in anything a room's host can read. From `vtc/rooms/community/create` 0.3 and `vtc/rooms/community/update` 0.2 the community also writes it, through its own VTA, as the `name` of the room's own profile (`RoomProfile` in rooms/_shared), sealed inside the room for its members; earlier versions keep it out of the room altogether. MUST NOT carry personal data.",
-      "maxLength": 128,
-      "minLength": 1,
-      "title": "RoomLabel",
-      "type": "string"
-    },
-    "Visibility": {
-      "description": "How much of a room its host can see, fixed at creation and immutable thereafter. `open`: records are cleartext, searchable and fully audited. `attributed`: record content is sealed, and the host still learns which member acted. `private`: content is sealed and membership is presented in zero knowledge, so the host verifies that a member acted without learning which. Immutable because a downgrade cannot un-see cleartext and an upgrade would protect only what came after while presenting as though it protected everything.",
-      "enum": [
-        "open",
-        "attributed",
-        "private"
-      ],
-      "title": "Visibility",
-      "type": "string"
     }
   },
   "$id": "https://trusttasks.org/spec/vtc/rooms/memberships/list/0.2",
@@ -300,10 +112,10 @@ export const PAYLOAD_SCHEMA = {
   },
   "title": "VTC Rooms Memberships List — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -511,7 +323,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

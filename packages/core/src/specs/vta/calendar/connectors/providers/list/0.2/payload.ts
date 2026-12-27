@@ -236,44 +236,14 @@ export type Response = VTACalendarConnectorsProvidersListResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The success response to a vta/calendar/connectors/providers/list/0.2 request. Carried in a Trust Task document whose type is https://trusttasks.org/spec/vta/calendar/connectors/providers/list/0.2#response.",
-      "properties": {
-        "providers": {
-          "description": "One entry for each provider this VTA's software knows, offered or not.",
-          "items": {
-            "$ref": "#/$defs/VtaCalendarConnectorProviderOffer"
-          },
-          "maxItems": 16,
-          "type": "array"
-        },
-        "connectorsHeld": {
-          "description": "How many connectors the principal holds now (VTI-CAL-115).",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "connectorLimit": {
-          "description": "How many connectors the VTA allows the principal to hold (VTI-CAL-115).",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "providers",
-        "connectorsHeld",
-        "connectorLimit"
-      ],
-      "title": "VTA Calendar — Connectors — Providers — List — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -283,169 +253,6 @@ export const PAYLOAD_SCHEMA = {
       },
       "title": "Ext",
       "type": "object"
-    },
-    "VtaCalendarConnectorProviderOffer": {
-      "additionalProperties": false,
-      "description": "What this VTA offers for one provider (VTI-CAL-125), so a client offers the principal only what will work. Never a client identifier or secret: the client needs neither.",
-      "properties": {
-        "provider": {
-          "$ref": "#/$defs/VtaCalendarConnectorProvider"
-        },
-        "available": {
-          "description": "False when nothing below can be used today.",
-          "type": "boolean"
-        },
-        "unavailableBecause": {
-          "description": "Why not, when `available` is false. `notConfigured`: no client is registered for the provider. `disabledByOperator`: the operator turned the provider off. `unreachable`: the VTA cannot reach the provider (VTI-CAL-107). `builtinOff`: the VTA's software ships a client, but the operator turned built-in clients off and configured none (0.3).",
-          "enum": [
-            "notConfigured",
-            "disabledByOperator",
-            "unreachable",
-            "builtinOff"
-          ],
-          "type": "string"
-        },
-        "flows": {
-          "description": "The OAuth ways in, in the order the VTA recommends. Empty for `caldav` and `icsBusy`, which take a sealed secret instead.",
-          "items": {
-            "$ref": "#/$defs/VtaCalendarConnectorFlowOffer"
-          },
-          "maxItems": 4,
-          "type": "array"
-        },
-        "writes": {
-          "description": "Whether a connector to this provider writes the principal's calendar. False for `icsBusy`.",
-          "type": "boolean"
-        },
-        "readsBusy": {
-          "description": "Whether a connector to this provider can read busy time back.",
-          "type": "boolean"
-        },
-        "caldavHosts": {
-          "description": "For `caldav`: the only hosts the operator lets the VTA reach. Absent: any public HTTPS host.",
-          "items": {
-            "maxLength": 253,
-            "minLength": 1,
-            "type": "string"
-          },
-          "maxItems": 64,
-          "type": "array",
-          "uniqueItems": true
-        },
-        "reason": {
-          "$ref": "#/$defs/VtaCalendarConnectorNotOfferedReason",
-          "description": "When `available` is false: the precise reason, for a client to say what the operator would have to do (VTI-CAL-132). `unavailableBecause` stays for clients of 0.2."
-        },
-        "notOffered": {
-          "description": "For an OAuth provider: the ways in this VTA could offer but does not, and why — a redirect kind no client admits, or a device flow not enabled or not supported (VTI-CAL-132).",
-          "items": {
-            "$ref": "#/$defs/VtaCalendarConnectorNotOffered"
-          },
-          "maxItems": 8,
-          "type": "array"
-        }
-      },
-      "required": [
-        "provider",
-        "available",
-        "flows",
-        "writes",
-        "readsBusy"
-      ],
-      "title": "VtaCalendarConnectorProviderOffer",
-      "type": "object"
-    },
-    "VtaCalendarConnectorNotOffered": {
-      "additionalProperties": false,
-      "description": "A way in this VTA does not offer for a provider, and why.",
-      "properties": {
-        "flow": {
-          "$ref": "#/$defs/VtaCalendarConnectorFlow"
-        },
-        "redirectKind": {
-          "$ref": "#/$defs/VtaCalendarConnectorRedirectKind",
-          "description": "For `authorizationCode`: the kind of redirect address not admitted."
-        },
-        "reason": {
-          "$ref": "#/$defs/VtaCalendarConnectorNotOfferedReason"
-        }
-      },
-      "required": [
-        "flow",
-        "reason"
-      ],
-      "title": "VtaCalendarConnectorNotOffered",
-      "type": "object"
-    },
-    "VtaCalendarConnectorNotOfferedReason": {
-      "description": "Why this VTA does not offer a provider or a way in to it, so a client can say what would make it work (VTI-CAL-132). `noClient`: no OAuth client is configured for the provider, and the VTA's software ships none. `builtinOff`: the VTA's software ships a client, the operator turned built-in clients off, and configured none of its own. `redirectNotRegistered`: a client exists, but none admits this kind of redirect address. `deviceCodeDisabled`: a client exists, but none is enabled for device authorization (for Microsoft: the registration's \"Allow public client flows\" is off, or the operator did not enable it). `deviceCodeUnsupported`: the provider's device flow does not admit calendar access (Google, VTI-CAL-119). `disabledByOperator`: the operator turned the provider off. `unreachable`: the VTA cannot reach the provider (VTI-CAL-107).",
-      "enum": [
-        "noClient",
-        "builtinOff",
-        "redirectNotRegistered",
-        "deviceCodeDisabled",
-        "deviceCodeUnsupported",
-        "disabledByOperator",
-        "unreachable"
-      ],
-      "title": "VtaCalendarConnectorNotOfferedReason",
-      "type": "string"
-    },
-    "VtaCalendarConnectorRedirectKind": {
-      "description": "A kind of address the provider may redirect the principal's browser to (VTI-CAL-102). `loopback`: `http://127.0.0.1:<port>/…` or `http://[::1]:<port>/…` (RFC 8252 §7.3), as a command-line client, or a browser extension catching its own tab, uses. `extension`: a browser extension's own HTTPS redirect address.",
-      "enum": [
-        "loopback",
-        "extension"
-      ],
-      "title": "VtaCalendarConnectorRedirectKind",
-      "type": "string"
-    },
-    "VtaCalendarConnectorFlow": {
-      "description": "How the principal grants access at an OAuth provider (VTI-CAL-119). `authorizationCode`: the provider redirects the principal's browser to an address their client controls, and the client relays the code (VTI-CAL-101, 102). `deviceCode`: the OAuth 2.0 Device Authorization Grant (RFC 8628) — the VTA shows a user code through the client, the principal enters it at the provider's address on any device, and the VTA polls the provider itself; nothing is relayed (VTI-CAL-120 – 122).",
-      "enum": [
-        "authorizationCode",
-        "deviceCode"
-      ],
-      "title": "VtaCalendarConnectorFlow",
-      "type": "string"
-    },
-    "VtaCalendarConnectorFlowOffer": {
-      "additionalProperties": false,
-      "description": "One way this VTA can take a grant from a provider.",
-      "properties": {
-        "flow": {
-          "$ref": "#/$defs/VtaCalendarConnectorFlow"
-        },
-        "redirectKinds": {
-          "description": "For `authorizationCode`: the kinds of redirect address a client this VTA offers is registered for. Absent for `deviceCode`.",
-          "items": {
-            "$ref": "#/$defs/VtaCalendarConnectorRedirectKind"
-          },
-          "maxItems": 2,
-          "type": "array",
-          "uniqueItems": true
-        },
-        "builtIn": {
-          "description": "True when the client behind this way is one the VTA's software ships with, rather than one the operator registered.",
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "flow"
-      ],
-      "title": "VtaCalendarConnectorFlowOffer",
-      "type": "object"
-    },
-    "VtaCalendarConnectorProvider": {
-      "description": "`google`: Google Calendar API, authorized by OAuth 2.0. `microsoft`: Microsoft Graph (Microsoft 365, Outlook.com), authorized by OAuth 2.0. `caldav`: a CalDAV server (RFC 4791) — Apple iCloud, Fastmail, Nextcloud and others — authorized by an app-specific password. `icsBusy`: busy time only, read from a private iCalendar address the principal holds — a Google calendar's \"Secret address in iCal format\", an Outlook calendar published as ICS, an iCloud shared link — carried to the VTA sealed (VTI-CAL-124). An `icsBusy` connector writes nothing.",
-      "enum": [
-        "google",
-        "microsoft",
-        "caldav",
-        "icsBusy"
-      ],
-      "title": "VtaCalendarConnectorProvider",
-      "type": "string"
     },
     "VtaCalendarContextId": {
       "description": "A trust context of the VTA, by its identifier.",
@@ -471,10 +278,10 @@ export const PAYLOAD_SCHEMA = {
   "required": [],
   "title": "VTA Calendar — Connectors — Providers — List — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -683,18 +490,11 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
       ],
       "title": "VtaCalendarConnectorProvider",
       "type": "string"
-    },
-    "VtaCalendarContextId": {
-      "description": "A trust context of the VTA, by its identifier.",
-      "maxLength": 256,
-      "minLength": 1,
-      "title": "VtaCalendarContextId",
-      "type": "string"
     }
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

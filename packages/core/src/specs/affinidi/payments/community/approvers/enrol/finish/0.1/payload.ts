@@ -67,54 +67,14 @@ export type Response = PaymentsCommunityFinishEnrollingAPaymentApproverResponseP
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The success response. Failures use trust-task-error, not this shape.",
-      "properties": {
-        "approver": {
-          "$ref": "#/$defs/PaymentApprover"
-        }
-      },
-      "required": [
-        "approver"
-      ],
-      "title": "Payments — Community — Finish enrolling a payment approver — response payload",
-      "type": "object"
-    },
-    "PaymentApprover": {
-      "additionalProperties": false,
-      "description": "One of a member's payment approvers, as the member sees it.",
-      "properties": {
-        "approverDid": {
-          "$ref": "#/$defs/PaymentApproverDid"
-        },
-        "label": {
-          "$ref": "#/$defs/PaymentApproverLabel"
-        },
-        "enrolledAt": {
-          "$ref": "#/$defs/Instant",
-          "description": "When it was enrolled."
-        },
-        "lastUsedAt": {
-          "$ref": "#/$defs/Instant",
-          "description": "When it last answered a payment step-up. Absent when it never has."
-        }
-      },
-      "required": [
-        "approverDid",
-        "enrolledAt"
-      ],
-      "type": "object"
-    },
-    "Instant": {
-      "description": "An RFC 3339 instant.",
-      "format": "date-time",
-      "type": "string"
-    },
     "PaymentApproverLabel": {
       "description": "The member's name for where the approver lives, e.g. \"Keyring — phone\". Untrusted text, shown as the member's.",
       "maxLength": 64,
@@ -158,10 +118,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Payments — Community — Finish enrolling a payment approver — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -224,7 +184,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

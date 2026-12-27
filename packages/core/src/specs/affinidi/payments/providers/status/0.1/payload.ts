@@ -62,110 +62,13 @@ export type Response = PaymentsProviderStatusResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
-  "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The success response. Failures use trust-task-error, not this shape.",
-      "properties": {
-        "rails": {
-          "description": "The rails the Wallet is set up with. Empty when it has none.",
-          "items": {
-            "$ref": "#/$defs/RailStatus"
-          },
-          "maxItems": 32,
-          "type": "array"
-        }
-      },
-      "required": [
-        "rails"
-      ],
-      "title": "Payments — Provider Status — response payload",
-      "type": "object"
-    },
-    "RailStatus": {
-      "additionalProperties": false,
-      "description": "One rail a Wallet is set up with, and whether it can be used now.",
-      "properties": {
-        "rail": {
-          "$ref": "#/$defs/RailId"
-        },
-        "ready": {
-          "description": "Whether the rail can enrol and pay now.",
-          "type": "boolean"
-        },
-        "detail": {
-          "description": "Why the rail is not ready, in the Wallet's words, for whoever runs it. Never a secret. Absent when it is ready.",
-          "maxLength": 200,
-          "minLength": 1,
-          "type": "string"
-        },
-        "testMode": {
-          "description": "Whether the rail is set to its provider's test mode, where no money moves. Absent for a rail that has no such mode.",
-          "type": "boolean"
-        },
-        "enrolment": {
-          "description": "How an owner enrols a payment method on it.",
-          "enum": [
-            "hostedPage",
-            "accountLink",
-            "onChainGrant"
-          ],
-          "type": "string"
-        },
-        "credentialKinds": {
-          "description": "The kinds of credential it issues.",
-          "items": {
-            "enum": [
-              "sharedPaymentToken",
-              "networkToken",
-              "stablecoinAuthorization"
-            ],
-            "type": "string"
-          },
-          "maxItems": 8,
-          "type": "array",
-          "uniqueItems": true
-        },
-        "currencies": {
-          "description": "The currencies it pays in.",
-          "items": {
-            "$ref": "#/$defs/Currency"
-          },
-          "maxItems": 64,
-          "type": "array",
-          "uniqueItems": true
-        },
-        "promptsOwnerEachPayment": {
-          "description": "Whether its provider asks the owner to confirm each payment itself.",
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "rail",
-        "ready",
-        "enrolment",
-        "credentialKinds",
-        "currencies",
-        "promptsOwnerEachPayment"
-      ],
-      "type": "object"
-    },
-    "Currency": {
-      "description": "A currency code in upper case: an ISO 4217 code, or an asset code of three to eight characters.",
-      "pattern": "^[A-Z][A-Z0-9]{2,7}$",
-      "type": "string"
-    },
-    "RailId": {
-      "description": "A rail's identifier, in reverse-domain form. A rail is one way of turning an instrument into a credential a seller accepts; the identifier names an adapter, and no schema in this family names a provider.",
-      "maxLength": 128,
-      "minLength": 3,
-      "pattern": "^[a-z0-9]+(\\.[a-z0-9-]+)+$",
-      "type": "string"
-    }
-  },
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$id": "https://trust-tasks.affinidi.com/spec/payments/providers/status/0.1",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
@@ -174,10 +77,10 @@ export const PAYLOAD_SCHEMA = {
   "required": [],
   "title": "Payments — Provider Status — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -282,7 +185,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

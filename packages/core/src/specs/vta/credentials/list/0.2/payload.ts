@@ -122,87 +122,14 @@ export type Response = VTACredentialsListResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "properties": {
-        "credentials": {
-          "description": "One summary per matching credential. Empty when nothing matched — a successful answer, not an error.",
-          "items": {
-            "$ref": "#/$defs/IssuedCredentialSummary"
-          },
-          "type": "array"
-        },
-        "nextCursor": {
-          "description": "Pass to the next request as `cursor` to continue. Present when more matching credentials remain; absent when the page is the last. A consumer must not read a page that carries a `nextCursor` as a complete account of what was issued.",
-          "maxLength": 4096,
-          "minLength": 1,
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext",
-          "description": "Ecosystem-defined extension members per SPEC.md §4.5.1."
-        }
-      },
-      "required": [
-        "credentials"
-      ],
-      "title": "VTA Credentials List — response payload",
-      "type": "object"
-    },
-    "IssuedCredentialSummary": {
-      "additionalProperties": false,
-      "description": "A body-free projection of an issuance record. Carries no claim content by construction — see the specification's rationale for why a list does not return credentials.",
-      "properties": {
-        "credentialId": {
-          "$ref": "#/$defs/CredentialId",
-          "description": "The id `vta/credentials/revoke` is keyed on."
-        },
-        "holder": {
-          "$ref": "#/$defs/Did",
-          "description": "Who the credential was issued to."
-        },
-        "credentialType": {
-          "description": "The type tag beyond `VerifiableCredential`, when the credential carries one.",
-          "maxLength": 256,
-          "minLength": 1,
-          "type": "string"
-        },
-        "issuedAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "expiresAt": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "status": {
-          "$ref": "#/$defs/IssuedCredentialStatus"
-        },
-        "revokedAt": {
-          "description": "Present iff `status` is `revoked`.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "revocationReason": {
-          "description": "Free text recorded at revocation. Disclosed to every caller entitled to this list — see Security & Privacy.",
-          "maxLength": 1024,
-          "type": "string"
-        }
-      },
-      "required": [
-        "credentialId",
-        "holder",
-        "issuedAt",
-        "expiresAt",
-        "status"
-      ],
-      "title": "IssuedCredentialSummary",
-      "type": "object"
-    },
     "IssuedCredentialStatus": {
       "description": "Derived at read time. `revoked` takes precedence over `expired`: a credential revoked before its window closed is revoked, and reporting it as merely expired would hide that somebody acted.",
       "enum": [
@@ -215,13 +142,6 @@ export const PAYLOAD_SCHEMA = {
     "Did": {
       "maxLength": 2048,
       "pattern": "^did:[a-z0-9]+:.+$",
-      "type": "string"
-    },
-    "CredentialId": {
-      "$anchor": "credentialId",
-      "description": "Stable identifier for an issued credential — the handle for revocation and audit. Opaque to the holder: it MUST be echoed verbatim when revoking and MUST NOT be parsed.",
-      "minLength": 1,
-      "title": "CredentialId",
       "type": "string"
     },
     "Ext": {
@@ -273,10 +193,10 @@ export const PAYLOAD_SCHEMA = {
   },
   "title": "VTA Credentials — List",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -390,7 +310,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

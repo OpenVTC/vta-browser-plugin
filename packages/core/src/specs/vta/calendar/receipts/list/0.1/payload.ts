@@ -85,38 +85,14 @@ export type Response = VTACalendarReceiptsListResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The success response to a vta/calendar/receipts/list/0.1 request. Carried in a Trust Task document whose type is https://trusttasks.org/spec/vta/calendar/receipts/list/0.1#response.",
-      "properties": {
-        "items": {
-          "description": "The receipts, newest first, each exactly as received.",
-          "items": {
-            "$ref": "#/$defs/VtaCalendarReceipt"
-          },
-          "maxItems": 200,
-          "type": "array"
-        },
-        "nextCursor": {
-          "description": "Present when more items remain; absent on the last page.",
-          "maxLength": 512,
-          "minLength": 1,
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "items"
-      ],
-      "title": "VTA Calendar — Receipts — List — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -126,56 +102,6 @@ export const PAYLOAD_SCHEMA = {
       },
       "title": "Ext",
       "type": "object"
-    },
-    "VtaCalendarReceipt": {
-      "additionalProperties": false,
-      "description": "A community's signed reply the VTA keeps for its principal, exactly as received (VTI-CAL-030).",
-      "properties": {
-        "receiptId": {
-          "$ref": "#/$defs/VtaCalendarReceiptId"
-        },
-        "contextId": {
-          "$ref": "#/$defs/VtaCalendarContextId"
-        },
-        "community": {
-          "$ref": "#/$defs/VtaCalendarDid",
-          "description": "The reply's issuer, whose proof the VTA verified."
-        },
-        "eventId": {
-          "$ref": "#/$defs/EventId",
-          "description": "The event the reply names."
-        },
-        "replyType": {
-          "description": "The reply document's Type URI, a `#response` of a vtc/events task. Any scheme a Type URI may take.",
-          "format": "uri",
-          "maxLength": 512,
-          "minLength": 1,
-          "type": "string"
-        },
-        "receivedAt": {
-          "$ref": "#/$defs/VtaCalendarInstant"
-        },
-        "document": {
-          "description": "The reply document, exactly as received, proof included, for a reader to verify itself.",
-          "type": "object"
-        }
-      },
-      "required": [
-        "receiptId",
-        "contextId",
-        "community",
-        "replyType",
-        "receivedAt",
-        "document"
-      ],
-      "title": "VtaCalendarReceipt",
-      "type": "object"
-    },
-    "VtaCalendarInstant": {
-      "description": "An RFC 3339 instant in UTC, whole seconds.",
-      "format": "date-time",
-      "title": "VtaCalendarInstant",
-      "type": "string"
     },
     "VtaCalendarDid": {
       "description": "A DID: a community, or an identifier of the principal's.",
@@ -190,12 +116,6 @@ export const PAYLOAD_SCHEMA = {
       "maxLength": 256,
       "minLength": 1,
       "title": "VtaCalendarContextId",
-      "type": "string"
-    },
-    "VtaCalendarReceiptId": {
-      "description": "Opaque identifier of a kept receipt: `rcpt_` followed by 16 to 64 base64url characters.",
-      "pattern": "^rcpt_[A-Za-z0-9_-]{16,64}$",
-      "title": "VtaCalendarReceiptId",
       "type": "string"
     },
     "EventId": {
@@ -242,10 +162,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA Calendar — Receipts — List — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -366,7 +286,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

@@ -74,58 +74,14 @@ export type Response = PersonaLocalProfileListResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to persona/local/profile/list. Type https://trusttasks.org/spec/persona/local/profile/list/1.0#response.",
-      "properties": {
-        "profiles": {
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "profileId": {
-                "$ref": "#/$defs/Ulid"
-              },
-              "name": {
-                "maxLength": 128,
-                "type": "string"
-              },
-              "entryCount": {
-                "minimum": 0,
-                "type": "integer"
-              },
-              "bound": {
-                "description": "Whether a persona in this context is bound to it.",
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "profileId",
-              "name",
-              "entryCount"
-            ],
-            "type": "object"
-          },
-          "maxItems": 500,
-          "type": "array"
-        },
-        "nextCursor": {
-          "maxLength": 4096,
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "profiles"
-      ],
-      "title": "Persona Local Profile List — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -135,12 +91,6 @@ export const PAYLOAD_SCHEMA = {
       },
       "title": "Ext",
       "type": "object"
-    },
-    "Ulid": {
-      "description": "A ULID in Crockford base32, uppercase. Used for `attributeId` and `profileId`. Chosen over a UUID because the leading 48 bits are a timestamp, so a key-ordered scan of the store is also creation-ordered and a `list` needs no secondary sort. Server-assigned on create; a producer MAY supply one to make a create idempotent, and a maintainer MUST reject a supplied value that already exists rather than silently overwriting.",
-      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
-      "title": "Ulid",
-      "type": "string"
     }
   },
   "$id": "https://trusttasks.org/spec/persona/local/profile/list/1.0",
@@ -171,10 +121,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Persona Local Profile List — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -244,7 +194,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

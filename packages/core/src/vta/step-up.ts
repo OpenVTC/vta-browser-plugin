@@ -16,11 +16,14 @@
 // Everything a human is shown, and everything the wallet signs over, comes out
 // of the verified payload.
 
+import { proofPurposeForDocumentType } from "../trust-tasks/purpose.js";
 import { verifyTrustTaskProof } from "../trust-tasks/verify.js";
+import { VtaClientError } from "./errors.js";
 import type { TrustTask } from "./protocol.js";
 import { asTaskSigner, type ChannelSigner } from "./trust-task.js";
 
-import { TYPE_URI as MSG_APPROVE_RESPONSE } from "../specs/auth/step-up/approve-response/0.7/payload.js";
+import { TYPE_URI as APPROVE_RESPONSE_0_7 } from "../specs/auth/step-up/approve-response/0.7/payload.js";
+import { TYPE_URI as APPROVE_RESPONSE_0_8 } from "../specs/auth/step-up/approve-response/0.8/payload.js";
 import { TYPE_URI as APPROVE_REQUEST } from "../specs/auth/step-up/approve-request/0.5/payload.js";
 
 /**
@@ -162,7 +165,94 @@ export async function verifyStepUpApproveRequest(
   };
 }
 
-/** Payload of the `approve-response/0.7` the wallet signs. */
+/**
+ * The two `auth/step-up/approve-response` versions this wallet answers with —
+ * the lock's recorded multi-version exception (CLAUDE.md, "Repo mechanics").
+ *
+ * They carry the same payload and differ only in the relationship the
+ * approver's proof is made for: 0.7 is `assertionMethod`, 0.8 `authentication`
+ * (approve-response/0.8, "Changes from 0.7"; VTI-KEY-089). Neither extends the
+ * other, so an answer meets exactly one version's check. Both are live: the
+ * did-hosting control plane accepts only 0.7, while the VTA and a VTC accept
+ * 0.8 beside it and name it in a hold's `expects` (0.8 consumer item 6a).
+ */
+export const STEP_UP_APPROVE_RESPONSE_0_7 = APPROVE_RESPONSE_0_7;
+export const STEP_UP_APPROVE_RESPONSE_0_8 = APPROVE_RESPONSE_0_8;
+
+export type StepUpApproveResponseType =
+  | typeof STEP_UP_APPROVE_RESPONSE_0_7
+  | typeof STEP_UP_APPROVE_RESPONSE_0_8;
+
+/** The version answered when the request names none: 0.7, which every relying
+ *  party this wallet answers accepts. */
+export const DEFAULT_STEP_UP_APPROVE_RESPONSE_TYPE: StepUpApproveResponseType =
+  STEP_UP_APPROVE_RESPONSE_0_7;
+
+const APPROVE_RESPONSE_FAMILY = "https://trusttasks.org/spec/auth/step-up/approve-response/";
+
+function isStepUpApproveResponseType(t: unknown): t is StepUpApproveResponseType {
+  return t === STEP_UP_APPROVE_RESPONSE_0_7 || t === STEP_UP_APPROVE_RESPONSE_0_8;
+}
+
+/** The type URI an `expects` entry names: a bare string or a next-step entry's
+ *  `typeUri`, with a `#request` fragment taken as the request it names. Any
+ *  other fragment (`#response`) names something that is not an answer. */
+function expectsEntryType(entry: unknown): string | undefined {
+  const uri =
+    typeof entry === "string"
+      ? entry
+      : entry && typeof entry === "object" && typeof (entry as { typeUri?: unknown }).typeUri === "string"
+        ? (entry as { typeUri: string }).typeUri
+        : undefined;
+  if (uri === undefined) return undefined;
+  return uri.endsWith("#request") ? uri.slice(0, -"#request".length) : uri;
+}
+
+/**
+ * Which `approve-response` version answers a step-up, from what the relying
+ * party said it expects.
+ *
+ * `expects` is the `expects` list of the hold that carried the request
+ * (`trust-task-next-step`, approve-request/0.7 "Inline delivery"): type URIs,
+ * or entries with a `typeUri`. Its entries are alternatives.
+ *
+ *  - **absent** — the request named no version: 0.7, as every relying party
+ *    this wallet answers accepts it (the did-hosting control plane accepts
+ *    nothing else);
+ *  - **names 0.8** — 0.8, whatever else it names. A relying party lists 0.8
+ *    so that an approver who signs only for `authentication` can answer
+ *    (0.8 consumer item 6a); answering 0.7 instead would put the approver's
+ *    attestation key behind the approval it asked to keep it out of. Never
+ *    downgraded;
+ *  - **names 0.7 and not 0.8** — 0.7;
+ *  - **anything else** — an empty list, a non-list, or one that names only
+ *    other versions or other tasks — is refused: the relying party would
+ *    refuse every answer this wallet can make, and it is better said before
+ *    the human is asked.
+ */
+export function stepUpApproveResponseTypeFor(expects: unknown): StepUpApproveResponseType {
+  if (expects === undefined) return DEFAULT_STEP_UP_APPROVE_RESPONSE_TYPE;
+  if (!Array.isArray(expects) || expects.length === 0) {
+    throw new VtaClientError(
+      "e.client.parse",
+      "step-up approve-request refused: its expects is not a list of the responses it accepts",
+    );
+  }
+  const named = new Set(expects.map(expectsEntryType));
+  if (named.has(STEP_UP_APPROVE_RESPONSE_0_8)) return STEP_UP_APPROVE_RESPONSE_0_8;
+  if (named.has(STEP_UP_APPROVE_RESPONSE_0_7)) return STEP_UP_APPROVE_RESPONSE_0_7;
+  const versions = [...named].filter(
+    (t): t is string => typeof t === "string" && t.startsWith(APPROVE_RESPONSE_FAMILY),
+  );
+  throw new VtaClientError(
+    "e.client.parse",
+    `step-up approve-request refused: it expects ${
+      versions.length > 0 ? versions.join(" or ") : "no approve-response"
+    }, and this wallet answers only ${STEP_UP_APPROVE_RESPONSE_0_7} or ${STEP_UP_APPROVE_RESPONSE_0_8}`,
+  );
+}
+
+/** Payload of the `approve-response` (0.7 or 0.8) the wallet signs. */
 export interface StepUpApproveResponsePayload {
   subject: string;
   sessionId: string;
@@ -187,18 +277,32 @@ export interface BuildStepUpApprovalArgs {
   approved: boolean;
   /** Human-readable rationale, attached when the user denies. */
   deniedReason?: string;
+  /** The version to answer with — {@link stepUpApproveResponseTypeFor} of
+   *  what the request expects. Defaults to 0.7. */
+  responseType?: StepUpApproveResponseType;
 }
 
 /**
- * Build and sign an `auth/step-up/approve-response/0.7` Trust-Task document —
- * the only version the agent serves (VTI #2346), and the one the did-hosting
- * control plane cuts over to with it. The DI
- * proof (`eddsa-jcs-2022`, `proofPurpose: assertionMethod`) over the subject key
- * is what the RP verifies.
+ * Build and sign an `auth/step-up/approve-response` Trust-Task document, at
+ * `args.responseType` (0.7 unless the request asked for 0.8).
+ *
+ * The DI proof (`eddsa-jcs-2022`) over the subject key is what the RP
+ * verifies, and its purpose is the version's: `assertionMethod` for 0.7,
+ * `authentication` for 0.8 (VTI-KEY-089). It comes from the document's type
+ * ({@link proofPurposeForDocumentType}), the rule the VTA's
+ * `vault/sign-trust-task` applies when a persona's key signs it there — so a
+ * 0.8 answer is never signed by an attestation key, and a 0.7 one never by an
+ * operational key the relying party would refuse.
  */
 export async function buildStepUpApproval(
   args: BuildStepUpApprovalArgs,
 ): Promise<TrustTask<StepUpApproveResponsePayload> & { proof?: unknown }> {
+  const type = args.responseType ?? DEFAULT_STEP_UP_APPROVE_RESPONSE_TYPE;
+  // A typed field, checked anyway: a caller in plain JS (or a cast) must not
+  // be able to mint a version no relying party was asked about.
+  if (!isStepUpApproveResponseType(type)) {
+    throw new VtaClientError("e.client.parse", `cannot answer a step-up as ${String(type)}`);
+  }
   const decision: "approved" | "denied" = args.approved ? "approved" : "denied";
   const payload: StepUpApproveResponsePayload = {
     subject: args.request.subject,
@@ -210,7 +314,7 @@ export async function buildStepUpApproval(
 
   const document: TrustTask<StepUpApproveResponsePayload> & { proof?: unknown } = {
     id: globalThis.crypto.randomUUID(),
-    type: MSG_APPROVE_RESPONSE,
+    type,
     issuer: args.signing.did,
     recipient: args.rpDid,
     issuedAt: new Date().toISOString(),
@@ -218,7 +322,7 @@ export async function buildStepUpApproval(
   };
 
   await asTaskSigner(args.signing).sign(document as TrustTask<unknown>, {
-    proofPurpose: "assertionMethod",
+    proofPurpose: proofPurposeForDocumentType(type),
   });
   return document;
 }

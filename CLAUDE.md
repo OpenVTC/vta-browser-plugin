@@ -302,7 +302,8 @@ consent surface that opens its own window — the disclosure prompt did, with no
   version per slug**, which makes the no-folds rule structural: importing a
   second version means moving the pin (`trust-tasks add <slug>/<M.N>`, then
   `npm run tasks:generate -w @openvtc/pnm-core`). **One recorded exception:
-  the approval versions wallet sign-in negotiates.** There are two current
+  approval versions the counterparty decides — those wallet sign-in
+  negotiates, and the step-up answer.** There are two current
   `auth/oob` exchanges, and which one a sign-in uses depends on both parties.
   The attested exchange (claim 0.2, prove 0.3, identify 0.1, respond 0.3,
   grant 0.3, through `vault/sign-trust-task/0.2` with a
@@ -317,8 +318,27 @@ consent surface that opens its own window — the disclosure prompt did, with no
   `trust-tasks update`). The claim starts in the exchange the identity's DID
   document suggests (`separatesKeysByRole`, `oobExchangeFor`), and moves to
   the operational one with a fresh `K_a` when the community refuses an
-  attested claim as `unsupportedVersion`. `check-task-versions.mjs` names
-  these slugs; no other slug gets a second version by analogy. `tests/specs.generated.mjs`
+  attested claim as `unsupportedVersion`. **And `auth/step-up/approve-response`
+  (`["0.7", "0.8"]`)**: a step-up is answered at the version the relying party
+  expects (`stepUpApproveResponseTypeFor`, the hold's `expects`) — 0.8, signed
+  for `authentication` (VTI-KEY-089), whenever it is named, never downgraded;
+  0.7 (`assertionMethod`) when the request names no version, because the
+  did-hosting control plane accepts only 0.7 and the wallet's `rp-login`
+  step-up answers it. The VTA's disclosure refusal names both in
+  `details.expects`. **And the VTC step-up link (`["0.1", "0.2"]` for
+  `auth/step-up/requests/show`, `["0.5", "0.7"]` for
+  `auth/step-up/approve-request`)**: the link carries no `expects` and no show
+  version, so the wallet reads with show 0.2 and, only when the community
+  refuses that as `unsupportedVersion` / `unsupportedType`, again with 0.1 as
+  the same identity (VTI-LNK-129; `requests/show:notFound` is final). Each
+  show version fixes the approve-request it returns and the answer
+  (`READING` in `vtc/step-up-handoff.ts`, `stepUpAnswerTypeFor`): show 0.1 →
+  request 0.5, answer 0.7; show 0.2 → request 0.7, answer 0.8 — or 0.7 for a
+  level-1 subject whose document lists no `authentication` key (producer
+  item 5), which the link flow never meets, because a 0.2 read is answered
+  only to the subject's `authentication` proof. Retire 0.1 of both once the
+  VTCs drop show 0.1. `check-task-versions.mjs` names these slugs; no other
+  slug gets a second version by analogy. `tests/specs.generated.mjs`
   regenerates into a temp directory and fails on any drift or hand edit.
   `trust-tasks list` shows which pins the registry has superseded; check what
   the counterparty serves before moving one, since the registry can run ahead

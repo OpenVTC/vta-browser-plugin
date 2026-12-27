@@ -86,37 +86,14 @@ export type Response = MessagingListMessagesResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The success response to a messaging/message/list request. Carried in a Trust Task document whose type is https://trusttasks.org/spec/messaging/message/list/0.1#response.",
-      "properties": {
-        "messages": {
-          "description": "The page, oldest first.",
-          "items": {
-            "$ref": "#/$defs/MessageMeta"
-          },
-          "type": "array"
-        },
-        "nextCursor": {
-          "description": "Opaque continuation token. Present only when further items remain beyond this page; omitted on the final page.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext",
-          "description": "Ecosystem-defined extension members per SPEC.md §4.5.1."
-        }
-      },
-      "required": [
-        "messages"
-      ],
-      "title": "Messaging — List Messages — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -126,83 +103,6 @@ export const PAYLOAD_SCHEMA = {
       },
       "title": "Ext",
       "type": "object"
-    },
-    "MessageMeta": {
-      "additionalProperties": false,
-      "description": "Metadata of one stored message. Never carries the message body.",
-      "properties": {
-        "msgId": {
-          "description": "The mediator's identifier for the stored message; the handle messaging/message/get and messaging/message/delete accept.",
-          "maxLength": 256,
-          "minLength": 1,
-          "type": "string"
-        },
-        "queue": {
-          "$ref": "#/$defs/Queue"
-        },
-        "size": {
-          "description": "Stored size in bytes.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "receivedAt": {
-          "description": "When the mediator stored the message.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "expiresAt": {
-          "description": "When the mediator will expire the message if it is not deleted first.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "from": {
-          "$ref": "#/$defs/Vid",
-          "description": "The sender, where the mediator knows it. Absent for anonymous messages."
-        },
-        "to": {
-          "$ref": "#/$defs/Vid",
-          "description": "The recipient account."
-        },
-        "protocol": {
-          "$ref": "#/$defs/WireProtocol"
-        },
-        "deliveryState": {
-          "$ref": "#/$defs/DeliveryState"
-        },
-        "deliveredAt": {
-          "description": "When the message was first handed to the recipient. Present only when deliveryState is `delivered`.",
-          "format": "date-time",
-          "type": "string"
-        }
-      },
-      "required": [
-        "msgId",
-        "queue",
-        "size",
-        "receivedAt"
-      ],
-      "title": "MessageMeta",
-      "type": "object"
-    },
-    "DeliveryState": {
-      "description": "`queued`: stored and not yet handed to the recipient. `delivered`: handed to the recipient (pickup or live stream) but not yet deleted by it — the recipient has not acknowledged it.",
-      "enum": [
-        "queued",
-        "delivered"
-      ],
-      "title": "DeliveryState",
-      "type": "string"
-    },
-    "WireProtocol": {
-      "description": "The protocol a message travelled in, as the mediator detected it from the wire form. `didcomm` is DIDComm v2 (JWE/JWS); `didcommV1` is a DIDComm v1 envelope; `tsp` is a Trust Spanning Protocol message; `other` is anything the mediator could not classify.",
-      "enum": [
-        "didcomm",
-        "didcommV1",
-        "tsp",
-        "other"
-      ],
-      "title": "WireProtocol",
-      "type": "string"
     },
     "Queue": {
       "description": "Which of an account's two queues. `receive` holds messages addressed to the account awaiting its pickup. `send` holds messages the account sent that are still held against it until their recipient deletes them — so a stalled recipient fills its senders' send queues.",
@@ -256,10 +156,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Messaging — List Messages — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -394,7 +294,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

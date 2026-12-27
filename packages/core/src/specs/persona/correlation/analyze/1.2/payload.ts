@@ -170,112 +170,14 @@ export type Response = PersonaCorrelationAnalyzeResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Success response to persona/correlation/analyze. Type https://trusttasks.org/spec/persona/correlation/analyze/1.0#response.",
-      "properties": {
-        "findings": {
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "attributeId": {
-                "$ref": "#/$defs/Ulid"
-              },
-              "severity": {
-                "enum": [
-                  "low",
-                  "high"
-                ],
-                "type": "string"
-              },
-              "sharedWith": {
-                "description": "Where else this value appears, and where it has actually gone. Identifiers ARE returned here, unlike the counts the write tasks give back — this task is holder-authorized and its whole purpose is to let the holder act, which they cannot do on a number.",
-                "items": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "profileId": {
-                      "$ref": "#/$defs/Ulid"
-                    },
-                    "contextId": {
-                      "type": "string"
-                    },
-                    "personaDid": {
-                      "type": "string"
-                    },
-                    "disclosedTo": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "maxItems": 64,
-                      "type": "array"
-                    },
-                    "worldId": {
-                      "$ref": "#/$defs/Ulid",
-                      "description": "The world the profile at this location belongs to. Absent where it belongs to none, which is a real and common state rather than a gap — most profiles are unarranged until someone arranges them, and a consumer MUST NOT read absence as a world of its own."
-                    }
-                  },
-                  "type": "object"
-                },
-                "maxItems": 128,
-                "type": "array"
-              },
-              "reason": {
-                "description": "Plain-language cause. A severity with no explanation is a warning a holder learns to dismiss.",
-                "maxLength": 1024,
-                "type": "string"
-              },
-              "remedies": {
-                "description": "What the holder can actually do. Naming reissueCredentialToThisDid matters more than it looks: without it, a holder told 'this links your personas' has no action but to abandon the attribute, and the honest fix — a credential re-issued against the persona actually using it — stays invisible unless the analysis names it.",
-                "items": {
-                  "enum": [
-                    "useDifferentValue",
-                    "reissueCredentialToThisDid",
-                    "correlateDeliberately",
-                    "proceedAndRecord"
-                  ],
-                  "type": "string"
-                },
-                "maxItems": 8,
-                "type": "array"
-              },
-              "crossesWorlds": {
-                "description": "Whether this linkage spans two or more of the holder's worlds — parts of their life they have said belong apart. **A second axis, not a restatement of `severity`.** `severity` says how strongly a disclosure would link the holder, which is a fact about provenance and proof rung and is true whatever the holder intended; this says whether the holder would mind. A value shared between two profiles in the SAME world is linkage the holder arranged on purpose — a work email in every work profile — and a consumer that alarmed on it teaches people to dismiss the alarm. A value shared ACROSS worlds is the finding worth raising. True only when two or more DISTINCT worlds appear among `sharedWith`: a profile belonging to no world is unarranged, not a second world, and contributes nothing here. Absent when the maintainer does not implement worlds.",
-                "type": "boolean"
-              },
-              "worldIds": {
-                "description": "The distinct worlds this linkage touches, so a consumer can name them — \"Work and Home share your mobile number\" is a sentence a holder can act on, where \"a value is shared\" is not. Identifiers rather than names, on the same reasoning as every other member here: the caller already holds the world records and a name repeated on the wire is a second copy to keep correct.",
-                "items": {
-                  "$ref": "#/$defs/Ulid"
-                },
-                "maxItems": 64,
-                "type": "array",
-                "uniqueItems": true
-              }
-            },
-            "required": [
-              "severity",
-              "reason",
-              "remedies"
-            ],
-            "type": "object"
-          },
-          "maxItems": 256,
-          "type": "array"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "findings"
-      ],
-      "title": "Persona Correlation Analyze — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -351,10 +253,10 @@ export const PAYLOAD_SCHEMA = {
   },
   "title": "Persona Correlation Analyze — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -474,31 +376,11 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
       "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
       "title": "Ulid",
       "type": "string"
-    },
-    "ValueType": {
-      "description": "The JSON shape of `value`, declared so that a consumer can render and compare without guessing. The maintainer validates that `value` agrees with this member and does nothing further: it does NOT validate a phone number against a phone-number grammar. That is a producer's affordance, and a store that grows opinions about the contents of its records eventually blocks its consumer's release.",
-      "enum": [
-        "string",
-        "number",
-        "boolean",
-        "date",
-        "object"
-      ],
-      "title": "ValueType",
-      "type": "string"
-    },
-    "ClaimType": {
-      "description": "The vocabulary token naming what a value IS — `name.legal`, `phone.mobile`, `address.postal`, `person.birthDate`. Dotted, most-general segment first, so that a consumer with no knowledge of the specific token can still group by its prefix.\n\nThe token is the maintainer's own; no external vocabulary is primary. External vocabularies (vCard/jCard, OIDC standard claims, schema.org) are mappings applied at PRESENTATION by a renderer, not at rest, so that a query written in any of them can be matched without the store having to live inside any one of them.\n\nThe `x:` prefix is an open extension namespace and is not decoration. The closest prior art — Windows CardSpace's self-issued card — supported exactly fifteen predefined claim types with no extensibility, and that is the specific way it failed the requirement a holder actually has. An `x:` attribute stores, composes, binds and discloses exactly like a known one; it renders generically and matches only an explicit query.",
-      "maxLength": 128,
-      "minLength": 1,
-      "pattern": "^(x:)?[a-z][a-zA-Z0-9]*(\\.[a-z][a-zA-Z0-9]*)*$",
-      "title": "ClaimType",
-      "type": "string"
     }
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

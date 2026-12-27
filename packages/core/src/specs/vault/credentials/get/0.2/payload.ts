@@ -63,54 +63,14 @@ export type Response = VaultCredentialsGetResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "oneOf": [
-        {
-          "required": [
-            "credential"
-          ]
-        },
-        {
-          "required": [
-            "credentialBase64"
-          ]
-        }
-      ],
-      "properties": {
-        "credential": {
-          "description": "The verifiable credential as stored, for a format whose canonical form is a JSON object. Carried verbatim. Mutually exclusive with `credentialBase64`.",
-          "minProperties": 1,
-          "type": "object"
-        },
-        "credentialBase64": {
-          "description": "The credential's stored bytes, base64url-encoded without padding, for a format whose canonical form is not a JSON object: an SD-JWT's compact serialisation, an mdoc's CBOR. Mutually exclusive with `credential`.",
-          "maxLength": 1048576,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9_-]+$",
-          "type": "string"
-        },
-        "format": {
-          "description": "The credential's format, as an OpenID for Verifiable Credentials format identifier (`ldp_vc`, `dc+sd-jwt`, `mso_mdoc`, `jwt_vc_json`), so the consumer reads the body without sniffing it.",
-          "maxLength": 128,
-          "minLength": 1,
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext",
-          "description": "Ecosystem-defined extension members per SPEC.md §4.5.1."
-        }
-      },
-      "required": [
-        "format"
-      ],
-      "title": "Vault Credentials Get — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -143,10 +103,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Vault Credentials — Get",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -206,7 +166,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

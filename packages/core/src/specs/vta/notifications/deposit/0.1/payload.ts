@@ -71,44 +71,19 @@ export type Response = VTANotificationsDepositResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "DepositedDocument": {
       "description": "The notifications/notify/0.1 or notifications/relay/0.1 document the client received, kept whole and exactly as received — proof included — never restated, re-serialised from a typed form, or re-signed. Deliberately an opaque object, so that every member its issuer signed survives byte for byte for the VTA, and later the principal's client through vta/notifications/show, to verify. Its `recipient` MUST be a DID the VTA holds keys of in `contextId`.",
       "minProperties": 1,
       "title": "DepositedDocument",
       "type": "object"
-    },
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Receipt of a deposited document the VTA verified, naming the innermost notification. The same whether the VTA held it, declined it under its acceptance policy, or already held the revision, and never saying which (VTI-NTF-023, VTI-NTF-055).",
-      "properties": {
-        "notificationId": {
-          "$ref": "#/$defs/NotificationId"
-        },
-        "revision": {
-          "description": "The revision of the innermost notification, echoed.",
-          "maximum": 1000000,
-          "minimum": 1,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "notificationId",
-        "revision"
-      ],
-      "title": "VTA Notifications — Deposit — response payload",
-      "type": "object"
-    },
-    "NotificationId": {
-      "description": "The originator's identifier for one notification, unique among the notifications that originator issues and the same in every document that carries it — retries, re-issued documents and relayed copies alike. It is the notification's idempotency key (VTI-NTF-021). Compared for equality only. An originator SHOULD make it unguessable and SHOULD NOT make it descriptive: it travels as far as the notification does.",
-      "maxLength": 256,
-      "minLength": 1,
-      "pattern": "^[A-Za-z0-9._~:-]+$",
-      "title": "NotificationId",
-      "type": "string"
     },
     "Ext": {
       "additionalProperties": true,
@@ -150,17 +125,11 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA Notifications — Deposit — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "DepositedDocument": {
-      "description": "The notifications/notify/0.1 or notifications/relay/0.1 document the client received, kept whole and exactly as received — proof included — never restated, re-serialised from a typed form, or re-signed. Deliberately an opaque object, so that every member its issuer signed survives byte for byte for the VTA, and later the principal's client through vta/notifications/show, to verify. Its `recipient` MUST be a DID the VTA holds keys of in `contextId`.",
-      "minProperties": 1,
-      "title": "DepositedDocument",
-      "type": "object"
-    },
     "Response": {
       "$anchor": "response",
       "additionalProperties": false,
@@ -190,28 +159,11 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
       "pattern": "^[A-Za-z0-9._~:-]+$",
       "title": "NotificationId",
       "type": "string"
-    },
-    "Ext": {
-      "additionalProperties": true,
-      "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
-      "minProperties": 1,
-      "propertyNames": {
-        "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
-      },
-      "title": "Ext",
-      "type": "object"
-    },
-    "ContextId": {
-      "description": "The trust context the notification is held in: the one the addressed DID belongs to.",
-      "maxLength": 256,
-      "minLength": 1,
-      "title": "ContextId",
-      "type": "string"
     }
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's
@@ -226,6 +178,7 @@ export const SPEC = {
   isRecipientRequired: true,
   isIssuedAtRequired: true,
   payloadSchema: PAYLOAD_SCHEMA,
+  maxDocumentBytes: 106496,
 } as const;
 
 /**
@@ -240,4 +193,5 @@ export const RESPONSE_SPEC = {
   isRecipientRequired: true,
   isIssuedAtRequired: true,
   payloadSchema: RESPONSE_PAYLOAD_SCHEMA,
+  maxDocumentBytes: 4096,
 } as const;

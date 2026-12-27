@@ -95,8 +95,9 @@ export interface DidcommLoginParams {
  *  itself (`auth/step-up/start/0.2`, signed by the session key its login
  *  bound) and passes what the RP answered: its signed `approve-request/0.5`,
  *  a single-use challenge bound to that session and its subject. The wallet
- *  verifies it, asks the human, and returns its signed
- *  `approve-response/0.7`; the page sends that and renews the session itself.
+ *  verifies it, asks the human, and returns its signed `approve-response` —
+ *  0.7, or 0.8 when `expects` names it (VTI-KEY-089); the page sends that and
+ *  renews the session itself.
  *  The wallet is given no session token and contacts no one. The holder that
  *  signs is the active connection's; the page does not choose it. */
 export interface ApproveSessionStepUpParams {
@@ -106,6 +107,12 @@ export interface ApproveSessionStepUpParams {
   rpDid: string;
   /** The RP's signed `approve-request/0.5`, as the page received it. */
   approveRequest: Record<string, unknown>;
+  /** The approve-response versions the RP expects, when it said: the
+   *  `expects` list of the hold that carried the request (type URIs or
+   *  `{ typeUri }` entries), passed unchanged. Omitted: 0.7, the version every
+   *  RP accepts. Naming 0.8 gets a 0.8 answer, signed for `authentication`;
+   *  naming neither 0.7 nor 0.8 is refused before the human is asked. */
+  expects?: unknown[];
 }
 
 /** Result of `approveSessionStepUp`: the signed approve-response, for the
@@ -2102,6 +2109,8 @@ export interface OffscreenDisclosureStepUpRequest {
     previewId: string;
     previewRetained: boolean;
     unverifiedApproveRequest: Record<string, unknown>;
+    /** The refusal's `details.expects`, unverified; absent when it had none. */
+    expects?: unknown;
   };
 }
 
@@ -3538,6 +3547,35 @@ export type OffscreenKeyAuthorizationStepResponse =
   | { ok: true; result: SignInStepResult; signedEnvelope?: Record<string, unknown> }
   | { ok: false; error: string };
 
+/** offscreen → background: open the sign-in window to have the person verify
+ *  themselves for one approval the agent signs as a held identity
+ *  (`approval-uv-flows.ts`; VTI-KEY-089, `vault/sign-trust-task/0.4` item 7a).
+ *  Only the offscreen document sends it. The window's steps come back as
+ *  {@link RUNTIME_SIGN_IN_STEP} and are relayed as
+ *  {@link OFFSCREEN_APPROVAL_UV_STEP}; closing it cancels the flow. */
+export const RUNTIME_APPROVAL_UV_OPEN = "vta-wallet/approval-uv-open" as const;
+
+export type RuntimeApprovalUvOpenRequest = {
+  type: typeof RUNTIME_APPROVAL_UV_OPEN;
+  flowId: string;
+};
+
+export type RuntimeApprovalUvOpenResponse = { ok: true } | { ok: false; error: string };
+
+/** background → offscreen: one step of an approval's user verification,
+ *  relayed from the sign-in window. */
+export const OFFSCREEN_APPROVAL_UV_STEP = "offscreen/approval-uv-step" as const;
+
+export type OffscreenApprovalUvStepRequest = {
+  target: typeof OFFSCREEN_TARGET;
+  type: typeof OFFSCREEN_APPROVAL_UV_STEP;
+  flowId: string;
+} & SignInStep;
+
+export type OffscreenApprovalUvStepResponse =
+  | { ok: true; result: SignInStepResult }
+  | { ok: false; error: string };
+
 /** How this browser approves sign-ins at an agent: the kind of UV key the
  *  agent holds for it. */
 export type SignInUvMethod = "prfSealedKey" | "vtaPin" | "remoteApprover";
@@ -3731,6 +3769,27 @@ export type SignInStepResult =
       deviceLabel?: string;
       /** Epoch ms: when the key's authority ends. Absent: until revoked. */
       keyExpiresAt?: number;
+      uvMethod?: SignInUvMethod;
+    }
+  /** An approval the agent signs as a held identity only on the person's
+   *  user verification of exactly that document (VTI-KEY-089,
+   *  `vault/sign-trust-task/0.4` item 7a): an approving step-up answer or
+   *  decision. The approval itself was already given on its own prompt; this
+   *  is the person confirming it is them (`approval-uv-flows.ts`). */
+  | {
+      kind: "approval-review";
+      /** The identity the agent signs as. */
+      identity: string;
+      /** Who the signed approval is for. */
+      recipient: string;
+      /** What is approved, in words. */
+      what: string;
+      /** The document's registry slug and version, e.g.
+       *  `auth/step-up/approve-response/0.8`. */
+      documentType: string;
+      /** Epoch ms: the approval's `expiresAt`, or the flow's cap. The window
+       *  closes itself then; the flow ends and signs nothing. */
+      decisionDeadline: number;
       uvMethod?: SignInUvMethod;
     }
   /** What the passkey ceremony for the grant is bound to: base64url of the
@@ -4435,8 +4494,12 @@ export type OffscreenRoomOffersResponse = { ok: true; result: unknown } | { ok: 
 //       `sign-in-flows.ts`.)
 //
 //   background ──OFFSCREEN_STEP_UP_FLOW──▶ offscreen
-//       `read`: the offscreen document reads the step-up from the community
-//       and checks it (`step-up-flows.ts`). The background then raises the
+//       `read`: the offscreen document reads the step-up from the community,
+//       signed as the person's identity there, and checks it
+//       (`step-up-flows.ts`). Where the wallet holds more than one identity at
+//       the community it sends nothing and answers `choose`; the background
+//       asks the person which (`kind=step-up-identity`), then reads again
+//       with that `entryId` (VTI-LNK-129). The background then raises the
 //       approver prompt with what was read, and on approval has the approver
 //       sign (`OFFSCREEN_STEP_UP_APPROVER`, `sign-step-up`). `answer`: the
 //       approve-response the person's agent signs as the subject, sent to the
@@ -4462,8 +4525,21 @@ export type RuntimeStepUpLinkResponse =
 
 export const OFFSCREEN_STEP_UP_FLOW = "offscreen/step-up-flow" as const;
 
+/** `chrome.storage.session` key prefix for the identity chooser a `step-up`
+ *  link raises when the wallet holds more than one identity at the community
+ *  (VTI-LNK-129): the record is a {@link StepUpIdentityChoiceView}. */
+export const STEP_UP_IDENTITY_CHOICE_PREFIX = "step-up-identity-choice:" as const;
+
+/** What the identity chooser shows: the community, and the wallet's own
+ *  records of its identities there. The chosen `entryId` comes back as the
+ *  consent result's `selectedDid` slot, and is held to this list. */
+export interface StepUpIdentityChoiceView {
+  vtcDid: string;
+  identities: Array<{ entryId: string; label: string }>;
+}
+
 export type OffscreenStepUpFlowOp =
-  | { op: "read"; link: string; vtaDid: string; restBaseUrl?: string }
+  | { op: "read"; link: string; vtaDid: string; restBaseUrl?: string; entryId?: string }
   | { op: "answer"; flowId: string; statement: Record<string, unknown> }
   | { op: "end"; flowId: string };
 

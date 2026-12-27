@@ -65,32 +65,14 @@ export type Response = VTCEventsSpeakersAcceptResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The success response to a vtc/events/speakers/accept/0.1 request. Carried in a Trust Task document whose type is https://trusttasks.org/spec/vtc/events/speakers/accept/0.1#response.",
-      "properties": {
-        "speaker": {
-          "$ref": "#/$defs/EventSpeaker"
-        },
-        "changed": {
-          "description": "`false` where the party had already accepted under this name.",
-          "type": "boolean"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "speaker",
-        "changed"
-      ],
-      "title": "VTC Events — Speakers — Accept — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -101,49 +83,6 @@ export const PAYLOAD_SCHEMA = {
       "title": "Ext",
       "type": "object"
     },
-    "EventSpeaker": {
-      "additionalProperties": false,
-      "description": "One party asked to speak at one session. On the programme only an `accepted` speaker is shown, by `displayName` and `identifier`; an `invited` one is shown only to the event's hosts and to the party (VTI-EVT-305, 306).",
-      "properties": {
-        "speakerId": {
-          "$ref": "#/$defs/EventSpeakerId"
-        },
-        "sessionId": {
-          "$ref": "#/$defs/EventSessionId"
-        },
-        "eventId": {
-          "$ref": "#/$defs/EventId"
-        },
-        "identifier": {
-          "description": "The identifier the party speaks as and accepts by: a membership identifier, a persona's identifier or a guest's own identifier. Never linked to any other identifier of theirs.",
-          "maxLength": 2048,
-          "minLength": 1,
-          "type": "string"
-        },
-        "state": {
-          "$ref": "#/$defs/EventSpeakerState"
-        },
-        "displayName": {
-          "$ref": "#/$defs/EventSpeakerDisplayName",
-          "description": "`accepted` only: the name they gave."
-        },
-        "invitedAt": {
-          "$ref": "#/$defs/EventInstant",
-          "description": "Hosts and the party only."
-        },
-        "acceptedAt": {
-          "$ref": "#/$defs/EventInstant"
-        }
-      },
-      "required": [
-        "speakerId",
-        "sessionId",
-        "identifier",
-        "state"
-      ],
-      "title": "EventSpeaker",
-      "type": "object"
-    },
     "EventSpeakerDisplayName": {
       "description": "The name a speaker gave on accepting, shown on the programme. Plain text.",
       "maxLength": 100,
@@ -151,37 +90,10 @@ export const PAYLOAD_SCHEMA = {
       "title": "EventSpeakerDisplayName",
       "type": "string"
     },
-    "EventSpeakerState": {
-      "description": "`invited`: a host asked; the party has not answered, and nobody but the hosts and the party sees the request. `accepted`: the party accepted by their own signed request and is named on the programme (VTI-EVT-305).",
-      "enum": [
-        "invited",
-        "accepted"
-      ],
-      "title": "EventSpeakerState",
-      "type": "string"
-    },
-    "EventSessionId": {
-      "description": "Opaque identifier of one session of one event: `ses_` followed by 16 to 64 base64url characters. Random and unique within the community.",
-      "pattern": "^ses_[A-Za-z0-9_-]{16,64}$",
-      "title": "EventSessionId",
-      "type": "string"
-    },
     "EventSpeakerId": {
       "description": "Opaque identifier of one request that a party speak at one session: `spk_` followed by 16 to 64 base64url characters.",
       "pattern": "^spk_[A-Za-z0-9_-]{16,64}$",
       "title": "EventSpeakerId",
-      "type": "string"
-    },
-    "EventInstant": {
-      "description": "An RFC 3339 instant in UTC, whole seconds, such as `2026-11-30T18:30:00Z`.",
-      "format": "date-time",
-      "title": "EventInstant",
-      "type": "string"
-    },
-    "EventId": {
-      "description": "Opaque identifier of an event: `evt_` followed by 16 to 64 base64url characters. Random, community-scoped, never reused (VTI-EVT-001).",
-      "pattern": "^evt_[A-Za-z0-9_-]{16,64}$",
-      "title": "EventId",
       "type": "string"
     }
   },
@@ -206,10 +118,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTC Events — Speakers — Accept — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -330,7 +242,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

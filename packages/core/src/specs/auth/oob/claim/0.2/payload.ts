@@ -82,45 +82,14 @@ export type Response = AuthOOBClaimResponsePayloadStep1;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Step 1 of the disclosure ladder, signed by the service's assertionMethod key: who the service is, where the request will be used and for what, and when the decision window closes. It MUST contain nothing about the starter.",
-      "properties": {
-        "requestId": {
-          "$ref": "#/$defs/RequestId"
-        },
-        "service": {
-          "$ref": "#/$defs/Service"
-        },
-        "origin": {
-          "$ref": "#/$defs/Origin"
-        },
-        "purpose": {
-          "$ref": "#/$defs/Purpose"
-        },
-        "decisionClosesAt": {
-          "description": "When the decision window, started by the claim, closes, as an RFC 3339 date-time. Prove, respond and redeem must all complete before it. At most 180 s after the claim; 120 s RECOMMENDED.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "requestId",
-        "service",
-        "origin",
-        "purpose",
-        "decisionClosesAt"
-      ],
-      "title": "Auth — OOB Claim — response payload (step 1)",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -129,47 +98,6 @@ export const PAYLOAD_SCHEMA = {
         "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
       },
       "title": "Ext",
-      "type": "object"
-    },
-    "Purpose": {
-      "description": "What the request is for. A CLOSED list: each purpose has a fixed row in CONVENTIONS.md §3 stating what is revealed at each step, what the grant contains, what redeem returns and the window lengths. Version 0.1 defines `login` only. `stepUp` and `deviceEnrol` are reserved names; adding one is a new version of this component and of every task that references it, never an in-place edit.",
-      "enum": [
-        "login"
-      ],
-      "title": "Purpose",
-      "type": "string"
-    },
-    "Origin": {
-      "description": "A web origin (`https://host[:port]`, no path, no trailing slash) — for `login`, the origin of the portal where the starter runs, which is the origin of the `serviceEndpoint` of the service's `SignInPortal` service in its DID document.",
-      "maxLength": 2048,
-      "minLength": 9,
-      "pattern": "^https://[^/?#\\s]+$",
-      "title": "Origin",
-      "type": "string"
-    },
-    "Service": {
-      "additionalProperties": false,
-      "description": "Who the service says it is.",
-      "properties": {
-        "did": {
-          "description": "The service's DID: the `recipient` of every request in the family, and the `_from` of the trigger link.",
-          "maxLength": 2048,
-          "minLength": 5,
-          "pattern": "^did:",
-          "type": "string"
-        },
-        "name": {
-          "description": "The name the service calls itself. Supplied by the service: an approver shows the name from its OWN records and flags a difference from this one (VTI-LNK-104); it never shows this value as the community's name on its own authority.",
-          "maxLength": 128,
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "did",
-        "name"
-      ],
-      "title": "Service",
       "type": "object"
     },
     "RequestId": {
@@ -199,10 +127,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Auth — OOB Claim — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -302,7 +230,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

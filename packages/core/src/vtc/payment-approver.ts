@@ -18,7 +18,7 @@ import type {
 } from "../specs/affinidi/payments/community/approvers/enrol/finish/0.1/payload.js";
 
 import { OobRefusedError, OobReplyInvalidError, type OobDocument } from "./oob-sign-in.js";
-import { STEP_UP_REQUESTS_SHOW_TYPE } from "./step-up-handoff.js";
+import { isStepUpShowType } from "./step-up-handoff.js";
 
 export type { EnrolStartResponse as PaymentApproverEnrolStart, EnrolFinishResponse as PaymentApproverEnrolled };
 export { ENROL_START as PAYMENT_APPROVER_ENROL_START, ENROL_FINISH as PAYMENT_APPROVER_ENROL_FINISH };
@@ -112,7 +112,7 @@ export function paymentApproverHeldOf(e: unknown): PaymentApproverHandoff | null
   if (e.code.slice(e.code.lastIndexOf(":") + 1) !== "permissionDenied") return null;
   const h = e.details?.stepUpHandoff as Record<string, unknown> | undefined;
   if (!h || typeof h !== "object") return null;
-  if (h.show !== STEP_UP_REQUESTS_SHOW_TYPE) return null;
+  if (!isStepUpShowType(h.show)) return null;
   if (typeof h.handle !== "string" || !/^[A-Za-z0-9_-]{16,64}$/.test(h.handle)) return null;
   if (typeof h.expiresAt !== "string" || Number.isNaN(Date.parse(h.expiresAt))) return null;
   return { handle: h.handle, expiresAt: h.expiresAt, show: h.show };

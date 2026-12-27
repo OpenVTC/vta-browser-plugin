@@ -348,3 +348,66 @@ test("a denial is expressible, and says so rather than staying silent", () => {
   );
   assert.equal(payload.decision, "denied");
 });
+
+// ── Which version answers it (VTI-KEY-089) ─────────────────────────────────
+//
+// The agent names the approve-response versions it takes in the refusal's
+// `details.expects`. 0.8 is answered whenever named, signed for
+// `authentication`; a refusal naming nothing (an older agent) gets 0.7.
+
+const R07 = "https://trusttasks.org/spec/auth/step-up/approve-response/0.7";
+const R08 = "https://trusttasks.org/spec/auth/step-up/approve-response/0.8";
+
+async function answerFor(details) {
+  const seen = disclosureStepUpFrom(DISCLOSURE_STEP_UP_REQUIRED_CODE, {
+    previewId: PREVIEW,
+    previewRetained: true,
+    approveRequest: await approveRequest(),
+    ...details,
+  });
+  const verified = await verifyDisclosureStepUp(seen, enrolled);
+  if (!verified.ok) return { verified };
+  const approval = await approveDisclosureStepUp({
+    signing: generateSigningIdentity(),
+    agentDid: AGENT.did,
+    request: verified.request,
+    approved: true,
+    responseType: verified.responseType,
+  });
+  return { verified, approval };
+}
+
+test("a refusal expecting 0.7 and 0.8 is answered 0.8, signed under authentication", async () => {
+  const { verified, approval } = await answerFor({
+    expects: [
+      { typeUri: R07, reason: "an approver signing for assertionMethod" },
+      { typeUri: R08, reason: "an approver signing for authentication" },
+    ],
+  });
+  assert.ok(verified.ok);
+  assert.equal(verified.responseType, R08);
+  assert.equal(approval.type, R08);
+  assert.equal(approval.proof.proofPurpose, "authentication");
+  const proof = await verifyTrustTaskProof(approval, { expectedProofPurpose: "authentication" });
+  assert.equal(proof.verified, true, proof.reason ?? "");
+});
+
+test("a refusal with no expects (an older agent) is answered 0.7, for assertionMethod", async () => {
+  const { verified, approval } = await answerFor({});
+  assert.ok(verified.ok);
+  assert.equal(verified.responseType, R07);
+  assert.equal(approval.type, R07);
+  const proof = await verifyTrustTaskProof(approval, { expectedProofPurpose: "assertionMethod" });
+  assert.equal(proof.verified, true, proof.reason ?? "");
+});
+
+test("a refusal expecting only an unknown version is refused at verification, before any prompt", async () => {
+  // verifyDisclosureStepUp is what gates the prompt: nothing reaches the
+  // holder unless it returns ok.
+  const { verified, approval } = await answerFor({
+    expects: [{ typeUri: "https://trusttasks.org/spec/auth/step-up/approve-response/0.9", reason: "x" }],
+  });
+  assert.equal(verified.ok, false);
+  assert.match(verified.reason, /approve-response\/0\.9/);
+  assert.equal(approval, undefined);
+});

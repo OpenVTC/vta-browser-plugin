@@ -82,48 +82,14 @@ export type Response = VaultCredentialsDeleteResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "maxLength": 256,
-          "minLength": 1,
-          "type": "string"
-        },
-        "lifecycle": {
-          "$ref": "#/$defs/VaultLifecycle",
-          "description": "State after the transition, echoed rather than left to be inferred from the verb."
-        },
-        "graceUntil": {
-          "description": "Restore deadline. Present on the default path; absent when `force` was set, and its absence is how a consumer knows nothing can be restored.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext",
-          "description": "Ecosystem-defined extension members per SPEC.md §4.5.1."
-        }
-      },
-      "required": [
-        "id",
-        "lifecycle"
-      ],
-      "title": "Vault Credentials Delete — response payload",
-      "type": "object"
-    },
-    "VaultLifecycle": {
-      "description": "Archival state. Orthogonal to validity.",
-      "enum": [
-        "active",
-        "archived",
-        "deleted"
-      ],
-      "type": "string"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -166,10 +132,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Vault Credentials — Delete",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -223,7 +189,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

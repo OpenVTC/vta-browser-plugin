@@ -76,37 +76,15 @@ export type Response = DIDManagementCheckNameResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$comment": "`path` is intentionally not listed in `required`: it is REQUIRED for an availability probe but OPTIONAL (auto-assign) when `reserve: true`. JSON-Schema `if/then/else` would express this exactly, but the Rust codegen (typify) does not support conditional subschemas, so the rule is stated in spec.md §Conformance and enforced by the consumer, which MUST reject a path-less request unless `reserve: true`.",
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "properties": {
-        "available": {
-          "description": "True iff the path is currently free to register.",
-          "type": "boolean"
-        },
-        "reserved": {
-          "description": "True iff a reservation was committed in this call. Implies the request set `reserve: true` AND the path was available.",
-          "type": "boolean"
-        },
-        "record": {
-          "$ref": "#/$defs/DidRecord",
-          "description": "Present iff `reserved === true`. Carries the newly-committed DidRecord with `versionCount: 0`."
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "available",
-        "reserved"
-      ],
-      "title": "DID Management Check Name — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -115,73 +93,6 @@ export const PAYLOAD_SCHEMA = {
         "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
       },
       "title": "Ext",
-      "type": "object"
-    },
-    "DidRecord": {
-      "additionalProperties": false,
-      "properties": {
-        "mnemonic": {
-          "description": "Local path under which the DID is hosted (e.g. `alice`, `tenant/staff/alice`, `.well-known`). Compared by exact string equality (SPEC.md §4.8); producers SHOULD emit canonical form.",
-          "type": "string"
-        },
-        "owner": {
-          "description": "VID of the party that currently owns the record. Authorization to mutate the record is anchored on this field.",
-          "type": "string"
-        },
-        "createdAt": {
-          "description": "RFC3339 timestamp of initial reservation.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "updatedAt": {
-          "description": "RFC3339 timestamp of the most recent record mutation.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "versionCount": {
-          "description": "Number of log entries the host currently holds for the DID. `0` indicates a reservation with no published log yet.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "didId": {
-          "description": "Fully-qualified DID identifier resolved from the most recent log entry (e.g. `did:webvh:<scid>:host:path`). Absent when `versionCount === 0`.",
-          "type": "string"
-        },
-        "didUrl": {
-          "description": "Resolvable URL of the DID's log document (e.g. `https://did.example.com/alice/did.jsonl`). Stable across the record's lifetime: present from the initial reservation (`versionCount === 0`), it tells the owner where to publish the signed log and where resolvers fetch it. Distinct from `didId`, which only exists once a log entry has been published.",
-          "format": "uri",
-          "type": "string"
-        },
-        "method": {
-          "description": "DID method this record was registered under (e.g. `webvh`, `web`). When omitted, consumers MAY treat the record as legacy; SHOULD default to `webvh` only if their host predates the multi-method era.",
-          "type": "string"
-        },
-        "domain": {
-          "description": "Hosting domain (hostname) under which the DID resolves. Matches the host segment of the embedded DID identifier.",
-          "type": "string"
-        },
-        "disabled": {
-          "description": "When `true`, the DID is administratively disabled — the host serves a deactivation marker but retains content for recovery within the host's retention policy.",
-          "type": "boolean"
-        },
-        "totalResolves": {
-          "description": "Lifetime resolve counter, when the host exposes per-DID statistics.",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext",
-          "description": "Ecosystem-defined extension members per SPEC.md §4.5.1."
-        }
-      },
-      "required": [
-        "mnemonic",
-        "owner",
-        "createdAt",
-        "updatedAt",
-        "versionCount"
-      ],
-      "title": "DidRecord",
       "type": "object"
     }
   },
@@ -209,10 +120,10 @@ export const PAYLOAD_SCHEMA = {
   },
   "title": "DID Management Check Name — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -321,7 +232,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

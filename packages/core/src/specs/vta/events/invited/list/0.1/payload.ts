@@ -125,96 +125,14 @@ export type Response = VTAEventsInvitedListResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "VtaInvitedEvent": {
-      "additionalProperties": false,
-      "description": "An invitation the VTA holds for its principal to an event hosted by a person (VTI-PEV-032).",
-      "properties": {
-        "contextId": {
-          "$ref": "#/$defs/VtaEventContextId"
-        },
-        "host": {
-          "$ref": "#/$defs/VtaEventDid",
-          "description": "The persona identifier the event is held under, the notification's holder."
-        },
-        "eventId": {
-          "$ref": "#/$defs/EventId"
-        },
-        "invitee": {
-          "$ref": "#/$defs/VtaEventDid",
-          "description": "The invited identifier: the notification's audience."
-        },
-        "revision": {
-          "description": "The notification's latest revision the VTA holds.",
-          "minimum": 1,
-          "type": "integer"
-        },
-        "state": {
-          "description": "`inForce`: its notification stands. `withdrawn`: the host withdrew it (VTI-PEV-012). `lapsed`: its notification's validity ended.",
-          "enum": [
-            "inForce",
-            "withdrawn",
-            "lapsed"
-          ],
-          "type": "string"
-        },
-        "receivedAt": {
-          "$ref": "#/$defs/EventInstant",
-          "description": "When the VTA first received it."
-        },
-        "opened": {
-          "description": "Whether it was opened, at the request of a party with authority in the context, with vta/events/invited/show (VTI-PEV-033).",
-          "type": "boolean"
-        },
-        "registration": {
-          "$ref": "#/$defs/RegistrationStatus",
-          "description": "The status the VTA's latest receipt for the event states (VTI-PEV-035). Absent: no registration."
-        }
-      },
-      "required": [
-        "contextId",
-        "host",
-        "eventId",
-        "invitee",
-        "revision",
-        "state",
-        "receivedAt",
-        "opened"
-      ],
-      "title": "VtaInvitedEvent",
-      "type": "object"
-    },
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "The success response to a vta/events/invited/list/0.1 request. Carried in a Trust Task document whose type is https://trusttasks.org/spec/vta/events/invited/list/0.1#response.",
-      "properties": {
-        "items": {
-          "description": "Most recently received first.",
-          "items": {
-            "$ref": "#/$defs/VtaInvitedEvent"
-          },
-          "maxItems": 200,
-          "type": "array"
-        },
-        "nextCursor": {
-          "description": "Present when more items remain; absent on the last page.",
-          "maxLength": 512,
-          "minLength": 1,
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "items"
-      ],
-      "title": "VTA Events — Invited — List — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -224,40 +142,6 @@ export const PAYLOAD_SCHEMA = {
       },
       "title": "Ext",
       "type": "object"
-    },
-    "RegistrationStatus": {
-      "description": "Where a registration stands (VTI-EVT-032). `going`: has a place. `maybe`: has said maybe; holds no place. `pending`: awaits a host's decision. `waitlisted`: waits for a place, in order. `withdrawn`: the registrant withdrew. `declined`: a host declined a pending registration. `removed`: a host removed it.",
-      "enum": [
-        "going",
-        "maybe",
-        "pending",
-        "waitlisted",
-        "withdrawn",
-        "declined",
-        "removed"
-      ],
-      "title": "RegistrationStatus",
-      "type": "string"
-    },
-    "EventInstant": {
-      "description": "An RFC 3339 instant in UTC, whole seconds, such as `2026-11-30T18:30:00Z`.",
-      "format": "date-time",
-      "title": "EventInstant",
-      "type": "string"
-    },
-    "VtaEventDid": {
-      "description": "A DID: the event's host (a persona identifier the principal holds), or an invitee's identifier.",
-      "maxLength": 2048,
-      "minLength": 7,
-      "pattern": "^did:[a-z0-9]+:",
-      "title": "VtaEventDid",
-      "type": "string"
-    },
-    "EventId": {
-      "description": "Opaque identifier of an event: `evt_` followed by 16 to 64 base64url characters. Random, community-scoped, never reused (VTI-EVT-001).",
-      "pattern": "^evt_[A-Za-z0-9_-]{16,64}$",
-      "title": "EventId",
-      "type": "string"
     },
     "VtaEventContextId": {
       "description": "A trust context of the VTA, by its identifier.",
@@ -312,10 +196,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA Events — Invited — List — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "VtaInvitedEvent": {
       "additionalProperties": false,
@@ -458,7 +342,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

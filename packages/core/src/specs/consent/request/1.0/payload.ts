@@ -91,41 +91,14 @@ export type Response = ConsentRequestResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "description": "Synchronous ack from the VTA: a prompt was routed (accepted) or the request was refused. The actual decision arrives out-of-band as a consent/decision.",
-      "properties": {
-        "status": {
-          "description": "`accepted` = a pending consent was minted and an approval prompt routed. `refused` = not actionable; `reason` MUST be set.",
-          "enum": [
-            "accepted",
-            "refused"
-          ],
-          "type": "string"
-        },
-        "requestId": {
-          "description": "The VTA's id for the pending consent (set when accepted), for correlation and polling.",
-          "type": "string"
-        },
-        "reason": {
-          "description": "Required when status is `refused`.",
-          "maxLength": 1024,
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "status"
-      ],
-      "title": "Consent Request — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -236,10 +209,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "Consent Request — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -282,69 +255,11 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
       },
       "title": "Ext",
       "type": "object"
-    },
-    "DigestMultibase": {
-      "description": "A cryptographic digest as a multibase-encoded multihash — the encoding the W3C Verifiable Credentials Data Model 2.0 defines for `digestMultibase`, and the one `did:webvh` uses for its SCID and entry hashes.\n\nMultihash carries the hash algorithm in-band, so the value is self-describing and the wire format survives an algorithm change without a schema revision; multibase does the same for the base encoding, so a verifier never infers base58 from base64url by context. A bare hex string or a `sha-256:`-style prefix hard-codes one algorithm into the wire contract and is non-conforming here.\n\nThis definition constrains the *encoding only*. What the digest is computed over is stated by each referencing field, because it differs legitimately: a digest over a JSON document is taken over its RFC 8785 (JCS) canonicalization, while a digest over an opaque artifact is taken over its bytes. A field whose input is a JSON document and which does not name a canonicalization is not reproducible.\n\nRestricted to the two multibase headers W3C Controlled Identifiers 1.0 §2.4 normatively requires — `z` (base58btc) and `u` (base64url-no-pad). CID permits others but states that \"interoperability is not guaranteed between implementations using such values\", and a registry whose purpose is interoperability should not mint digests a conforming verifier may be unable to read. The alphabets are enforced rather than assumed: base58btc excludes 0, O, I and l, and an earlier permissive pattern let three published examples carry digests that were not valid base58 at all. base58btc is RECOMMENDED, for consistency with `did:key` and `did:webvh`.",
-      "examples": [
-        "zQmbWqxBEKC3P8tqsKc98xmWNzrzDtRLMiMPL8wBuTGsMnR"
-      ],
-      "minLength": 16,
-      "pattern": "^(z[1-9A-HJ-NP-Za-km-z]+|u[A-Za-z0-9_-]+)$",
-      "title": "DigestMultibase",
-      "type": "string"
-    },
-    "Scope": {
-      "description": "What the agent may do: `receive` = read inbound on this conversation; `converse` = read and reply.",
-      "enum": [
-        "receive",
-        "converse"
-      ],
-      "type": "string"
-    },
-    "ConsentSubject": {
-      "additionalProperties": false,
-      "description": "The platform-agnostic identifier of WHAT is being consented to: one conversation, for one agent.",
-      "properties": {
-        "platform": {
-          "description": "Messaging-platform tag, e.g. \"signal\", \"whatsapp\", \"slack\".",
-          "minLength": 1,
-          "type": "string"
-        },
-        "conversationRef": {
-          "description": "The bridge's OPAQUE conversation handle (e.g. \"sig-1a2b3c4d\"). NEVER the raw platform address — the VTA never learns the phone number / chat id.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "kind": {
-          "$ref": "#/$defs/Kind"
-        },
-        "agent": {
-          "description": "VID (DID) of the AI agent the conversation would reach.",
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "platform",
-        "conversationRef",
-        "kind",
-        "agent"
-      ],
-      "type": "object"
-    },
-    "Kind": {
-      "description": "The interaction kind: a 1:1 direct message, a multi-party group, or a broadcast channel.",
-      "enum": [
-        "dm",
-        "group",
-        "channel"
-      ],
-      "type": "string"
     }
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

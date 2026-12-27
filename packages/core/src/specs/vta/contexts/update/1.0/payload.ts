@@ -72,71 +72,14 @@ export type Response = ContextRecord;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "$ref": "#/$defs/ContextRecord",
-      "description": "Success response to vta/contexts/update: the context as it now stands. Type https://trusttasks.org/spec/vta/contexts/update/1.0#response.",
-      "title": "VTA Contexts Update — response payload"
-    },
-    "ContextRecord": {
-      "additionalProperties": false,
-      "description": "A context as the VTA holds it.",
-      "properties": {
-        "id": {
-          "description": "Context id. For a nested context this is the full path (`parent/leaf`), not the leaf alone — an ACL scope naming this context must use this value verbatim.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "name": {
-          "description": "Human-readable name. Operator-facing only; carries no authorization meaning, and two contexts may share a name.",
-          "maxLength": 256,
-          "minLength": 1,
-          "type": "string"
-        },
-        "did": {
-          "description": "DID this context acts as, when one has been assigned. Absent means the context has no identity of its own yet — not that it has been denied one.",
-          "type": "string"
-        },
-        "description": {
-          "description": "Free-form description.",
-          "maxLength": 1024,
-          "type": "string"
-        },
-        "parent": {
-          "description": "Id of the context this one nests under. Absent for a top-level context. Authority granted at a parent reaches its children, so this member is load-bearing for anyone reasoning about scope.",
-          "type": "string"
-        },
-        "basePath": {
-          "description": "Resolved path from the root context, as the VTA derives it from the parent chain. Consumers MUST treat this as derived state: it is recomputed by the maintainer and is not independently settable.",
-          "type": "string"
-        },
-        "createdAt": {
-          "description": "RFC 3339.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "updatedAt": {
-          "description": "RFC 3339.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "id",
-        "name",
-        "basePath",
-        "createdAt",
-        "updatedAt"
-      ],
-      "title": "ContextRecord",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -228,10 +171,10 @@ export const PAYLOAD_SCHEMA = {
   ],
   "title": "VTA Contexts Update — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -304,53 +247,11 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
       },
       "title": "Ext",
       "type": "object"
-    },
-    "ContextPolicy": {
-      "additionalProperties": false,
-      "description": "Per-context restrictions the VTA enforces. Every member is optional, and **absence means unrestricted, not empty** — a policy that omits `presentableTypes` permits every type, while one that sets it to `[]` permits none. The two are opposite instructions and a consumer MUST NOT collapse them.",
-      "properties": {
-        "trustedVerifiers": {
-          "description": "VIDs permitted to receive presentations from this context. Absent: any verifier. Present-but-empty: none.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "presentableTypes": {
-          "description": "Credential types that may be presented from this context. Absent: any type. Present-but-empty: none.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "signableKeys": {
-          "description": "Key ids the signing oracle may be invoked on within this context. Absent: every key the context holds. Present-but-empty: no keys.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "exportAllowed": {
-          "default": true,
-          "description": "Whether material in this context may leave it through an export. Defaults to true; set it to false for a context whose contents must not be extractable.",
-          "type": "boolean"
-        },
-        "quotas": {
-          "additionalProperties": true,
-          "description": "Resource limits for the context. Shape is maintainer-defined.",
-          "type": "object"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "title": "ContextPolicy",
-      "type": "object"
     }
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

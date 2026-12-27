@@ -94,84 +94,14 @@ export type Response = VTCJoinRequestsStatusResponsePayload;
  * at runtime: without a schema a consumer has nothing to validate, and
  * every REQUIRED payload member is optional in practice. Cross-file
  * `$ref`s are already inlined, so it needs no resolver.
+ *
+ * Typed as a plain JSON object rather than `as const`: a literal type would
+ * carry the whole schema a second time in the declaration file, and nothing
+ * reads it at the type level. (An index signature, not `Readonly<Record<…>>`:
+ * a schema may itself define a type named `Record`.)
  */
-export const PAYLOAD_SCHEMA = {
+export const PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
-    "Response": {
-      "$anchor": "response",
-      "additionalProperties": false,
-      "properties": {
-        "requestId": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "status": {
-          "enum": [
-            "pending",
-            "deferred",
-            "approved",
-            "rejected",
-            "withdrawn"
-          ],
-          "type": "string"
-        },
-        "code": {
-          "description": "Stable refusal code, safe to branch on. Present only when `status` is `rejected`.",
-          "type": "string"
-        },
-        "reason": {
-          "description": "Elaboration in prose, when the decider gave one. Present only when `status` is `rejected`.",
-          "maxLength": 1024,
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "decidedAt": {
-          "description": "When the refusal was decided — not when this poll was produced. Present only when `status` is `rejected`.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "needs": {
-          "description": "When deferred, what the applicant must supply next.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "presentationDefinition": {
-          "description": "When more evidence is needed, the presentation-definition to satisfy (opaque here).",
-          "type": "object"
-        },
-        "credentialsDelivered": {
-          "description": "Whether the community holds the applicant's acknowledgement that the membership credential arrived. Present only when `status` is `approved`.",
-          "type": "boolean"
-        },
-        "credentialResend": {
-          "description": "The community's answer to `resendCredentials`. `queued`: a re-delivery of the already-issued credentials is queued. `notNeeded`: delivery is already acknowledged. `rateLimited`: a re-delivery was honoured too recently; see `retryAfter`. Present only when `resendCredentials` was set and `status` is `approved`; absent then means the community does not support re-delivery.",
-          "enum": [
-            "queued",
-            "notNeeded",
-            "rateLimited"
-          ],
-          "type": "string"
-        },
-        "retryAfter": {
-          "description": "The earliest time the community will honour another `resendCredentials`. Present only when `credentialResend` is `rateLimited`.",
-          "format": "date-time",
-          "type": "string"
-        },
-        "ext": {
-          "$ref": "#/$defs/Ext"
-        }
-      },
-      "required": [
-        "requestId",
-        "status"
-      ],
-      "title": "VTC Join-Requests Status — response payload",
-      "type": "object"
-    },
     "Ext": {
       "additionalProperties": true,
       "description": "Vendor-namespaced extension object per SPEC.md §4.5.1. Each immediate key MUST be a reverse-DNS namespace; structure under each namespace is opaque to the framework.",
@@ -202,10 +132,10 @@ export const PAYLOAD_SCHEMA = {
   },
   "title": "VTC Join-Requests Status — payload",
   "type": "object"
-} as const;
+};
 
 /** As {@link PAYLOAD_SCHEMA}, for the success-response variant. */
-export const RESPONSE_PAYLOAD_SCHEMA = {
+export const RESPONSE_PAYLOAD_SCHEMA: { readonly [key: string]: unknown } = {
   "$defs": {
     "Response": {
       "$anchor": "response",
@@ -295,7 +225,7 @@ export const RESPONSE_PAYLOAD_SCHEMA = {
   },
   "$ref": "#/$defs/Response",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
-} as const;
+};
 
 /**
  * SPEC.md §7.2 policy for the request variant, from this specification's

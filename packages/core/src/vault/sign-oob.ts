@@ -96,6 +96,11 @@ import {
   type VaultSignTrustTaskPayload as VaultSignTrustTaskPayloadV0_4,
 } from "../specs/vault/sign-trust-task/0.4/payload.js";
 import { proofPurposeForDocumentType } from "../trust-tasks/purpose.js";
+import {
+  SIGN_USER_VERIFICATION_REQUIRED,
+  SigningDoorError,
+  vaultSigningDoor,
+} from "../trust-tasks/signing-class.js";
 import { VtaClientError } from "../vta/errors.js";
 import { isStandardCode, normalizeCode } from "@openvtc/trust-tasks/runtime";
 import {
@@ -398,6 +403,18 @@ export async function vaultSignWithUserVerification(
     sleep?: (ms: number) => Promise<void>;
   },
 ): Promise<TrustTaskEnvelope> {
+  // The classification's refusals, before anything is sent: a type no vault
+  // door signs, and an approval item 7a covers that carries no user
+  // verification (the VTA would answer `userVerificationRequired`).
+  const door = vaultSigningDoor(opts.request.payload.unsignedEnvelope);
+  if (door.door === "refused") throw new SigningDoorError(door.code, `vault/sign-trust-task: ${door.reason}`);
+  if (door.door === "0.4" && door.userVerification && opts.request.payload.userVerification === undefined) {
+    throw new SigningDoorError(
+      SIGN_USER_VERIFICATION_REQUIRED,
+      `vault/sign-trust-task/0.4: ${String((opts.request.payload.unsignedEnvelope as { type?: unknown }).type)} approves, ` +
+        "and is signed only on the principal's user verification of exactly this envelope (item 7a)",
+    );
+  }
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   let inFlightWaits = 0;
   for (let attempt = 1; ; ) {
@@ -430,6 +447,64 @@ export async function vaultSignWithUserVerification(
       attempt++;
     }
   }
+}
+
+// ── An approval signed as a held identity ─────────────────────────────────
+
+/**
+ * Sign `unsignedEnvelope` as the principal of vault entry `entryId` at the
+ * door the VTA's signing classification names for it (VTI-KEY-089,
+ * {@link vaultSigningDoor}):
+ *
+ *   - 0.2 for a document it signs there (a declining approval of a version
+ *     signed for `assertionMethod` included);
+ *   - 0.4 for an approval — with `userVerification` (item 7a form 1, a
+ *     `task-consent/decision/0.3` over {@link userVerificationDigest} of the
+ *     envelope, built by {@link buildUserVerificationDecision}) when it
+ *     approves, and with none when it declines.
+ *
+ * An approving `approve-response` or `task-consent/decision` without
+ * `userVerification`, and a type the member signs on their own device, are
+ * refused with a {@link SigningDoorError} before anything is sent. Never sends
+ * an approval to 0.1 / 0.2.
+ */
+export async function vaultSignApproval(
+  channel: TrustTaskSender,
+  opts: {
+    holder: TaskParty;
+    service: TaskParty;
+    entryId: string;
+    unsignedEnvelope: TrustTaskEnvelope;
+    userVerification?: TrustTaskEnvelope;
+    /** Test seam, passed to {@link vaultSignWithUserVerification}. */
+    sleep?: (ms: number) => Promise<void>;
+  },
+): Promise<TrustTaskEnvelope> {
+  const door = vaultSigningDoor(opts.unsignedEnvelope);
+  if (door.door === "refused") throw new SigningDoorError(door.code, `vault/sign-trust-task: ${door.reason}`);
+  const type = String((opts.unsignedEnvelope as { type?: unknown }).type);
+  if (door.door === "0.2") {
+    const { signedEnvelope } = await vaultSignTrustTask(channel, {
+      holder: opts.holder as Identity,
+      service: opts.service as RemoteDidcommEndpoint,
+      entryId: opts.entryId,
+      unsignedEnvelope: opts.unsignedEnvelope,
+    });
+    return signedEnvelope;
+  }
+  const request = signWithUserVerificationRequest({
+    entryId: opts.entryId,
+    unsignedEnvelope: opts.unsignedEnvelope,
+    // A declining approval carries none: item 7a signs it without one.
+    ...(door.userVerification && opts.userVerification ? { userVerification: opts.userVerification } : {}),
+  });
+  return vaultSignWithUserVerification(channel, {
+    holder: opts.holder,
+    service: opts.service,
+    request,
+    what: type.slice(type.indexOf("/spec/") + 6),
+    ...(opts.sleep ? { sleep: opts.sleep } : {}),
+  });
 }
 
 // ── Why vault/sign-trust-task/0.4 refused ─────────────────────────────────

@@ -27,6 +27,7 @@ import { SIGN_DOCUMENT_PREFIX } from "./approver-policy.js";
 import { runApproverUnlockCeremony } from "./webauthn-prf-unlock.js";
 import { DisclosureConsent } from "./disclosure-consent.js";
 import { ApproverConsent } from "./approver-consent.js";
+import { StepUpIdentityChoice } from "./step-up-identity-choice.js";
 import { RoomConsent } from "./room-consent.js";
 import { DirectoryConsent } from "./directory-consent.js";
 import { GitConsent } from "./git-consent.js";
@@ -61,6 +62,10 @@ const isDisclosureConsent = params.get("kind") === "disclosure";
 // `approveDecision`, `attestApprover`, and the one-off approver setup): a community's approver
 // signs a statement after a biometric. See `approver-consent.tsx`.
 const isStepUpApproverConsent = params.get("kind") === "approver";
+// `kind=step-up-identity` selects which of the wallet's identities at a
+// community reads a step-up a `step-up` link names, where it holds more than
+// one (VTI-LNK-129, `step-up-identity-choice.tsx`). Nothing is signed here.
+const isStepUpIdentityChoice = params.get("kind") === "step-up-identity";
 // `kind=room` selects a data-room prompt: sharing rooms with a portal page, or
 // one write to a room (`room-consent.tsx`).
 const isRoomConsent = params.get("kind") === "room";
@@ -81,10 +86,15 @@ const isNotificationConsent = params.get("kind") === "notification";
 /** Wallet sign-in from a trigger link (sign-in-view.tsx). Names a flow id and
  *  nothing else; the link and the origin stay in the background's record. */
 const signInFlowId =
-  params.get("kind") === "sign-in" || params.get("kind") === "key-authorization" ? params.get("flow") : null;
+  params.get("kind") === "sign-in" || params.get("kind") === "key-authorization" || params.get("kind") === "approval-uv"
+    ? params.get("flow")
+    : null;
 /** The sign-in window, approving a console's key authorization instead
  *  (`key-authorization-flows.ts`): the same UV steps, its own words. */
 const isKeyAuthorization = params.get("kind") === "key-authorization";
+/** The sign-in window, verifying the person for an approval their agent signs
+ *  as a held identity (`approval-uv-flows.ts`; VTI-KEY-089, item 7a). */
+const isApprovalUv = params.get("kind") === "approval-uv";
 // The biometric-gated approver surface: Approve must run a fresh WebAuthn
 // gesture bound to this decision's payloadDigest before it signs.
 const isApproverConsent = params.get("approver") === "1";
@@ -1531,7 +1541,14 @@ if (root) {
   createRoot(root).render(
     <StrictMode>
       {signInFlowId ? (
-        <SignInView flowId={signInFlowId} {...(isKeyAuthorization ? { purpose: "key-authorization" as const } : {})} />
+        <SignInView
+          flowId={signInFlowId}
+          {...(isKeyAuthorization
+            ? { purpose: "key-authorization" as const }
+            : isApprovalUv
+              ? { purpose: "approval" as const }
+              : {})}
+        />
       ) : isElectionConsent ? (
         <ElectionConsent
           consentId={consentId}
@@ -1579,6 +1596,11 @@ if (root) {
               ...(ok && sessionGrant === true ? { sessionGrant: true } : {}),
             })
           }
+        />
+      ) : isStepUpIdentityChoice ? (
+        <StepUpIdentityChoice
+          consentId={consentId}
+          decide={(entryId) => decide(entryId !== null, false, undefined, entryId ?? undefined)}
         />
       ) : isStepUpApproverConsent ? (
         <ApproverConsent consentId={consentId} decide={(ok, prf) => decide(ok, false, prf)} />
