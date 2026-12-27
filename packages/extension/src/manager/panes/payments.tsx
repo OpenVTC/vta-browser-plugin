@@ -114,7 +114,7 @@ function LinkForm({
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [elsewhere, setElsewhere] = useState<string | null>(null);
+  const [elsewhere, setElsewhere] = useState<OtherAppRedirectError | null>(null);
   const [consent, setConsent] = useState<ConsentRequiredError | null>(null);
   const [done, setDone] = useState<PaymentInstrument | null>(null);
 
@@ -146,7 +146,7 @@ function LinkForm({
             ),
           );
         } catch (e) {
-          if (e instanceof OtherAppRedirectError) setElsewhere(e.redirectUri);
+          if (e instanceof OtherAppRedirectError) setElsewhere(e);
           throw e;
         }
       },
@@ -245,8 +245,13 @@ function LinkForm({
       {error && <Note tone="danger">{error}</Note>}
       {elsewhere && (
         <Note tone="warn">
-          It sends you back to <code>{elsewhere}</code>. To link here, whoever runs your agent registers{" "}
-          <code>{way.redirectUri}</code> with the provider and names it in the agent's settings. Until then, link from that
+          {elsewhere.redirectUri && (
+            <>
+              It sends you back to <code>{elsewhere.redirectUri}</code>.{" "}
+            </>
+          )}
+          To link here, whoever runs your agent registers{" "}
+          <code>{way.redirectUri}</code> with the provider and adds it to the agent's list (<code>[payments.link] redirect_uris</code>). Until then, link from that
           app or with <code>pnm payments cards enrol</code>.
         </Note>
       )}

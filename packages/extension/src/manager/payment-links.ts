@@ -76,15 +76,18 @@ export function limitsOf(form: LimitsForm): { limits: PaymentLimits } | { proble
   return { limits: { currency: form.currency, perPayment, ...windows } as PaymentLimits };
 }
 
-/** The agent sends the member back to another application's page, not here. */
+/** The agent does not send the member back here: it does not list this wallet's
+ *  address (`null`), or its page names another application's. */
 export class OtherAppRedirectError extends Error {
-  readonly redirectUri: string;
-  constructor(redirectUri: string) {
+  readonly redirectUri: string | null;
+  constructor(redirectUri: string | null) {
     super("Your agent is set up to finish linking in another app, not in this browser.");
     this.name = "OtherAppRedirectError";
     this.redirectUri = redirectUri;
   }
 }
+
+const REDIRECT_NOT_ALLOWED = "payments:redirectNotAllowed";
 
 const REFUSED_WORDS: Record<string, string> = {
   access_denied: "You did not approve the link, so nothing was linked.",
@@ -93,24 +96,31 @@ const REFUSED_WORDS: Record<string, string> = {
 /**
  * Link an account: enrol, open the provider's page, hand the answer over.
  *
- * Until the answer is sent, a link that stops leaves nothing worth keeping (the
- * provider's page is answered once, so the half-made instrument could not be
- * finished) and it is removed. Once it is sent the agent may have redeemed it,
+ * The enrolment names this wallet's own address, which the agent compares with
+ * the ones its operator lists: one agent serves several apps. The page it
+ * answers is still checked before it is opened.
+ *
+ * Until the answer is sent, a link that stops is removed, so that none is left
+ * half made. Once it is sent the agent may have redeemed it,
  * so whatever goes wrong then, the instrument stays and the caller lists again.
  */
 export async function linkAccount(
   sender: TrustTaskSender,
   agent: PaymentsAgent,
-  request: PaymentEnrolRequest,
+  request: Omit<PaymentEnrolRequest, "redirectUri">,
   way: SignInWay,
 ): Promise<PaymentInstrument> {
-  const made = await paymentsInstrumentsEnrol(sender, agent, request);
+  const { redirectUri } = way;
+  const made = await paymentsInstrumentsEnrol(sender, agent, { ...request, redirectUri }).catch((e: unknown) => {
+    if ((e as { code?: unknown } | null)?.code === REDIRECT_NOT_ALLOWED) throw new OtherAppRedirectError(null);
+    throw e;
+  });
   if (!made.ownerActionUrl) return made.instrument;
   const { instrumentId } = made.instrument;
   let answer: { state: string; code: string };
   try {
     const asked = readLinkRequest(made.ownerActionUrl);
-    if (asked.redirectUri !== way.redirectUri) throw new OtherAppRedirectError(asked.redirectUri);
+    if (asked.redirectUri !== redirectUri) throw new OtherAppRedirectError(asked.redirectUri);
     const back = readLinkReturn(await way.launch(made.ownerActionUrl), asked);
     if ("refused" in back) {
       throw new Error(REFUSED_WORDS[back.refused] ?? `The provider did not link the account (${back.refused}).`);

@@ -31,9 +31,13 @@ export interface PaymentsEnrolInstrumentPayload {
    */
   approval?: ApprovalPolicy;
   /**
-   * Where the provider sends the owner's device when enrolment ends. OPTIONAL.
+   * Where the provider sends the owner's device when enrolment ends. OPTIONAL. A rail that links an account does not use it: that one takes `redirectUri`.
    */
   returnUrl?: string;
+  /**
+   * For a rail that enrols by an account link: the redirect address of the application that will finish it with `payments/instruments/authorize`. It MUST equal, character for character, one the Wallet's operator lists for the rail. OPTIONAL when exactly one is listed; REQUIRED when several are.
+   */
+  redirectUri?: string;
   /**
    * Makes this a community instrument, governed by the administrators of the context `scope` names in place of a single owner. The issuer MUST be one of them. OPTIONAL; absent, the issuer alone owns the instrument.
    */
@@ -459,8 +463,15 @@ export const PAYLOAD_SCHEMA = {
       "description": "When the owner's approval of a waiting payment needs a proof of user verification. Absent: every approval needs it."
     },
     "returnUrl": {
-      "description": "Where the provider sends the owner's device when enrolment ends. OPTIONAL.",
+      "description": "Where the provider sends the owner's device when enrolment ends. OPTIONAL. A rail that links an account does not use it: that one takes `redirectUri`.",
       "maxLength": 2048,
+      "minLength": 9,
+      "pattern": "^https://",
+      "type": "string"
+    },
+    "redirectUri": {
+      "description": "For a rail that enrols by an account link: the redirect address of the application that will finish it with `payments/instruments/authorize`. It MUST equal, character for character, one the Wallet's operator lists for the rail. OPTIONAL when exactly one is listed; REQUIRED when several are.",
+      "maxLength": 512,
       "minLength": 9,
       "pattern": "^https://",
       "type": "string"

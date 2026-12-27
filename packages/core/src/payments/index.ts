@@ -75,7 +75,8 @@ export async function paymentsInstrumentsList(sender: TrustTaskSender, agent: Pa
   return (await ask<ListResponse>(sender, agent, LIST, LIST_RESPONSE, {})).instruments;
 }
 
-/** Start enrolling. `ownerActionUrl` is the provider's page, answered once. */
+/** Start enrolling. `redirectUri` is this wallet's own address, exactly as the
+ *  agent's operator listed it; `ownerActionUrl` is the provider's page. */
 export function paymentsInstrumentsEnrol(sender: TrustTaskSender, agent: PaymentsAgent, request: EnrolPayload): Promise<EnrolResponse> {
   return ask(sender, agent, ENROL, ENROL_RESPONSE, request);
 }

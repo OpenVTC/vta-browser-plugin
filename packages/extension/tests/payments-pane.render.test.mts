@@ -104,6 +104,7 @@ test("an approved link is relayed with its state, once, and the code is on no sc
           },
         ],
       },
+      redirectUri: OWN,
     },
   ]);
   assert.deepEqual(sent(a, AUTHORIZE), [{ instrumentId: "ins_1", state: STATE, code: "c_SECRET" }]);
@@ -142,6 +143,25 @@ test("a provider that returns to another app's page is never opened", async () =
   assert.deepEqual(sent(a, DELETE), [{ instrumentId: "ins_1" }]);
   assert.match(view.text(), /keyring\.example\/linked/);
   assert.match(view.text(), /abc\.chromiumapp\.org\/payments/);
+  await view.unmount();
+});
+
+test("an agent that does not list this wallet's address is told apart, and the address to add is shown", async () => {
+  const { a, view, opened } = await mount({}, async () => assert.fail("opened"));
+  const answer = a.sendMessage;
+  // The pane reads the code, never the words.
+  (globalThis as unknown as { chrome: { runtime: { sendMessage: unknown } } }).chrome.runtime.sendMessage = async (m: {
+    params: { type: string };
+  }) => {
+    const reply = await answer(m);
+    return m.params.type === ENROL ? { ok: false, error: "refused", code: "payments:redirectNotAllowed" } : reply;
+  };
+  await fill(view);
+  await press(view);
+  assert.deepEqual(opened, []);
+  assert.deepEqual(sent(a, DELETE), [], "nothing was made, so nothing is removed");
+  assert.match(view.text(), /set up to finish linking in another app/);
+  assert.match(view.text(), /To link here, .*abc\.chromiumapp\.org\/payments/);
   await view.unmount();
 });
 
