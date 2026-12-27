@@ -20,6 +20,8 @@ import { fileURLToPath } from "node:url";
 import {
   APPROVE_RESPONSE_TYPES,
   TASK_CONSENT_DECISION_0_2,
+  HIDDEN_CODE,
+  approverConsentRecord,
   approverGestureBinding,
   approverResponseRefusal,
   approverResponseStatementId,
@@ -31,6 +33,7 @@ import {
   isApproverSignedResponse,
   pageApproverAudienceRefusal,
   renderOperationPayload,
+  renderSignDocument,
   type IssuedApproverStatement,
 } from "../src/approver-policy.ts";
 
@@ -452,5 +455,63 @@ test("a statement is claimed before the first await, so two requests cannot both
     const body = bg.slice(bg.indexOf(`async function ${fn}(`));
     const claim = body.indexOf("claimStatement(key)");
     assert.ok(claim > 0 && claim < body.indexOf("await "), fn);
+  }
+});
+
+const CARD_AUTHORIZE = "https://trust-tasks.affinidi.com/spec/payments/community/cards/authorize/0.1";
+const CARD_CODE = { cardId: "card_1", state: "STATE_SECRET", code: "CODE_SECRET" };
+
+test("a provider's one-time code is shown as hidden, and is in nothing a prompt stores", () => {
+  const view = {
+    kind: "stepUp" as const,
+    origin: ORIGIN,
+    audience: VTC,
+    boundTo: "sha256:over-the-true-payload",
+    operation: { type: CARD_AUTHORIZE, payload: CARD_CODE },
+  };
+  for (const kind of ["stepUp", "decision"] as const) {
+    const stored = approverConsentRecord({ ...view, kind });
+    assert.doesNotMatch(JSON.stringify(stored), /_SECRET/, kind);
+    assert.deepEqual(stored.operation, {
+      type: CARD_AUTHORIZE,
+      payload: { cardId: "card_1", state: HIDDEN_CODE, code: HIDDEN_CODE },
+    });
+    assert.equal(stored.boundTo, view.boundTo);
+  }
+  assert.deepEqual(view.operation.payload, CARD_CODE, "what is checked and signed is untouched");
+  const shown = renderSignDocument({ type: CARD_AUTHORIZE, recipient: VTC, payload: CARD_CODE });
+  assert.match(shown, /card_1/);
+  assert.doesNotMatch(shown, /_SECRET/);
+});
+
+test("the code is hidden in every form of the type and shape of the payload, and nothing else is", () => {
+  const stored = (type: string, payload: unknown) =>
+    JSON.stringify(approverConsentRecord({ kind: "stepUp", origin: ORIGIN, audience: VTC, operation: { type, payload } }));
+  for (const type of [
+    `${CARD_AUTHORIZE}#request`,
+    CARD_AUTHORIZE.replace("0.1", "1.0"),
+    "https://other.example/x/spec/PAYMENTS/community/cards/authorize/0.1",
+    "https://trust-tasks.affinidi.com/spec/payments/instruments/authorize/0.1",
+    "urn:trust-task:payments:community:cards:authorize:0.1",
+  ]) {
+    assert.doesNotMatch(stored(type, CARD_CODE), /_SECRET/, type);
+    assert.doesNotMatch(stored(type, "CODE_SECRET"), /_SECRET/, type);
+    assert.doesNotMatch(stored(type, ["CODE_SECRET"]), /_SECRET/, type);
+  }
+  // Any other operation is shown whole: a member that vanished would hide what is approved.
+  for (const type of ["https://trusttasks.org/spec/acl/grant/0.1", CARD_AUTHORIZE.replace("authorize", "enrol"), CARD_AUTHORIZE.replace("authorize", "authorize-all")]) {
+    assert.match(stored(type, { code: "x_SECRET" }), /x_SECRET/, type);
+  }
+});
+
+test("the background stores a prompt's request only without a code, and logs no request", () => {
+  const bg = readFileSync(fileURLToPath(new URL("../src/background.ts", import.meta.url)), "utf8");
+  const stores = [...bg.matchAll(/storage\.\w+\.set\(\{ \[`\$\{APPROVER_CONSENT_PREFIX\}[^\n]*/g)].map((m) => m[0]);
+  assert.equal(stores.length, 1);
+  assert.match(stores[0]!, /: approverConsentRecord\(view\) \}/);
+  const documents = [...bg.matchAll(/^\s*document: [^\n]*/gm)].map((m) => m[0].trim());
+  assert.deepEqual(documents, ["document: renderSignDocument(req.params.envelope as Record<string, unknown>),"]);
+  for (const [line] of bg.matchAll(/console\.\w+\([^;]*;/g)) {
+    assert.doesNotMatch(line, /params|operation|envelope|payload/, line);
   }
 });

@@ -26,7 +26,8 @@ import {
   isApproverSignedDecision,
   isApproverSignedResponse,
   pageApproverAudienceRefusal,
-  renderOperationPayload,
+  approverConsentRecord,
+  renderSignDocument,
   SIGN_DOCUMENT_PREFIX,
   type ApproverConsentRequest,
   type IssuedApproverStatement,
@@ -1600,7 +1601,7 @@ async function requestConsent(args: {
    *  through a vault entry, and the holder is not one. */
   allowHolder?: boolean;
   /** The document a signature will cover, rendered for the human
-   *  (`renderOperationPayload`). Held in `chrome.storage.session` for the
+   *  (`renderSignDocument`). Held in `chrome.storage.session` for the
    *  window, which keeps Approve disabled until it has shown it. */
   document?: string;
 }): Promise<{ approved: boolean; remember: boolean; selectedDid?: string }> {
@@ -3078,8 +3079,9 @@ async function handleSignTrustTask(
     action: `Sign ${label}`,
     noRemember: true,
     // The whole envelope, every member: the type alone let a page have any
-    // payload signed under a prompt that never showed it.
-    document: renderOperationPayload(req.params.envelope),
+    // payload signed under a prompt that never showed it. A one-time code is
+    // the exception: it is named and hidden.
+    document: renderSignDocument(req.params.envelope as Record<string, unknown>),
   });
   if (!approved.approved) return { ok: false, error: "user denied signing" };
 
@@ -3128,7 +3130,7 @@ async function requestApproverConsent(
   view: ApproverConsentRequest,
 ): Promise<{ approved: boolean; prfOutputB64u?: string }> {
   const consentId = crypto.randomUUID();
-  await chrome.storage.session.set({ [`${APPROVER_CONSENT_PREFIX}${consentId}`]: view });
+  await chrome.storage.session.set({ [`${APPROVER_CONSENT_PREFIX}${consentId}`]: approverConsentRecord(view) });
   const url = `${chrome.runtime.getURL("confirm.html")}?cid=${consentId}&kind=approver`;
   const bounds = await consentWindowBounds(
     view.kind === "stepUp" || view.kind === "decision" ? 700 : 600,

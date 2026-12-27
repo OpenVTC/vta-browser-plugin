@@ -303,7 +303,7 @@ test("doRequestTask refuses key material before it builds a session", () => {
 test("the signTrustTask prompt is given the whole envelope to show", () => {
   const body = backgroundSrc.slice(backgroundSrc.indexOf("async function handleSignTrustTask("));
   const end = body.indexOf("\n}\n");
-  assert.match(body.slice(0, end), /document: renderOperationPayload\(req\.params\.envelope\)/);
+  assert.match(body.slice(0, end), /document: renderSignDocument\(req\.params\.envelope as /);
 });
 
 test("an approval, a decision or a sign-in in any spelling of its authority is refused before the generic prompt", () => {

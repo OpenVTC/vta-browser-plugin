@@ -49,6 +49,14 @@ equals the VTC digest recomputed from the `operation` the prompt then shows
 re-runs the same checks beside the key. The reason is the page's text and is
 labelled unverified; the operation is the checked part.
 
+**A payment provider's one-time code is never stored for a prompt or shown.** An
+operation may carry one (`payments/community/cards/authorize`, the governor's own
+step-up). The digest is checked and signed over the true payload, in memory; what
+goes into `chrome.storage.session` for the approver window
+(`approverConsentRecord`) and for a page's `signTrustTask` prompt
+(`renderSignDocument`) names `code` and `state` and hides their values
+(`withoutCode`). No line logs a request.
+
 **The approve-response is the one approval a page may have signed**, and only
 the one carrying, unchanged, a statement `approveStepUp` issued to that origin
 within five minutes, for the same RP, subject and challenge, signed `asDid` the
@@ -106,7 +114,8 @@ member, signed `asDid` the statement's subject. Otherwise it is refused. A
 statement issued for a step-up cannot ride a decision, nor the reverse
 (`IssuedApproverStatement.purpose`).
 
-**What breaks it:** letting a page pass an approver DID or key; deriving the
+**What breaks it:** storing a prompt's request without `approverConsentRecord`;
+letting a page pass an approver DID or key; deriving the
 per-audience keys from one root; skipping the `boundTo` recompute or doing it
 only in the background; recomputing a decision's digest under the step-up tag,
 or unsalted; accepting an `audience` other than the pin; storing a

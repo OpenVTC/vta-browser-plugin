@@ -16,6 +16,8 @@
 //   - **The operation** — type and payload, rendered whole. This is the one
 //     part that is *checked*: the background recomputed the request's `boundTo`
 //     from exactly this operation, so the statement can bind nothing else.
+//     A provider's one-time code is the one thing not shown: the background
+//     hides it before the request is stored for this window (`withoutCode`).
 //   - **The reason** — the community's words, carried by the page. Nobody has
 //     verified it, and it is labelled so; the operation is the truth.
 //   - **For a decision** — the action (type and payload, the decision's

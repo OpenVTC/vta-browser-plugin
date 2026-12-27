@@ -376,8 +376,45 @@ export function renderOperationPayload(payload: unknown): string {
   );
 }
 
+// Requests that carry a payment provider's one-time code, which whoever holds
+// it can use. Matched under any authority, version and URI form: hiding too much
+// costs a line on a prompt, hiding too little keeps the code.
+const CARRIES_CODE = /payments[/:](?:community[/:]cards|instruments)[/:]authorize(?![\w-])/i;
+
+/** What a prompt shows in place of a one-time code. */
+export const HIDDEN_CODE = "(hidden: a one-time value from the provider, covered by what you approve)";
+
+/**
+ * `payload` as a prompt may hold and show it: a one-time code, and the `state`
+ * that goes with it, replaced by {@link HIDDEN_CODE}. Every check and digest is
+ * made over the payload itself, never over this.
+ */
+export function withoutCode(type: unknown, payload: unknown): unknown {
+  if (typeof type !== "string" || !CARRIES_CODE.test(type)) return payload;
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return HIDDEN_CODE;
+  return Object.fromEntries(
+    Object.entries(payload).map(([k, v]) => [k, k === "code" || k === "state" ? HIDDEN_CODE : v]),
+  );
+}
+
+/** The document a `signTrustTask` prompt stores and shows: every member, but
+ *  never a one-time code. */
+export function renderSignDocument(envelope: Record<string, unknown>): string {
+  return renderOperationPayload(
+    "payload" in envelope ? { ...envelope, payload: withoutCode(envelope.type, envelope.payload) } : envelope,
+  );
+}
+
+/** An approver prompt's request as it is stored for the window: never with a
+ *  one-time code. */
+export function approverConsentRecord(req: ApproverConsentRequest): ApproverConsentRequest {
+  if (!req.operation) return req;
+  const { type, payload } = req.operation;
+  return { ...req, operation: { type, payload: withoutCode(type, payload) } };
+}
+
 /** `chrome.storage.session` key prefix of the document a `signTrustTask`
- *  prompt shows (`renderOperationPayload` of the envelope), by consent id. */
+ *  prompt shows (`renderSignDocument` of the envelope), by consent id. */
 export const SIGN_DOCUMENT_PREFIX = "sign-document:";
 
 /** `chrome.storage.session` key prefix of an approver prompt's request. */
