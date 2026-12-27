@@ -649,6 +649,7 @@ export class ElectionsPageGates {
       electionId,
       ...(readAs ? { readAs } : {}),
       ...(presents ? { presentFor: presents.memberOf } : {}),
+      agreed: { manifestDigest: shown.manifestDigest },
     })) as {
       taken: boolean;
     };
@@ -729,6 +730,7 @@ export class ElectionsPageGates {
             electionId: p.electionId,
             ...(p.readAs ? { readAs: p.readAs } : {}),
             ...(p.presents ? { presentFor: p.presents.memberOf } : {}),
+            agreed: { manifestDigest: p.shown.manifestDigest },
           })) as { taken: boolean };
           if (got.taken) await this.deps.rememberTicket(ticketKey(hostDid, who.did, p.electionId), this.deps.now());
           outcome.set(p.electionId, { electionId: p.electionId, outcome: got.taken ? "taken" : "held" });

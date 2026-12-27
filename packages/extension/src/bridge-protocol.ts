@@ -4147,10 +4147,21 @@ export type OffscreenElectionsPageOp =
   /** Take the member's ticket: register → the community issues it blind → accept.
    *  `presentFor`: under a credential roll, the `roll.memberOf` the member chose
    *  to present their membership of in the claim (VTI-VOT-025); the work refuses
-   *  a credential roll naming any other. */
-  | { op: "takeTicket"; hostDid: string; member: string; electionId: string; readAs?: ElectionReadAs; presentFor?: string }
+   *  a credential roll naming any other. `agreed`: the election as the member
+   *  was shown it; the work refuses any other. */
+  | {
+      op: "takeTicket";
+      hostDid: string;
+      member: string;
+      electionId: string;
+      readAs?: ElectionReadAs;
+      presentFor?: string;
+      agreed: { manifestDigest: string };
+    }
   /** A cast, in the three steps the ballot window shows (`elections-page.ts`).
-   *  First: read the election afresh, check the ballot against it, and have the
+   *  First: read the election afresh, check the ballot against it (its
+   *  `manifestDigest` is the window's, and the read's is worked out from the
+   *  manifest, so the two are one manifest), and have the
    *  VTA build and sign the cast under a key made for it alone. */
   | { op: "castPrepare"; hostDid: string; member: string; electionId: string; ballot: unknown; readAs?: ElectionReadAs }
   /** Then: wait `delayMs` (at most `MAX_CAST_DELAY_MS`), and post the cast to

@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 
 import {
   CastRefusedError,
+  ElectionInvalidError,
   MAX_CAST_DELAY_MS,
   ballotOf,
   ballotRefusal,
@@ -21,10 +22,12 @@ import {
   postCast,
   membershipCredentialFor,
   readPresentationWarning,
+  requireElectionShown,
   rollCredentialOf,
   rollCredentialWarning,
   TEXT_RELEASE_THRESHOLD_ADVISED,
   textReleaseWarning,
+  wholeManifestDigestOf,
 } from "../dist/vtc/index.js";
 import { signingIdentityFromSecret } from "../dist/siop/index.js";
 import { signTrustTask } from "../dist/trust-tasks/sign.js";
@@ -378,4 +381,59 @@ test("vti_vot_053: a head too small to hold the cast is not asked about; a refus
     fetchInclusion(kept, COMMUNITY, 9, { ballotBox: BOX.did, endpoint: ENDPOINT, fetch: answering(200, { threadId: "other", payload: {} }) }),
     /another request/,
   );
+});
+
+// ── An answer is of the election asked for, under its own digest ─────────────
+
+const DIGESTED = {
+  "electionId": "agm-2027",
+  "community": "did:webvh:QmHost:acme.example",
+  "title": "Élection 2027 €",
+  "binding": false,
+  "textReleaseThreshold": 10,
+  "questions": [
+    {
+      "key": "chair",
+      "type": "choice",
+      "text": "Chair",
+      "options": [
+        {
+          "key": "ana",
+          "label": "Ana"
+        },
+        {
+          "key": "bo",
+          "label": "Bo"
+        }
+      ],
+      "minSelections": 1,
+      "maxSelections": 1
+    }
+  ]
+};
+/** Worked out apart from this code: SHA-256 of the RFC 8785 form, `12 20` before it, in base58btc. */
+const DIGESTED_AS = "zQmcy244SnqrPeUKyFcJnSTHzg2E7XxNqF9PRSpLsM1ukcg";
+
+test("vti_vot_012: a manifest's digest is worked out from the whole of it", async () => {
+  assert.equal(await wholeManifestDigestOf(DIGESTED), DIGESTED_AS);
+  const swapped = structuredClone(DIGESTED);
+  const [a, b] = swapped.questions[0].options;
+  [a.label, b.label] = [b.label, a.label];
+  assert.notEqual(await wholeManifestDigestOf(swapped), DIGESTED_AS);
+});
+
+test("vti_vot_012: an answer is taken only of the election asked for, and under its manifest's digest", async () => {
+  const asked = { community: DIGESTED.community, electionId: DIGESTED.electionId };
+  const shown = { manifest: DIGESTED, manifestDigest: DIGESTED_AS };
+  await requireElectionShown(shown, asked);
+  const refused = [
+    [{ ...shown, manifest: { ...DIGESTED, title: "Another" } }, asked],
+    [{ ...shown, manifestDigest: undefined }, asked],
+    [{ manifestDigest: DIGESTED_AS }, asked],
+    [shown, { ...asked, electionId: "agm-2026" }],
+    [shown, { ...asked, community: "did:webvh:QmElse:else.example" }],
+  ];
+  for (const [answer, of] of refused) {
+    await assert.rejects(requireElectionShown(answer, of), (e) => e instanceof ElectionInvalidError && e.code === "electionInvalid");
+  }
 });

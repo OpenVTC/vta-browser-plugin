@@ -92,6 +92,7 @@ source; a test fails if this table and that list differ.
 | `credentialNotHeld` | Directory: the member's wallet holds no credential the fields can be filled from. |
 | `disclosureExceeded` | Directory: the credential would disclose more than the member agreed to in the wallet's window; nothing was presented. |
 | `rollChanged` | Elections: the roll changed between the member's decision and the claim; nothing was presented. Read the election again. |
+| `electionInvalid` | Elections: the community's answer about the election contradicts itself, so the wallet did nothing on it. |
 | `timedOut` | The agent, the community or the host did not answer in time. |
 | `unreachable` | The wallet could not reach the agent, the community or the host. |
 | `walletUnavailable` | The wallet itself did not answer: its background or offscreen document was not running, or a transfer's port closed. Retrying may work. |

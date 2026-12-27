@@ -13,7 +13,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { generateSigningIdentity, signTrustTask } from "@openvtc/pnm-core";
+import { documentDigest } from "@openvtc/pnm-core/vtc";
 
+import { ElectionsPageGates, type ElectionConsentView } from "../src/elections-page.ts";
 import { runElectionsPageOp, type ElectionsPageDeps } from "../src/elections-page-offscreen.ts";
 import { pageFailure } from "../src/page-error.ts";
 
@@ -24,7 +26,6 @@ const BOX_BASE = "https://ballots.example";
 const BOX_DOOR = `${BOX_BASE}/trust-tasks`;
 const MEMBER = "did:webvh:QmAlice:people.example";
 const VTA = { vtaDid: "did:webvh:QmVta:vta.example" };
-const DIGEST = "uEiDigest";
 const T = "https://trusttasks.org/spec/";
 
 const vtcKey = generateSigningIdentity();
@@ -42,11 +43,22 @@ const voterKey = generateSigningIdentity();
 const manifest = {
   electionId: "agm-2027",
   community: VTC,
-  questions: [{ key: "chair", type: "choice", options: [{ key: "ana" }, { key: "bo" }], minSelections: 1, maxSelections: 1, optional: false }],
+  questions: [{ key: "chair", type: "choice", text: "Chair", options: [{ key: "ana", label: "Ana" }, { key: "bo", label: "Bo" }], minSelections: 1, maxSelections: 1, optional: false }],
   secrecy: "open",
   ballotBox: box.did,
 };
-const shown = { manifest, manifestDigest: DIGEST, state: "voting", parameters: { suite: "s" }, disclosure: {}, checkpoints: [] };
+const disclosure = {
+  ballotBox: box.did,
+  ballotBoxOperator: "Independent Ballots Ltd",
+  sameOperator: false,
+  boardVisibility: "public",
+  auditors: [],
+  revote: "replace",
+  coercionResistance: false,
+};
+/** An election of the earlier rules is named by the digest of its whole manifest. */
+const DIGEST = await documentDigest(manifest);
+const shown = { manifest, manifestDigest: DIGEST, state: "voting", parameters: { suite: "s" }, disclosure, checkpoints: [] };
 const ballot = { electionId: "agm-2027", manifestDigest: DIGEST, answers: [{ question: "chair", choice: ["ana"] }] };
 
 const memberDoc = (type: string, payload: unknown) => ({
@@ -60,6 +72,10 @@ const memberDoc = (type: string, payload: unknown) => ({
 });
 
 const PARTY = "did:webvh:QmParty:party.example";
+/** The election as the member was shown it, plain and put to `PARTY`'s members. */
+const AGREED = { manifestDigest: DIGEST };
+const partyManifest = { ...manifest, roll: { rule: "credential", memberOf: PARTY } };
+const PARTY_AGREED = { manifestDigest: await documentDigest(partyManifest) };
 const VMC = { id: "cred-party", types: ["VerifiableCredential", "MembershipCredential"], issuerDid: PARTY, status: "valid" };
 
 interface WorldOpts {
@@ -78,6 +94,12 @@ interface WorldOpts {
   tombstone?: { treeSize: number };
   /** The receipts the member's VTA keeps. */
   receipts?: Record<string, unknown>[];
+  /** What the community answers its n-th `show` (0-based) with, given what it would. */
+  showsAs?(n: number, election: Record<string, unknown>): Record<string, unknown>;
+  /** Whether the list says the member holds a ticket; they do by default. */
+  ticketHeld?: boolean;
+  /** The election the tombstone is of, where it is not the one asked for. */
+  tombstoneOf?: string;
 }
 
 function world(opts: WorldOpts = {}) {
@@ -86,6 +108,7 @@ function world(opts: WorldOpts = {}) {
   const toBox: Record<string, unknown>[] = [];
   const slept: number[] = [];
   let cast: Record<string, unknown> | undefined;
+  let shows = 0;
   const head = (treeSize: number) => ({
     head: { electionId: "agm-2027", treeSize, rootHash: "zRoot", issuedAt: "2026-11-10T00:00:05Z" },
     document: { type: `${T}voting/board/head/0.1#response`, issuer: box.did, payload: { head: { treeSize } } },
@@ -97,7 +120,7 @@ function world(opts: WorldOpts = {}) {
     ? {
         ...shown,
         manifest: { ...manifest, roll: { rule: "credential", memberOf: opts.memberOf } },
-        disclosure: { rollCredential: { memberOf: opts.memberOf, memberOfKind: "memberParty", presenterDisclosed: true } },
+        disclosure: { ...disclosure, rollCredential: { memberOf: opts.memberOf, memberOfKind: "memberParty", presenterDisclosed: true } },
       }
     : closed;
 
@@ -120,7 +143,7 @@ function world(opts: WorldOpts = {}) {
           if (opts.registerFails) throw new Error(opts.registerFails);
           return {
             electionId: "agm-2027",
-            manifestDigest: DIGEST,
+            manifestDigest: await documentDigest(p.manifest),
             request: {},
             ticketDocument: memberDoc(`${T}vtc/elections/tickets/issue/0.3`, {
               electionId: "agm-2027",
@@ -158,6 +181,11 @@ function world(opts: WorldOpts = {}) {
       }
       throw new Error(`unexpected ${envelope.type}`);
     },
+  };
+
+  const answered = async () => {
+    const honest = { ...election, manifestDigest: await documentDigest(election.manifest) };
+    return opts.showsAs?.(shows++, honest) ?? honest;
   };
 
   const fetch = async (url: string, init: RequestInit) => {
@@ -208,11 +236,11 @@ function world(opts: WorldOpts = {}) {
       return new Response(JSON.stringify(err), { status: 400 });
     }
     const payload = type.endsWith("tombstones/show/0.1")
-      ? { electionId: "agm-2027", manifestDigest: DIGEST, ballotBox: box.did, checkpoints: [head(opts.tombstone?.treeSize ?? 1)], deletedAt: "2026-11-12T00:00:00Z" }
+      ? { electionId: opts.tombstoneOf ?? "agm-2027", manifestDigest: DIGEST, ballotBox: box.did, checkpoints: [head(opts.tombstone?.treeSize ?? 1)], deletedAt: "2026-11-12T00:00:00Z" }
       : type.endsWith("list/0.5")
-      ? { elections: [{ electionId: "agm-2027", state: "voting", ticketHeld: true }] }
+      ? { elections: [{ electionId: "agm-2027", state: "voting", ticketHeld: opts.ticketHeld ?? true }] }
       : type.endsWith("show/0.6")
-        ? election
+        ? await answered()
         : { electionId: "agm-2027", label: "voter/agm-2027", preCredential: "zPre", ext: { "org.example": { x: 1 } } };
     const res = {
       id: crypto.randomUUID(),
@@ -257,7 +285,7 @@ test("a list is read as the member, through their VTA, from the context their id
 
 test("a ticket: register as the member, the community issues it, the VTA accepts the answer without its ext", async () => {
   const w = world();
-  const got = await runElectionsPageOp(w.deps, VTA, { op: "takeTicket", hostDid: VTC, member: MEMBER, electionId: "agm-2027" });
+  const got = await runElectionsPageOp(w.deps, VTA, { op: "takeTicket", hostDid: VTC, member: MEMBER, electionId: "agm-2027", agreed: AGREED });
   assert.deepEqual(got, { taken: true });
   assert.deepEqual(
     w.vtaAsked.map((a) => a.type.slice(T.length)),
@@ -270,7 +298,7 @@ test("a ticket: register as the member, the community issues it, the VTA accepts
 test("a ticket the agent already holds is not taken again", async () => {
   const w = world({ registerFails: "vta/pcs/voter/register:ticketHeld" });
   assert.deepEqual(
-    await runElectionsPageOp(w.deps, VTA, { op: "takeTicket", hostDid: VTC, member: MEMBER, electionId: "agm-2027" }),
+    await runElectionsPageOp(w.deps, VTA, { op: "takeTicket", hostDid: VTC, member: MEMBER, electionId: "agm-2027", agreed: AGREED }),
     { taken: false },
   );
   assert.equal(w.toCommunity.length, 1, "only the read reached the community");
@@ -378,6 +406,7 @@ test("vti_vot_025: under a credential roll the claim presents the member's crede
     member: MEMBER,
     electionId: "agm-2027",
     presentFor: PARTY,
+    agreed: PARTY_AGREED,
   });
   assert.deepEqual(got, { taken: true });
   const query = w.vtaAsked.find((a) => a.type === `${T}vault/credentials/query/0.1`)!;
@@ -390,7 +419,7 @@ test("vti_vot_025: under a credential roll the claim presents the member's crede
 test("vti_vot_016: a credential roll the member did not choose to present for is refused before anything is presented", async () => {
   const w = world({ memberOf: PARTY, vault: [VMC] });
   await assert.rejects(
-    runElectionsPageOp(w.deps, VTA, { op: "takeTicket", hostDid: VTC, member: MEMBER, electionId: "agm-2027" }),
+    runElectionsPageOp(w.deps, VTA, { op: "takeTicket", hostDid: VTC, member: MEMBER, electionId: "agm-2027", agreed: PARTY_AGREED }),
     /changed whose membership/,
   );
   assert.equal(w.vtaAsked.some((a) => a.type === `${T}vta/pcs/voter/register/0.5`), false);
@@ -400,7 +429,7 @@ test("vti_vot_016: a credential roll the member did not choose to present for is
 test("a member holding no credential from the roll's party is told so, and nothing is registered", async () => {
   const w = world({ memberOf: PARTY, vault: [{ ...VMC, issuerDid: "did:webvh:QmElse:else.example" }] });
   await assert.rejects(
-    runElectionsPageOp(w.deps, VTA, { op: "takeTicket", hostDid: VTC, member: MEMBER, electionId: "agm-2027", presentFor: PARTY }),
+    runElectionsPageOp(w.deps, VTA, { op: "takeTicket", hostDid: VTC, member: MEMBER, electionId: "agm-2027", presentFor: PARTY, agreed: PARTY_AGREED }),
     /don't hold a membership credential issued by did:webvh:QmParty/,
   );
   assert.equal(w.vtaAsked.some((a) => a.type === `${T}vta/pcs/voter/register/0.5`), false);
@@ -448,6 +477,7 @@ test("vti_vot_018: an indeterminate answer is resent as the same document, with 
     member: MEMBER,
     electionId: "agm-2027",
     presentFor: PARTY,
+    agreed: PARTY_AGREED,
   });
   assert.deepEqual(got, { taken: true });
   assert.equal(w.toCommunity.length, 4, "the read, then the claim three times");
@@ -461,7 +491,7 @@ test("an indeterminate answer that persists is said to be worth trying later, wi
   const refuse = [1, 2, 3, 4].map((at) => ({ at, code: "indeterminate", retryable: true }));
   const w = world({ memberOf: PARTY, vault: [VMC], refuse });
   await assert.rejects(
-    runElectionsPageOp(w.deps, VTA, { op: "takeTicket", hostDid: VTC, member: MEMBER, electionId: "agm-2027", presentFor: PARTY }),
+    runElectionsPageOp(w.deps, VTA, { op: "takeTicket", hostDid: VTC, member: MEMBER, electionId: "agm-2027", presentFor: PARTY, agreed: PARTY_AGREED }),
     (e: Error & { code?: string }) => e.code === "indeterminate" && /Nothing was recorded/.test(e.message),
   );
   assert.equal(w.toCommunity.length, 5, "the read, and the claim sent four times in all");
@@ -566,6 +596,7 @@ test("page code: the community's electionUnknown and indeterminate keep their co
       member: MEMBER,
       electionId: "agm-2027",
       presentFor: PARTY,
+      agreed: PARTY_AGREED,
     }),
   );
   assert.equal(indeterminate.code, "indeterminate");
@@ -586,6 +617,7 @@ test("page code: no credential of the roll's party is membershipNotHeld, a chang
       member: MEMBER,
       electionId: "agm-2027",
       presentFor: PARTY,
+      agreed: PARTY_AGREED,
     }),
   );
   assert.equal(notHeld.code, "membershipNotHeld");
@@ -595,6 +627,7 @@ test("page code: no credential of the roll's party is membershipNotHeld, a chang
       hostDid: VTC,
       member: MEMBER,
       electionId: "agm-2027",
+      agreed: PARTY_AGREED,
     }),
   );
   assert.equal(changed.code, "rollChanged");
@@ -637,5 +670,127 @@ test("vti_vot_053 / vti_brd_009: once the board is deleted, the head comes from 
 test("vti_vot_053: before close nothing is asked of the ballot box", async () => {
   const w = world({ receipts: [receiptOf(7)] });
   await assert.rejects(runElectionsPageOp(w.deps, VTA, CHECK), /not closed/);
+  assert.equal(w.toBox.length, 0);
+});
+
+// ── The manifest read is the one its digest names (VTI-VOT-012) ─────────────
+
+/** The background's gates over this module, the member deciding by `decide`. */
+function gatesOver(w: ReturnType<typeof world>, decide: (v: ElectionConsentView) => { approved: boolean; ballot?: unknown; window?: string }) {
+  const views: ElectionConsentView[] = [];
+  const gates = new ElectionsPageGates({
+    active: async () => ({ ok: true, vta: VTA }),
+    offscreen: async (vta, op) => {
+      try {
+        return { ok: true, result: await runElectionsPageOp(w.deps, vta, op) };
+      } catch (e) {
+        return pageFailure(e);
+      }
+    },
+    canReach: async () => true,
+    prompt: async (v) => {
+      views.push(v);
+      return decide(v);
+    },
+    progress: async () => true,
+    ticketTakenAt: async () => undefined,
+    rememberTicket: async () => {},
+    votedAt: async () => undefined,
+    rememberVote: async () => {},
+    disclosedFor: async () => undefined,
+    rememberDisclosure: async () => {},
+    sleep: async () => {},
+    castDelayMs: () => 0,
+    now: () => Date.now(),
+  });
+  return { gates, views };
+}
+
+/** The same answer, its two options' labels the other way round. */
+function relabelled(election: Record<string, unknown>) {
+  const e = structuredClone(election) as typeof shown;
+  const [a, b] = e.manifest.questions[0]!.options as [{ label: string }, { label: string }];
+  [a.label, b.label] = [b.label, a.label];
+  return e as unknown as Record<string, unknown>;
+}
+
+test("vti_vot_012: the ballot window shows no manifest but the one the election's digest names, and nothing else is cast", async () => {
+  const w = world({ showsAs: (n, e) => (n === 0 ? relabelled(e) : e) });
+  const { gates, views } = gatesOver(w, (v) => {
+    if (v.kind !== "ballot") return { approved: true };
+    const options = (v.manifest.questions[0] as { options: { key: string; label?: string }[] }).options;
+    return {
+      approved: true,
+      window: "w",
+      ballot: { electionId: "agm-2027", manifestDigest: v.manifestDigest, answers: [{ question: "chair", choice: [options.find((o) => o.label === "Ana")!.key] }] },
+    };
+  });
+  const res = await gates.handle(PORTAL, { op: "vote", hostDid: VTC, electionId: "agm-2027" });
+  await Promise.all([...gates.casting]);
+  const vote = w.vtaAsked.find((a) => a.type === `${T}vta/pcs/vote/0.4`);
+  assert.equal(vote, undefined, `the member chose Ana, and the agent was asked for ${JSON.stringify(vote?.payload.ballot)}`);
+  assert.equal(w.toBox.length, 0);
+  assert.equal(res.ok, false);
+  assert.deepEqual(views, [], "no ballot window opened");
+});
+
+const of = { hostDid: VTC, member: MEMBER, electionId: "agm-2027" };
+const READS: Record<string, Parameters<typeof runElectionsPageOp>[2]> = {
+  show: { op: "show", ...of },
+  "a ticket": { op: "takeTicket", ...of, agreed: AGREED },
+  "a cast": { op: "castPrepare", ...of, ballot },
+  "a check": { op: "receiptsCheck", ...of, endpoint: BOX_DOOR },
+  "a notified election": { op: "notifiedShow", contextId: "vtc-party", recordId: "hn-0123456789abcdef" },
+};
+/** Answers no read takes, and what each is refused for. */
+const WRONG: Record<string, [(e: Record<string, unknown>) => Promise<Record<string, unknown>>, RegExp]> = {
+  "a digest that is not its manifest's": [async (e) => relabelled(e), /digest is not that of the manifest/],
+  "another election": [async () => stated({ ...manifest, electionId: "agm-2026" }), /another election/],
+  "another community's election": [async () => stated({ ...manifest, community: "did:webvh:QmElse:else.example" }), /another community/],
+  "no manifest": [async ({ manifest: _, ...e }) => e, /no manifest/],
+};
+const stated = async (m: object) => ({ ...shown, manifest: m, manifestDigest: await documentDigest(m) });
+
+for (const [name, op] of Object.entries(READS)) {
+  test(`vti_vot_012: ${name} is refused on an answer that is not the election asked for, under its own digest`, async () => {
+    for (const [what, [wrong, why]] of Object.entries(WRONG)) {
+      const answer = await wrong(shown);
+      const w = world({ showsAs: () => answer, held: [heldElection()], receipts: [receiptOf(7)] });
+      const f = await failureOf(runElectionsPageOp(w.deps, VTA, op));
+      assert.equal(f.code, "electionInvalid", what);
+      assert.match(f.error, why);
+      assert.equal(w.toCommunity.length, 1, `${what}: only the read reached the community`);
+      assert.equal(w.toBox.length, 0, what);
+      assert.equal(w.vtaAsked.some((a) => /register|pcs\/vote\/|receipt/.test(a.type)), false, what);
+    }
+  });
+}
+
+test("vti_vot_012: a ticket and a cast are for the election the member was shown, and no other", async () => {
+  const another = await stated({ ...manifest, title: "Another" });
+  const ticket = world({ showsAs: () => another });
+  assert.equal((await failureOf(runElectionsPageOp(ticket.deps, VTA, READS["a ticket"]!))).code, "manifestMismatch");
+  assert.equal(ticket.vtaAsked.length, 1, "nothing was registered");
+  const cast = world({ showsAs: () => another });
+  await assert.rejects(runElectionsPageOp(cast.deps, VTA, READS["a cast"]!), /changed the election/);
+  assert.equal(cast.vtaAsked.length, 1, "no cast was built");
+});
+
+test("a page's ticket carries the digest of the election its window showed, alone and in a batch", async () => {
+  const another = await stated({ ...manifest, title: "Another" });
+  for (const op of ["takeTicket", "takeTickets"] as const) {
+    const w = world({ ticketHeld: false, showsAs: (n, e) => (n === 0 ? e : another) });
+    const { gates, views } = gatesOver(w, () => ({ approved: true }));
+    const res = await gates.handle(PORTAL, op === "takeTicket" ? { op, hostDid: VTC, electionId: "agm-2027" } : { op, hostDid: VTC, electionIds: ["agm-2027"] });
+    assert.equal(views.length, 1);
+    const code = res.ok ? (res.result as { tickets: { code?: string }[] }).tickets[0]!.code : res.code;
+    assert.equal(code, "manifestMismatch", op);
+    assert.equal(w.vtaAsked.some((a) => a.type === `${T}vta/pcs/voter/register/0.5`), false, op);
+  }
+});
+
+test("a tombstone of another election is not checked against", async () => {
+  const w = world({ tombstone: { treeSize: 9 }, tombstoneOf: "agm-2026", receipts: [receiptOf(7)] });
+  assert.equal((await failureOf(runElectionsPageOp(w.deps, VTA, CHECK))).code, "electionInvalid");
   assert.equal(w.toBox.length, 0);
 });
