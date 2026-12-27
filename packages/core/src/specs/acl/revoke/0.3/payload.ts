@@ -3,7 +3,7 @@
  * Source: https://trusttasks.org/spec/acl/revoke/0.3 (registry bundle)
  */
 
-import type { AclEntry_AclV0_3 as AclEntry, ApproveCapabilityScope, ApproveCapabilityScopeListed, AuthorityScope, AuthorityScopeAll, AuthorityScopeContexts, AuthorityScopeNone, Capability_AclV0_3 as Capability, CapabilityGrant, CapabilityRef, CapabilityScope, CapabilityScopeCeiling, CapabilityScopeListed, CapabilityScopeNone, ContextPath, Ext, KeyScope, KeyScopeAll, KeyScopeListed, KeyScopeNone, Purpose_AclV0_3 as Purpose, Purpose_AclV0_31, Purpose_AclV0_32, PurposeScope, PurposeScopeAny, PurposeScopeListed, ResourceQualifier } from "../../../_shared/components.js";
+import type { AclEntry_AclV0_3 as AclEntry, ApproveCapabilityScope, ApproveCapabilityScopeListed, AuthorityScope, AuthorityScopeAll, AuthorityScopeContexts, AuthorityScopeNone, Capability_AclV0_3 as Capability, CapabilityGrant, CapabilityRef, CapabilityScope, CapabilityScopeCeiling, CapabilityScopeListed, CapabilityScopeNone, ContextPath_AclV0_3 as ContextPath, Ext, KeyScope, KeyScopeAll, KeyScopeListed, KeyScopeNone, Purpose_AclV0_3 as Purpose, Purpose_AclV0_31, Purpose_AclV0_32, PurposeScope, PurposeScopeAny, PurposeScopeListed, ResourceQualifier } from "../../../_shared/components.js";
 
 
 /**

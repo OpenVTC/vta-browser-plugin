@@ -3,7 +3,7 @@
  * Source: https://trusttasks.org/spec/vta/notifications/list/0.1 (registry bundle)
  */
 
-import type { ContextId, Did, Ext, HeldNotification, Kind_NotificationsV0_1 as Kind, Notification, NotificationId, RecordId, State, Status, Subject } from "../../../../_shared/components.js";
+import type { ContextId, Did_NotificationsV0_1 as Did, Ext, HeldNotification, Kind_NotificationsV0_1 as Kind, Notification, NotificationId, RecordId, State, Status, Subject } from "../../../../_shared/components.js";
 
 
 /**

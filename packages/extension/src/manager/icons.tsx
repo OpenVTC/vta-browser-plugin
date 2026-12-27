@@ -43,7 +43,7 @@ import type { CSSProperties } from "react";
 export type IconName =
   // Sections, one per `SectionId`.
   | "contexts" | "keys" | "dids" | "did-templates"
-  | "credentials" | "persona" | "memory" | "app-state" | "rooms" | "notifications" | "calendar" | "findtime" | "events"
+  | "credentials" | "persona" | "memory" | "app-state" | "rooms" | "notifications" | "calendar" | "findtime" | "events" | "payments"
   | "services" | "mediator" | "maintenance" | "audit"
   | "access" | "approvals" | "policy" | "sessions"
   // Attribute families, one per `AttributeFamily`.
@@ -98,6 +98,9 @@ const PATHS: Record<IconName, string> = {
   // A hub with three spokes: a relay, and the accounts whose mail it carries.
   mediator:
     "M10 10.5 6.8 7.3M14 10.5l3.2-3.2M12 14.6v3.4",
+  // A card: the stripe and the number line it never shows.
+  payments:
+    "M3.4 6h17.2v12H3.4zM3.4 10h17.2M6.6 14.6h4",
   maintenance:
     "M20 5.2 16.9 8.3a1.4 1.4 0 0 1-2 0l-.7-.7a1.4 1.4 0 0 1 0-2L17.3 2.5a5.4 5.4 0 0 0-6.6 7.3l-7.1 7.1a2 2 0 0 0 2.8 2.8l7.1-7.1A5.4 5.4 0 0 0 20 5.2z",
   audit:

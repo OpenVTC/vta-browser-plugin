@@ -2098,11 +2098,46 @@ source = "affinidi"
 slug = "payments/community/approvers/enrol/finish"
 version = "0.1"
 type_uri = "https://trust-tasks.affinidi.com/spec/payments/community/approvers/enrol/finish/0.1"
-digest = "sha256:910fb5ff12ca7d227ac2076723a51f9cc9d427d90f270be82a1eec31d94234a9"
+digest = "sha256:e5cf5fbc5e72effb69d1b2c619d672c3b9c61f785fb6403f435f68d8b232c501"
 
 [[task]]
 source = "affinidi"
 slug = "payments/community/approvers/enrol/start"
 version = "0.1"
 type_uri = "https://trust-tasks.affinidi.com/spec/payments/community/approvers/enrol/start/0.1"
-digest = "sha256:7b7ee9647f673efbcffa3b01498586b80e3beab29228da5c820d0b1d2db55ee5"
+digest = "sha256:c5380f25a9011d3cd846fcf582a2ef5b8d9d0fb5f627b6fbbc944ecf60ae96b3"
+
+[[task]]
+source = "affinidi"
+slug = "payments/instruments/authorize"
+version = "0.1"
+type_uri = "https://trust-tasks.affinidi.com/spec/payments/instruments/authorize/0.1"
+digest = "sha256:d6c15ae29a147016f8619eb395607975ce933910286a0379647d0dd6e2110721"
+
+[[task]]
+source = "affinidi"
+slug = "payments/instruments/delete"
+version = "0.1"
+type_uri = "https://trust-tasks.affinidi.com/spec/payments/instruments/delete/0.1"
+digest = "sha256:de1236c000aa9e790f7146c62f95ceab586e2294f7d87e2d67e6a4014cd1025b"
+
+[[task]]
+source = "affinidi"
+slug = "payments/instruments/enrol"
+version = "0.1"
+type_uri = "https://trust-tasks.affinidi.com/spec/payments/instruments/enrol/0.1"
+digest = "sha256:79cf75844bdd74e61e270ca7ea52a17cdb56bfe606fdf56d8df0479d14c96f65"
+
+[[task]]
+source = "affinidi"
+slug = "payments/instruments/list"
+version = "0.1"
+type_uri = "https://trust-tasks.affinidi.com/spec/payments/instruments/list/0.1"
+digest = "sha256:ee30db066c1a29be2e192ede0bc7287528407d958847bf394df300dcdbea2ac2"
+
+[[task]]
+source = "affinidi"
+slug = "payments/providers/status"
+version = "0.1"
+type_uri = "https://trust-tasks.affinidi.com/spec/payments/providers/status/0.1"
+digest = "sha256:e9ae97d84aba12aad1d3a5c526cd93131df4b219d9e333288ce1b20e7f8e2609"

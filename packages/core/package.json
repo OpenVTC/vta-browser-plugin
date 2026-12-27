@@ -137,6 +137,10 @@
       "types": "./dist/calendar/index.d.ts",
       "import": "./dist/calendar/index.js"
     },
+    "./payments": {
+      "types": "./dist/payments/index.d.ts",
+      "import": "./dist/payments/index.js"
+    },
     "./findtime": {
       "types": "./dist/findtime/index.d.ts",
       "import": "./dist/findtime/index.js"

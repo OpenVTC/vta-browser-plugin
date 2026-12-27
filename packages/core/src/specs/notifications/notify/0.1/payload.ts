@@ -3,7 +3,7 @@
  * Source: https://trusttasks.org/spec/notifications/notify/0.1 (registry bundle)
  */
 
-import type { Did, Ext, Kind_NotificationsV0_1 as Kind, Notification, NotificationId, Status, Subject } from "../../../_shared/components.js";
+import type { Did_NotificationsV0_1 as Did, Ext, Kind_NotificationsV0_1 as Kind, Notification, NotificationId, Status, Subject } from "../../../_shared/components.js";
 
 
 /**

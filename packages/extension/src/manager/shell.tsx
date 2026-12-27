@@ -35,6 +35,7 @@ import { NotificationsPane } from "./panes/notifications.js";
 import { CalendarPane } from "./panes/calendar.js";
 import { FindTimePane } from "./panes/findtime.js";
 import { HostedEventsPane } from "./panes/hosted-events.js";
+import { PaymentsPane } from "./panes/payments.js";
 import { CredentialsPane } from "./panes/credentials.js";
 import { MemoryPane } from "./panes/memory.js";
 import { PersonaPane } from "./panes/persona.js";
@@ -60,6 +61,7 @@ export type SectionId =
   | "calendar"
   | "findtime"
   | "events"
+  | "payments"
   | "services"
   | "mediator"
   | "maintenance"
@@ -159,6 +161,9 @@ const ACTS: Act[] = [
       // Events the member hosts and invitations from people, held in the
       // context of the identity they concern.
       { id: "events", label: "Events", icon: "events", contextScoped: true },
+      // Payment accounts are the owner's, across the agent: where one may be
+      // used is its own setting, not this column's.
+      { id: "payments", label: "Payments", icon: "payments", contextScoped: false },
     ],
   },
   {
@@ -588,6 +593,8 @@ export function ManagerShell() {
         return <FindTimePane parties={parties} contextId={selected} />;
       case "events":
         return <HostedEventsPane parties={parties} contextId={selected} />;
+      case "payments":
+        return <PaymentsPane parties={parties} contexts={contexts.records.map((r) => r.id)} />;
       case "services":
         return <ServicesPane parties={parties} authority={vta.authority} />;
       case "mediator":

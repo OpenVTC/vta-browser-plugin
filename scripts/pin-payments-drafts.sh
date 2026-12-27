@@ -24,6 +24,11 @@ trust-tasks registry build --specs "$specs" \
 tasks=(
   payments/community/approvers/enrol/start/0.1
   payments/community/approvers/enrol/finish/0.1
+  payments/providers/status/0.1
+  payments/instruments/list/0.1
+  payments/instruments/enrol/0.1
+  payments/instruments/authorize/0.1
+  payments/instruments/delete/0.1
 )
 for t in "${tasks[@]}"; do trust-tasks -C . remove "affinidi:$t" >/dev/null 2>&1 || true; done
 trust-tasks -C . add "${tasks[@]/#/affinidi:}"

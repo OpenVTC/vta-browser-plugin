@@ -156,11 +156,19 @@ export type ContextId = string;
 /**
  * Opaque identifier of one of the maintainer's contexts, compared by the maintainer's own ancestry predicate. Its grammar is the maintainer's.
  */
-export type ContextPath = string;
+export type ContextPath_AclV0_3 = string;
+/**
+ * A context of the Wallet, as a path of identifiers separated by `/`.
+ */
+export type ContextPath_AffinidiPaymentsV0_1 = string;
 /**
  * Stable identifier for an issued credential — the handle for revocation and audit. Opaque to the holder: it MUST be echoed verbatim when revoking and MUST NOT be parsed.
  */
 export type CredentialId = string;
+/**
+ * A currency code in upper case: an ISO 4217 code, or an asset code of three to eight characters.
+ */
+export type Currency = string;
 /**
  * The root of the room's record tree — a host's commitment to *which records the room holds*, as distinct from what any one of them says.
  *
@@ -201,10 +209,6 @@ export type DeviceAttestation =
   | NitroEnclave
   | NoAttestation;
 /**
- * A DID.
- */
-export type Did = string;
-/**
  * The DID class an identity was created in (VTI specification, DID classes, VTI-KEY-190 – 193), fixed for its life. `relationship`: an identifier for one relationship, one community or one trust context. `persona`: a person's own identity. `service`: the durable identity of a node or a service.
  */
 export type DidClass = "relationship" | "persona" | "service";
@@ -212,6 +216,14 @@ export type DidClass = "relationship" | "persona" | "service";
  * The DID method an identity uses, as the method profile that governs it is named: `webvh` for a did:webvh identity, `scid:vh` for the did:scid:vh:1 form of one, `webs` for did:webs. Deliberately a pattern and not an enumeration: a method is added by publishing its profile under method-profiles/, never by changing this schema. A VTA MUST refuse a method it holds no profile for, or whose profile declares it ineligible, with `vta/dids:methodNotEligible`.
  */
 export type DidMethodName = string;
+/**
+ * A decentralized identifier.
+ */
+export type Did_AffinidiPaymentsV0_1 = string;
+/**
+ * A DID.
+ */
+export type Did_NotificationsV0_1 = string;
 /**
  * A cryptographic digest as a multibase-encoded multihash — the encoding the W3C Verifiable Credentials Data Model 2.0 defines for `digestMultibase`, and the one `did:webvh` uses for its SCID and entry hashes.
  *
@@ -432,6 +444,10 @@ export type HeadVersion = number;
  */
 export type Instant = string;
 /**
+ * The Wallet's identifier for a payment instrument. Opaque.
+ */
+export type InstrumentId = string;
+/**
  * Who may ask the community to introduce them to this member. `anyone`: any active member who can find the entry. `groups`: only members who share a community group with them. `connections`: only members holding an attributed, in-force verified relationship with them. `off`: nobody. A refused introduction is never reported to its sender.
  */
 export type Introductions = "anyone" | "groups" | "connections" | "off";
@@ -543,6 +559,10 @@ export type MemberStateV2 = "offered" | "admitted" | "suspended" | "removed";
  * @maxItems 64
  */
 export type MerklePath = DigestMultibase[];
+/**
+ * An amount in the currency's smallest unit (cents for USD). Never a decimal.
+ */
+export type MinorUnits = number;
 /**
  * A binary value, multibase base58btc over the suite's canonical (compressed) encoding.
  */
@@ -894,6 +914,10 @@ export type Question = ChoiceQuestion | RankingQuestion | ScoreQuestion | TextQu
  */
 export type Queue = "receive" | "send";
 /**
+ * A rail's identifier, in reverse-domain form. A rail is one way of turning an instrument into a credential a seller accepts; the identifier names an adapter, and no schema in this family names a provider.
+ */
+export type RailId = string;
+/**
  * What kind of claim a record is, as its author states it. OPTIONAL wherever it appears; absent means the author did not say, and a reader shows it as unstated rather than assuming any of these.
  *
  *   - `declared` — the author's own statement: a decision, a preference, an intention, a commitment. True because the author says so, and only as far as the author speaks for it.
@@ -1132,7 +1156,7 @@ export type SigningScope =
 /**
  * A single binding target for a vault entry. Tagged union over the discriminator `kind`. A VaultEntry's `targets` array MAY mix any number of these.
  */
-export type SiteTarget = WebOrigin_VaultV0_2 | Did_VaultV0_2 | IosApp_VaultV0_2 | AndroidApp_VaultV0_2;
+export type SiteTarget = WebOrigin | Did | IosApp | AndroidApp;
 /**
  * A role a profile entry plays within its profile, so a consumer can find it without guessing from its claim type. A profile MAY hold several entries of one type — a legal name and a display name, two phone numbers — and only a slot says which answers a given question. Unique within a profile.
  *
@@ -1743,7 +1767,7 @@ export interface AclScope {
    * @minItems 1
    * @maxItems 1
    */
-  contexts: [ContextPath];
+  contexts: [ContextPath_AclV0_3];
   /**
    * The entry's role, in the VTA's own role vocabulary: a ceiling on the capabilities, as in the ACL family. Chosen by the approver; the VTA refuses a role it does not allow for an enrolled client or the approver could not confer.
    */
@@ -1844,6 +1868,157 @@ export interface AppStateRecord {
    * When the record was deleted. Present only when `deleted` is true; equal to `updatedAt` for a tombstone the maintainer has not since rewritten.
    */
   deletedAt?: string;
+}
+/**
+ * When the owner's approval needs a proof of user verification, by currency. A currency with no line always needs it.
+ */
+export interface ApprovalPolicy {
+  /**
+   * One line per currency. A currency MUST NOT appear twice.
+   *
+   * @minItems 0
+   * @maxItems 16
+   */
+  lines:
+    | []
+    | [ApprovalRule]
+    | [ApprovalRule, ApprovalRule]
+    | [ApprovalRule, ApprovalRule, ApprovalRule]
+    | [ApprovalRule, ApprovalRule, ApprovalRule, ApprovalRule]
+    | [ApprovalRule, ApprovalRule, ApprovalRule, ApprovalRule, ApprovalRule]
+    | [ApprovalRule, ApprovalRule, ApprovalRule, ApprovalRule, ApprovalRule, ApprovalRule]
+    | [ApprovalRule, ApprovalRule, ApprovalRule, ApprovalRule, ApprovalRule, ApprovalRule, ApprovalRule]
+    | [ApprovalRule, ApprovalRule, ApprovalRule, ApprovalRule, ApprovalRule, ApprovalRule, ApprovalRule, ApprovalRule]
+    | [
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule
+      ]
+    | [
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule
+      ]
+    | [
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule
+      ]
+    | [
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule
+      ]
+    | [
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule
+      ]
+    | [
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule
+      ]
+    | [
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule
+      ]
+    | [
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule,
+        ApprovalRule
+      ];
+}
+/**
+ * When the owner's approval of a payment in one currency must carry a proof that the owner was verified on their device (a biometric, a passkey or a PIN), beyond the device's signature.
+ */
+export interface ApprovalRule {
+  currency: Currency;
+  /**
+   * `always`: every approval needs the proof. `above`: an approval of a payment of more than `amount` needs it. `never`: the device's signature is enough.
+   */
+  proof: "always" | "above" | "never";
+  /**
+   * The amount, in minor units, above which the proof is needed. REQUIRED when `proof` is `above`; MUST be absent otherwise.
+   */
+  amount?: MinorUnits;
 }
 /**
  * Exactly the listed capabilities, intersected with the role's approve ceiling where the maintainer's roles define one.
@@ -2089,7 +2264,7 @@ export interface AuthorityScopeContexts {
    *
    * @minItems 1
    */
-  contexts: [ContextPath, ...ContextPath[]];
+  contexts: [ContextPath_AclV0_3, ...ContextPath_AclV0_3[]];
 }
 /**
  * No authority on this axis. Stated, not implied: `none` is how an entry says it may not act (a least-privilege approver) or may not approve.
@@ -4202,6 +4377,37 @@ export interface ForgeAccount {
   login: string;
 }
 /**
+ * Who stopped an instrument with `payments/freeze`, when, and the reason they gave. Shown to the instrument's owner only.
+ */
+export interface FreezeMark {
+  /**
+   * The party that froze it.
+   */
+  by: Did_AffinidiPaymentsV0_1;
+  /**
+   * When.
+   */
+  at: Instant;
+  /**
+   * The reason given, if one was.
+   */
+  reason?: string;
+}
+/**
+ * How a community instrument is governed. Its governors are the administrators who may act in the context its scope names (for a `vta` scope, the Wallet's unrestricted administrators), read when each request arrives. One administrator decides alone, as an owner does. Two or more need `approvals` of them for a change that starts or widens spending; any one of them may stop.
+ */
+export interface Governance {
+  kind: "administrators";
+  /**
+   * Distinct administrators a change that starts or widens spending needs when there are two or more, the one asking included. Absent means 2. With fewer administrators than this, every one of them.
+   */
+  approvals?: number;
+  /**
+   * Distinct administrators a payment waiting for approval needs. Absent means 1. With fewer administrators than this, every one of them.
+   */
+  paymentApprovals?: number;
+}
+/**
  * Present when the community has groups. A member of a group holds a credential, issued by the group's own identifier, that evidences their membership, and can present it outside the community — which is why an applicant is told.
  */
 export interface GroupDisclosure {
@@ -4219,17 +4425,22 @@ export interface HeldNotification {
   /**
    * The principal's DID the notification, or the relay that delivered it, was addressed to.
    */
-  addressee: Did;
+  addressee: Did_NotificationsV0_1;
   /**
    * The issuer of the notifications/notify document: who said the thing exists.
    */
-  originator: Did;
+  originator: Did_NotificationsV0_1;
   /**
    * The relayers the held revision passed through, in the order they relayed it: the first is the notification's own addressee, the last the relayer that delivered it to `addressee`. Empty for a notification the originator sent to `addressee` directly. The acceptance policy counted the last one (VTI-NTF-031).
    *
    * @maxItems 4
    */
-  relayedBy: [] | [Did] | [Did, Did] | [Did, Did, Did] | [Did, Did, Did, Did];
+  relayedBy:
+    | []
+    | [Did_NotificationsV0_1]
+    | [Did_NotificationsV0_1, Did_NotificationsV0_1]
+    | [Did_NotificationsV0_1, Did_NotificationsV0_1, Did_NotificationsV0_1]
+    | [Did_NotificationsV0_1, Did_NotificationsV0_1, Did_NotificationsV0_1, Did_NotificationsV0_1];
   /**
    * The notification's members at the revision held.
    */
@@ -4263,6 +4474,101 @@ export interface HpkeArmoredEnvelope {
    * Producer-assertion mode per the sealed-transfer framework. `didSigned` = Ed25519 signature by issuer; `attested` = TEE attestation quote (e.g. Nitro); `pinnedOnly` = OOB SHA-256 digest only (dev/test, NOT for production).
    */
   producerAssertion?: "didSigned" | "attested" | "pinnedOnly";
+}
+/**
+ * A payment instrument as the Wallet describes it. It carries no card number: at most a brand and the last four digits.
+ */
+export interface Instrument {
+  instrumentId: InstrumentId;
+  /**
+   * What the instrument is.
+   */
+  kind: "ownerCard" | "issuedCard" | "stablecoinAccount";
+  /**
+   * The owner: the only party that may change the instrument, and the party answerable for what is paid with it.
+   */
+  owner: Did_AffinidiPaymentsV0_1;
+  /**
+   * The owner's name for it.
+   */
+  label: string;
+  /**
+   * The card brand, as the provider names it.
+   */
+  brand?: string;
+  /**
+   * The last four digits of the card. Exactly four; never more.
+   */
+  lastFour?: string;
+  scope: Scope_AffinidiPaymentsV0_1;
+  /**
+   * `pending`: enrolment is not finished. `active`: usable. `suspended`: stopped by the owner. `frozen`: stopped by the Wallet or the provider. `removed`: deleted; kept for history.
+   */
+  status: "pending" | "active" | "suspended" | "frozen" | "removed";
+  /**
+   * The rails the instrument is enrolled on.
+   *
+   * @maxItems 16
+   */
+  rails:
+    | []
+    | [RailId]
+    | [RailId, RailId]
+    | [RailId, RailId, RailId]
+    | [RailId, RailId, RailId, RailId]
+    | [RailId, RailId, RailId, RailId, RailId]
+    | [RailId, RailId, RailId, RailId, RailId, RailId]
+    | [RailId, RailId, RailId, RailId, RailId, RailId, RailId]
+    | [RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId]
+    | [RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId]
+    | [RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId]
+    | [RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId]
+    | [RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId]
+    | [RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId]
+    | [RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId, RailId]
+    | [
+        RailId,
+        RailId,
+        RailId,
+        RailId,
+        RailId,
+        RailId,
+        RailId,
+        RailId,
+        RailId,
+        RailId,
+        RailId,
+        RailId,
+        RailId,
+        RailId,
+        RailId
+      ]
+    | [
+        RailId,
+        RailId,
+        RailId,
+        RailId,
+        RailId,
+        RailId,
+        RailId,
+        RailId,
+        RailId,
+        RailId,
+        RailId,
+        RailId,
+        RailId,
+        RailId,
+        RailId,
+        RailId
+      ];
+  /**
+   * Present, to the owner only, while a freeze stands: on a `frozen` instrument, and on a `suspended` one that was frozen while suspended and will be `frozen` when resumed.
+   */
+  freeze?: FreezeMark;
+  /**
+   * Present on a community instrument: its scope's administrators decide in place of a single owner. Absent, the owner decides alone.
+   */
+  governance?: Governance;
 }
 /**
  * The members of an issuance receipt, deliberately left **open** so a consuming specification can `$ref` it under `allOf` and add its own, then close the result with `unevaluatedProperties: false`.
@@ -4366,6 +4672,19 @@ export interface KeyScopeListed {
  */
 export interface KeyScopeNone {
   scope: "none";
+}
+/**
+ * The limits for one currency. Every limit is REQUIRED: there is no unlimited. Windows are calendar windows in UTC; a week starts on Monday.
+ */
+export interface Limits {
+  currency: Currency;
+  /**
+   * The most one payment may be, in minor units.
+   */
+  perPayment: MinorUnits;
+  day: WindowLimit;
+  week: WindowLimit;
+  month: WindowLimit;
 }
 /**
  * The community's listing settings. `defaultListing`: the listing a new card starts with (default `listed`). There is no floor: every member may always choose `hidden`, and a community cannot hold an entry above its member's choice. Raising `defaultListing` affects new cards only.
@@ -4783,7 +5102,7 @@ export interface Notification {
   /**
    * The DID whose holders or members the thing concerns — for an election under a credential roll, the DID the roll names (`roll.memberOf`); otherwise the community's own. It says whom the thing is for, not that the recipient is one of them: a recipient may be the audience itself, or a party the audience relayed the notification to.
    */
-  audience: Did;
+  audience: Did_NotificationsV0_1;
   status: Status;
   /**
    * Whether the addressee may relay this notification to the parties it stands for (notifications/relay). The originator states it explicitly; an addressee MUST NOT relay a notification whose `relayable` is false, or whose kind may not be relayed (VTI-NTF-041).
@@ -4968,6 +5287,68 @@ export interface Place {
    * Directions, a door code. Plain text.
    */
   description?: string;
+}
+/**
+ * Limits by currency. A currency with no line cannot be spent at all.
+ */
+export interface Policy {
+  /**
+   * One line per currency. A currency MUST NOT appear twice.
+   *
+   * @minItems 0
+   * @maxItems 16
+   */
+  lines:
+    | []
+    | [Limits]
+    | [Limits, Limits]
+    | [Limits, Limits, Limits]
+    | [Limits, Limits, Limits, Limits]
+    | [Limits, Limits, Limits, Limits, Limits]
+    | [Limits, Limits, Limits, Limits, Limits, Limits]
+    | [Limits, Limits, Limits, Limits, Limits, Limits, Limits]
+    | [Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits]
+    | [Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits]
+    | [Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits]
+    | [Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits]
+    | [Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits]
+    | [Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits]
+    | [Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits, Limits]
+    | [
+        Limits,
+        Limits,
+        Limits,
+        Limits,
+        Limits,
+        Limits,
+        Limits,
+        Limits,
+        Limits,
+        Limits,
+        Limits,
+        Limits,
+        Limits,
+        Limits,
+        Limits
+      ]
+    | [
+        Limits,
+        Limits,
+        Limits,
+        Limits,
+        Limits,
+        Limits,
+        Limits,
+        Limits,
+        Limits,
+        Limits,
+        Limits,
+        Limits,
+        Limits,
+        Limits,
+        Limits,
+        Limits
+      ];
 }
 export interface PolicyModule {
   id: string;
@@ -5282,6 +5663,95 @@ export interface QueueSummary {
   accountType?: AccountType;
   receive: QueueDepth;
   send: QueueDepth;
+}
+/**
+ * One rail a Wallet is set up with, and whether it can be used now.
+ */
+export interface RailStatus {
+  rail: RailId;
+  /**
+   * Whether the rail can enrol and pay now.
+   */
+  ready: boolean;
+  /**
+   * Why the rail is not ready, in the Wallet's words, for whoever runs it. Never a secret. Absent when it is ready.
+   */
+  detail?: string;
+  /**
+   * Whether the rail is set to its provider's test mode, where no money moves. Absent for a rail that has no such mode.
+   */
+  testMode?: boolean;
+  /**
+   * How an owner enrols a payment method on it.
+   */
+  enrolment: "hostedPage" | "accountLink" | "onChainGrant";
+  /**
+   * The kinds of credential it issues.
+   *
+   * @maxItems 8
+   */
+  credentialKinds:
+    | []
+    | ["sharedPaymentToken" | "networkToken" | "stablecoinAuthorization"]
+    | [
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization"
+      ]
+    | [
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization"
+      ]
+    | [
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization"
+      ]
+    | [
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization"
+      ]
+    | [
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization"
+      ]
+    | [
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization"
+      ]
+    | [
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization",
+        "sharedPaymentToken" | "networkToken" | "stablecoinAuthorization"
+      ];
+  /**
+   * The currencies it pays in.
+   *
+   * @maxItems 64
+   */
+  currencies: Currency[];
+  /**
+   * Whether its provider asks the owner to confirm each payment itself.
+   */
+  promptsOwnerEachPayment: boolean;
 }
 /**
  * What the agent checked on the member's behalf, and what it found.
@@ -6333,6 +6803,16 @@ export interface ScopeLimits {
    */
   maxBytes?: number;
 }
+/**
+ * Where an instrument may be used. `vta`: anywhere in the Wallet. `context`: in the one context at `path`. `contextTree`: in that context and every context beneath it. `path` is REQUIRED for `context` and `contextTree` and MUST be absent for `vta`.
+ */
+export interface Scope_AffinidiPaymentsV0_1 {
+  /**
+   * The kind of scope.
+   */
+  kind: "vta" | "context" | "contextTree";
+  path?: ContextPath_AffinidiPaymentsV0_1;
+}
 export interface Builtin_VtaV0_7 {
   type: "builtin";
 }
@@ -6533,21 +7013,21 @@ export interface Session_AuthV0_3 {
  * A whole Trust Task request document — `id`, `type`, `issuer`, `payload` and every other member, `proof` included — exactly as the ballot box received it, never re-serialised: its proof is taken over its members, and a re-serialised copy does not reliably reproduce them. Typed as an open object so every member survives; CONVENTIONS §9.6 gives the checks that make it a trustee's step.
  */
 export interface SignedRequest {}
-export interface WebOrigin_VaultV0_2 {
+export interface WebOrigin {
   kind: "webOrigin";
   /**
    * Web origin per RFC 6454 (scheme + host + optional port), e.g. "https://github.com". Compared by exact string equality after canonicalisation (lowercase host, default port elided). Consumers wanting subdomain coverage SHOULD add multiple targets, not encode a wildcard.
    */
   origin: string;
 }
-export interface Did_VaultV0_2 {
+export interface Did {
   kind: "did";
   /**
    * DID identifying the relying party (e.g. did:web:rp.example). The vault maintainer is responsible for any DID resolution required to act on this entry.
    */
   did: string;
 }
-export interface IosApp_VaultV0_2 {
+export interface IosApp {
   kind: "iosApp";
   /**
    * iOS bundle identifier in reverse-DNS form (e.g. "com.github.stwalkerster.codehub"). Compared by exact string equality. Matches when an iOS Companion identifies the requesting app via its bundle id (typically via the OS Credential Manager integration).
@@ -6558,7 +7038,7 @@ export interface IosApp_VaultV0_2 {
    */
   teamId?: string;
 }
-export interface AndroidApp_VaultV0_2 {
+export interface AndroidApp {
   kind: "androidApp";
   /**
    * Android package name in reverse-DNS form (e.g. "com.github.android").
@@ -6602,7 +7082,7 @@ export interface Subject {
   /**
    * The DID of the party holding the thing — for an election, the community. The party a recipient sends `openWith` to.
    */
-  heldBy: Did;
+  heldBy: Did_NotificationsV0_1;
   /**
    * The thing's identifier at `heldBy`, in the form the `openWith` task takes it — for an election, its `electionId`.
    */
@@ -7977,6 +8457,19 @@ export interface When {
    * An all-day event. Absent means false.
    */
   showWithoutTime?: boolean;
+}
+/**
+ * What may be spent in one window.
+ */
+export interface WindowLimit {
+  /**
+   * The most that may be spent in the window, in minor units.
+   */
+  amount: MinorUnits;
+  /**
+   * The most payments in the window.
+   */
+  count: number;
 }
 /**
  * The outcome of one write within a `vta/app-state/put-many` batch. Per-record rather than per-batch, because the default batch mode applies each write on its own merits: a caller flushing ten unrelated edits needs to know which one conflicted, not merely that something did.

@@ -148,12 +148,13 @@ export function busyChoice(enabled: boolean, calendars: string[], contextIds: st
  *  (`chrome.identity.launchWebAuthFlow`, interactive). */
 export type LaunchWebAuthFlow = (url: string) => Promise<string>;
 
-/** The `chrome.identity` the console uses, or null where the API is absent. */
-export function chromeIdentity(): { redirectUri: string; launch: LaunchWebAuthFlow } | null {
+/** The `chrome.identity` the console uses, or null where the API is absent.
+ *  `path` names the flow: calendars and payment accounts each return to one. */
+export function chromeIdentity(path: "connectors" | "payments" = "connectors"): { redirectUri: string; launch: LaunchWebAuthFlow } | null {
   const identity = (globalThis as { chrome?: { identity?: typeof chrome.identity } }).chrome?.identity;
   if (!identity?.launchWebAuthFlow || !identity.getRedirectURL) return null;
   return {
-    redirectUri: identity.getRedirectURL("connectors"),
+    redirectUri: identity.getRedirectURL(path),
     launch: async (url) => {
       const to = await identity.launchWebAuthFlow({ url, interactive: true });
       if (!to) throw new Error("The sign-in window closed without an answer.");

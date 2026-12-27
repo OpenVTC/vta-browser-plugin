@@ -3,7 +3,7 @@
  * Source: https://trusttasks.org/spec/auth/oob/grant/0.5 (registry bundle)
  */
 
-import type { AclScope, Capability_AclV0_3 as Capability, CapabilityGrant, CapabilityScope, CapabilityScopeCeiling, CapabilityScopeListed, CapabilityScopeNone, Companion, ConsumerKind, ContextPath, DigestMultibase, KeyScope, KeyScopeAll, KeyScopeListed, KeyScopeNone, OobKey, OobPurpose, Origin_AuthOobV0_2 as Origin, Purpose_AclV0_3 as Purpose, Purpose_AclV0_31, Purpose_AclV0_32, PurposeScope, PurposeScopeAny, PurposeScopeListed, RequestId, ResourceQualifier, Service, SigningScope, TaskFamily } from "../../../../_shared/components.js";
+import type { AclScope, Capability_AclV0_3 as Capability, CapabilityGrant, CapabilityScope, CapabilityScopeCeiling, CapabilityScopeListed, CapabilityScopeNone, Companion, ConsumerKind, ContextPath_AclV0_3 as ContextPath, DigestMultibase, KeyScope, KeyScopeAll, KeyScopeListed, KeyScopeNone, OobKey, OobPurpose, Origin_AuthOobV0_2 as Origin, Purpose_AclV0_3 as Purpose, Purpose_AclV0_31, Purpose_AclV0_32, PurposeScope, PurposeScopeAny, PurposeScopeListed, RequestId, ResourceQualifier, Service, SigningScope, TaskFamily } from "../../../../_shared/components.js";
 
 
 /**

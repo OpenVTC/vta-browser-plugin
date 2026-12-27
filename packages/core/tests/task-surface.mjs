@@ -43,6 +43,11 @@ const MEDIATOR_SERVED =
   "affinidi-messaging-mediator about itself (trust_tasks.rs served_tasks!). The VTA " +
   "is not the counterparty.";
 
+const PAYMENTS_BRANCH =
+  "The owner's payment instruments at their own VTA (payments/index.ts). vta-sdk serves the " +
+  "draft payments/* family only on VTI's payments branch; this snapshot is of a release. Drop " +
+  "this entry when the family is in a released vta-sdk and the snapshot is resynced.";
+
 const NOT_IN_SDK = [
   {
     prefix: "https://trust-tasks.affinidi.com/spec/payments/community/approvers/enrol/",
@@ -51,6 +56,26 @@ const NOT_IN_SDK = [
       "enrol/start and enrol/finish go to the community's VTC, signed as the member through " +
       "vault/sign-trust-task. The VTC, not the VTA, is the counterparty, so vta-sdk carries no " +
       "constant for them. They are the draft payments/* family (authority trust-tasks.affinidi.com).",
+  },
+  {
+    prefix: "https://trust-tasks.affinidi.com/spec/payments/providers/status/",
+    why: PAYMENTS_BRANCH,
+  },
+  {
+    prefix: "https://trust-tasks.affinidi.com/spec/payments/instruments/list/",
+    why: PAYMENTS_BRANCH,
+  },
+  {
+    prefix: "https://trust-tasks.affinidi.com/spec/payments/instruments/enrol/",
+    why: PAYMENTS_BRANCH,
+  },
+  {
+    prefix: "https://trust-tasks.affinidi.com/spec/payments/instruments/authorize/",
+    why: PAYMENTS_BRANCH,
+  },
+  {
+    prefix: "https://trust-tasks.affinidi.com/spec/payments/instruments/delete/",
+    why: PAYMENTS_BRANCH,
   },
   {
     prefix: "https://trusttasks.org/spec/vtc/directory/",

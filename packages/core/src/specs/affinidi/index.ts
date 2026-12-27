@@ -3,3 +3,8 @@
 // Tasks locked from the third-party source "affinidi" (SPEC §6.5).
 export * as PaymentsCommunityApproversEnrolFinish_v0_1 from "./payments/community/approvers/enrol/finish/0.1/payload.js";
 export * as PaymentsCommunityApproversEnrolStart_v0_1 from "./payments/community/approvers/enrol/start/0.1/payload.js";
+export * as PaymentsInstrumentsAuthorize_v0_1 from "./payments/instruments/authorize/0.1/payload.js";
+export * as PaymentsInstrumentsDelete_v0_1 from "./payments/instruments/delete/0.1/payload.js";
+export * as PaymentsInstrumentsEnrol_v0_1 from "./payments/instruments/enrol/0.1/payload.js";
+export * as PaymentsInstrumentsList_v0_1 from "./payments/instruments/list/0.1/payload.js";
+export * as PaymentsProvidersStatus_v0_1 from "./payments/providers/status/0.1/payload.js";
