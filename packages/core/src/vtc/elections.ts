@@ -31,6 +31,8 @@ import type { TrustTaskSender } from "../vta/channel.js";
 import { isTrustTaskErrorType } from "../vta/protocol.js";
 import { buildTrustTask, verifyTrustTaskReply } from "../vta/trust-task.js";
 
+import { shownCode, shownName } from "./shown-text.js";
+
 import type { Answer, Ballot, Manifest, Question } from "../specs/_shared/components.js";
 import type { ElectionListItem } from "../specs/vtc/elections/list/0.5/payload.js";
 import type { VTCElectionsShowResponsePayload } from "../specs/vtc/elections/show/0.6/payload.js";
@@ -368,7 +370,7 @@ export async function fetchInclusion(
   }
   if (isTrustTaskErrorType(doc.type as string | undefined)) {
     const code = String((doc.payload as { code?: unknown } | undefined)?.code ?? "taskFailed");
-    throw new Error(`The ballot box would not show where your vote is on its board (${code}).`);
+    throw new Error(`The ballot box would not show where your vote is on its board (${shownCode(code)}).`);
   }
   if (!res.ok) throw new Error(`The ballot box answered ${res.status}.`);
   if (doc.threadId !== request.id) throw new Error("The ballot box's answer is for another request.");
@@ -447,17 +449,20 @@ export function membershipCredentialFor(held: readonly HeldCredential[], memberO
   return usable.reduce((best, c) => (until(c) > until(best) ? c : best)).id;
 }
 
-/** How the party a roll names is spoken of to the member: always by the DID the
- *  manifest names, whose credential is the one presented, with what the
- *  community calls it marked as the community's word. */
+/** How the party a roll names is spoken of to the member: by the DID the manifest
+ *  names, whose credential is the one presented. What the community calls it is
+ *  no part of the sentence: show {@link rollPartyName} apart from it. */
 export function rollPartyWords(rc: RollCredential): string {
   if (rc.memberOfKind === "thisCommunity") return `this community (${rc.memberOf})`;
-  const name = rc.memberOfName?.trim();
   const what =
     rc.memberOfKind === "communityGroup" ? "one of its groups" : rc.memberOfKind === "memberParty" ? "a member of it" : undefined;
-  if (!name && !what) return rc.memberOf;
-  const says = [name ? `is called “${name}”` : undefined, what ? `is ${what}` : undefined].filter(Boolean).join(" and ");
-  return `${rc.memberOf} (which this community says ${says})`;
+  return what ? `${rc.memberOf} (which this community says is ${what})` : rc.memberOf;
+}
+
+/** What the community calls the party a roll names, fit to show on a line of its
+ *  own, or `null` where it gives no name. */
+export function rollPartyName(rc: RollCredential): string | null {
+  return shownName(rc.memberOfName ?? "") || null;
 }
 
 /**
@@ -465,10 +470,10 @@ export function rollPartyWords(rc: RollCredential): string {
  * to claim a ticket (VTI-VOT-025, VTI-VOT-090): whose credential counts, and
  * that presenting it shows the community their membership of that party.
  */
-export function rollCredentialWarning(rc: RollCredential, communityName: string): string {
+export function rollCredentialWarning(rc: RollCredential): string {
   const party = rollPartyWords(rc);
   const of = rc.memberOfKind === "thisCommunity" ? "it" : "that party";
-  return `Only holders of a membership credential issued by ${party} take a ticket. Taking one presents yours to ${communityName}, so ${communityName} learns that you are a member of ${of}.`;
+  return `Only holders of a membership credential issued by ${party} take a ticket. Taking one presents yours to the community, so the community learns that you are a member of ${of}.`;
 }
 
 /**
@@ -477,8 +482,8 @@ export function rollCredentialWarning(rc: RollCredential, communityName: string)
  * VTI-VOT-016, VTI-VOT-090): the community learns the membership before the
  * member has seen what the election asks.
  */
-export function readPresentationWarning(memberOf: string, communityName: string): string {
-  return `${communityName} shows this election only to members of ${memberOf}. To read it, your agent presents your membership credential issued by ${memberOf} to ${communityName}, which then learns that you are a member of that party — before you have seen what the election asks. No other credential is shown.`;
+export function readPresentationWarning(memberOf: string): string {
+  return `The community shows this election only to members of ${memberOf}. To read it, your agent presents your membership credential issued by ${memberOf} to the community, which then learns that you are a member of that party — before you have seen what the election asks. No other credential is shown.`;
 }
 
 // ── Written answers ──────────────────────────────────────────────────────────
@@ -528,7 +533,7 @@ export function ballotRefusal(manifest: Manifest, manifestDigest: string, ballot
   const answered = new Set<string>();
   for (const a of ballot.answers) {
     const q = manifest.questions.find((x) => x.key === a.question);
-    const name = q?.text?.trim() || a.question;
+    const name = calledIn(q?.text, a.question);
     if (!q) return `The election asks no question ${a.question}.`;
     if (answered.has(a.question)) return `“${name}” is answered twice.`;
     answered.add(a.question);
@@ -581,8 +586,13 @@ export function ballotRefusal(manifest: Manifest, manifestDigest: string, ballot
     }
   }
   const missing = manifest.questions.find((q) => !answered.has(q.key));
-  if (missing) return `“${missing.text?.trim() || missing.key}” is unanswered.`;
+  if (missing) return `“${calledIn(missing.text, missing.key)}” is unanswered.`;
   return null;
+}
+
+/** A question's words, or its key, as quoted in a sentence of the wallet's. */
+function calledIn(text: string | undefined, key: string): string {
+  return shownName(text ?? "") || shownName(key);
 }
 
 /** A ballot from per-question answers, with every unanswered optional question
@@ -705,5 +715,5 @@ export function castRefusalWords(code: string): string {
     ballotInvalid: "The ballot box did not accept the ballot as filled in.",
     manifestMismatch: "The ballot box holds another version of this election.",
   };
-  return said[local] ?? `The ballot box refused the vote (${code}).`;
+  return said[local] ?? `The ballot box refused the vote (${shownCode(code)}).`;
 }

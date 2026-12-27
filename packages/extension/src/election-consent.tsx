@@ -18,7 +18,11 @@ import {
   ballotRefusal,
   readPresentationWarning,
   rollCredentialWarning,
+  rollPartyName,
   rollPartyWords,
+  shownLines,
+  shownName,
+  shownText,
   textReleaseWarning,
   type ElectionAnswer,
   type RollCredential,
@@ -47,7 +51,7 @@ function originHost(o: string): string {
 
 function when(iso: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
+  return Number.isNaN(d.getTime()) ? "a time that cannot be read" : d.toLocaleString();
 }
 
 const label: React.CSSProperties = {
@@ -85,6 +89,40 @@ const primary: React.CSSProperties = {
 
 const muted: React.CSSProperties = { color: "var(--w-muted)", lineHeight: 1.45, margin: 0 };
 
+/** What a community wrote, on a line of its own under the wallet's word for what
+ *  it is: never inside a sentence of the wallet's, and set apart from the text
+ *  around it whichever way it is written. `text` is cut and cleaned already. */
+function Theirs({ what, text, testId }: { what: string; text: string; testId?: string }) {
+  return (
+    <div data-testid={testId}>
+      <div style={label}>{what}</div>
+      <bdi style={{ display: "block", overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{text}</bdi>
+    </div>
+  );
+}
+
+/** An election's title, or its id. */
+function titleOf(e: { title?: string; electionId: string }): string {
+  return shownText(e.title ?? "", 200) || shownText(e.electionId, 200);
+}
+
+/** Which election, and whose: the title and the community's name. */
+function Named({ title, communityName }: { title: string; communityName: string }) {
+  return (
+    <div style={{ ...card, display: "grid", gap: 6 }} data-testid="election-named">
+      <Theirs what="The election" text={shownText(title, 200)} />
+      <Theirs what="The community" text={shownName(communityName) || "(no name)"} />
+    </div>
+  );
+}
+
+/** What the community calls the party whose members vote, after the wallet's
+ *  own words about it, which name it by its DID. */
+function PartyName({ party }: { party: RollCredential }) {
+  const name = rollPartyName(party);
+  return name ? <Theirs what="The community calls that party" text={name} testId="election-party-name" /> : null;
+}
+
 /** `keepOpen`: the ballot window stays to show the cast (`consent-result.ts`). */
 export type ElectionDecision = (d: { approved: boolean; ballot?: unknown; keepOpen?: boolean }) => void;
 
@@ -116,8 +154,12 @@ export function Disclosure({ election }: { election: PageElectionView }) {
       <div>
         Voting {when(election.votingOpensAt)} – {when(election.votingClosesAt)}
       </div>
+      <Theirs
+        what="Who the community says runs the ballot box"
+        text={shownName(d.ballotBoxOperator) || "(no name)"}
+        testId="election-operator"
+      />
       <div>
-        The ballot box is run by <strong>{d.ballotBoxOperator}</strong>.{" "}
         {d.boardVisibility === "public" ? "Anyone can read its board." : "Only the community and its auditors read its board."}
       </div>
       <div>
@@ -132,6 +174,7 @@ export function Disclosure({ election }: { election: PageElectionView }) {
       {d.rollCredential && (
         <div data-testid="election-roll-credential">
           Only holders of a membership credential issued by <strong>{rollPartyWords(d.rollCredential)}</strong> vote.
+          <PartyName party={d.rollCredential} />
         </div>
       )}
       {textRelease && (
@@ -150,10 +193,10 @@ export function Disclosure({ election }: { election: PageElectionView }) {
 }
 
 function TicketWindow({ view, decide }: { view: Extract<ElectionConsentView, { kind: "ticket" }>; decide: ElectionDecision }) {
-  const title = view.election.title ?? view.election.electionId;
   return (
     <div style={{ padding: 20, fontSize: 13, display: "grid", gap: 14 }}>
-      <strong style={{ fontSize: 14 }}>Take your ticket for {title}?</strong>
+      <strong style={{ fontSize: 14 }}>Take your ticket for this election?</strong>
+      <Named title={titleOf(view.election)} communityName={view.communityName} />
       <div style={{ display: "grid", gap: 6 }}>
         {view.fromVote && (
           <p style={muted} data-testid="election-ticket-first">
@@ -161,18 +204,19 @@ function TicketWindow({ view, decide }: { view: Extract<ElectionConsentView, { k
           </p>
         )}
         <p style={muted}>
-          {view.communityName} signs your ticket without seeing it, so it never knows which ballot is yours. Your
+          The community signs your ticket without seeing it, so it never knows which ballot is yours. Your
           ticket lets you vote once in this election.
         </p>
         <p style={muted}>
-          Vote later rather than straight away: {view.communityName} knows when it gave you your ticket, and the
+          Vote later rather than straight away: the community knows when it gave you your ticket, and the
           ballot box knows when your vote arrives.
         </p>
         <p style={muted}>Asked for by {originHost(view.origin)}.</p>
       </div>
       {view.presents && (
         <div style={warn} data-testid="election-ticket-presents">
-          {rollCredentialWarning(view.presents, view.communityName)}
+          {rollCredentialWarning(view.presents)}
+          <PartyName party={view.presents} />
         </div>
       )}
       <Disclosure election={view.election} />
@@ -181,7 +225,7 @@ function TicketWindow({ view, decide }: { view: Extract<ElectionConsentView, { k
         <div style={{ ...card, display: "grid", gap: 6 }}>
           <Did value={view.member} />
           <p style={{ ...muted, fontSize: 12 }} data-testid="election-ticket-identity">
-            {view.communityName} gives the ticket to this identity, so it knows you hold one. Your vote will not carry
+            The community gives the ticket to this identity, so it knows you hold one. Your vote will not carry
             this identity: it goes with the blind ticket and a key made for that vote alone.
           </p>
         </div>
@@ -210,8 +254,9 @@ function NotEligibleList({ items }: { items: { election: PageElectionView; prese
       <ul style={{ ...card, margin: 0, paddingLeft: 28, display: "grid", gap: 4 }} data-testid="election-tickets-not-eligible">
         {items.map((e) => (
           <li key={e.election.electionId}>
-            {e.election.title ?? e.election.electionId}
-            <span style={{ ...muted, fontSize: 12 }}> · for members of {rollPartyWords(e.presents)}</span>
+            <bdi>{titleOf(e.election)}</bdi>
+            <div style={{ ...muted, fontSize: 12 }}>For members of {rollPartyWords(e.presents)}</div>
+            <PartyName party={e.presents} />
           </li>
         ))}
       </ul>
@@ -247,14 +292,15 @@ function TicketsWindow({ view, decide }: { view: Extract<ElectionConsentView, { 
       <strong style={{ fontSize: 14 }}>
         Take your ticket{n === 1 ? "" : "s"} for {n === 1 ? "1 election" : `${n} elections`}?
       </strong>
+      <Theirs what="The community" text={shownName(view.communityName) || "(no name)"} />
       <div style={{ display: "grid", gap: 6 }}>
         <p style={muted}>
-          {view.communityName} signs each ticket without seeing it, so it never knows which ballot is yours. Each ticket
+          The community signs each ticket without seeing it, so it never knows which ballot is yours. Each ticket
           lets you vote once in its own election.
         </p>
         <p style={muted}>
           Your wallet asks for them one at a time, a few seconds apart. Vote later rather than straight away:{" "}
-          {view.communityName} knows when it gave you each ticket, and the ballot box knows when your vote arrives.
+          the community knows when it gave you each ticket, and the ballot box knows when your vote arrives.
         </p>
         <p style={muted}>Asked for by {originHost(view.origin)}.</p>
       </div>
@@ -262,8 +308,9 @@ function TicketsWindow({ view, decide }: { view: Extract<ElectionConsentView, { 
         <div style={{ display: "grid", gap: 6 }} data-testid="election-tickets-presents">
           {presenting.map((e) => (
             <div key={e.election.electionId} style={warn}>
-              <strong>{e.election.title ?? e.election.electionId}:</strong>{" "}
-              {rollCredentialWarning(e.presents!, view.communityName)}
+              {rollCredentialWarning(e.presents!)}
+              <PartyName party={e.presents!} />
+              <Theirs what="The election" text={titleOf(e.election)} />
             </div>
           ))}
         </div>
@@ -273,8 +320,8 @@ function TicketsWindow({ view, decide }: { view: Extract<ElectionConsentView, { 
         <ul style={{ ...card, margin: 0, paddingLeft: 28, display: "grid", gap: 4 }} data-testid="election-tickets-list">
           {view.elections.map((e) => (
             <li key={e.election.electionId}>
-              {e.election.title ?? e.election.electionId}
-              <span style={{ ...muted, fontSize: 12 }}> · voting closes {when(e.election.votingClosesAt)}</span>
+              <bdi>{titleOf(e.election)}</bdi>
+              <div style={{ ...muted, fontSize: 12 }}>Voting closes {when(e.election.votingClosesAt)}</div>
             </li>
           ))}
         </ul>
@@ -285,7 +332,7 @@ function TicketsWindow({ view, decide }: { view: Extract<ElectionConsentView, { 
         <div style={{ ...card, display: "grid", gap: 6 }}>
           <Did value={view.member} />
           <p style={{ ...muted, fontSize: 12 }}>
-            {view.communityName} gives each ticket to this identity, so it knows you hold them. Your votes will not
+            The community gives each ticket to this identity, so it knows you hold them. Your votes will not
             carry this identity: each goes with its blind ticket and a key made for that vote alone.
           </p>
         </div>
@@ -309,7 +356,8 @@ function DiscloseWindow({ view, decide }: { view: Extract<ElectionConsentView, {
   if (view.notHeld) {
     return (
       <div style={{ padding: 20, fontSize: 13, display: "grid", gap: 14 }}>
-        <strong style={{ fontSize: 14 }}>{originHost(view.origin)} asked to read {view.electionId}</strong>
+        <strong style={{ fontSize: 14 }}>{originHost(view.origin)} asked to read an election</strong>
+        <Named title={view.electionId} communityName={view.communityName} />
         <p style={muted} data-testid="election-disclose-not-held">
           It is put to the members of a party you hold no membership credential from, so there is nothing your
           wallet can show. {originHost(view.origin)} will be told you did not show a membership — the same answer
@@ -331,9 +379,10 @@ function DiscloseWindow({ view, decide }: { view: Extract<ElectionConsentView, {
   }
   return (
     <div style={{ padding: 20, fontSize: 13, display: "grid", gap: 14 }}>
-      <strong style={{ fontSize: 14 }}>Show your membership to read {view.electionId}?</strong>
+      <strong style={{ fontSize: 14 }}>Show your membership to read this election?</strong>
+      <Named title={view.electionId} communityName={view.communityName} />
       <div style={warn} data-testid="election-disclose-warning">
-        {readPresentationWarning(view.memberOf, view.communityName)}
+        {readPresentationWarning(view.memberOf)}
       </div>
       <div>
         <div style={label}>The membership shown</div>
@@ -368,12 +417,12 @@ type Stage = "reach" | "voted" | "form" | "progress";
 function BallotWindow({ consentId, view, decide }: { consentId: string; view: BallotView; decide: ElectionDecision }) {
   const [reachable, setReachable] = useState(!view.needsReach);
   const [stage, setStage] = useState<Stage>(view.voted ? "voted" : view.needsReach ? "reach" : "form");
-  const title = view.election.title ?? view.election.electionId;
   const boxHost = originHost(view.boxOrigin);
 
   return (
     <div style={{ padding: 20, fontSize: 13, display: "grid", gap: 14 }}>
-      <strong style={{ fontSize: 14 }}>{title}</strong>
+      <strong style={{ fontSize: 14 }}>Your vote in this election</strong>
+      <Named title={titleOf(view.election)} communityName={view.communityName} />
       {stage === "voted" && view.voted && (
         <VotedView
           view={view}
@@ -403,7 +452,7 @@ function BallotWindow({ consentId, view, decide }: { consentId: string; view: Ba
         />
       )}
       {stage === "progress" && (
-        <CastProgressView consentId={consentId} communityName={view.communityName} boxHost={boxHost} />
+        <CastProgressView consentId={consentId} boxHost={boxHost} />
       )}
     </div>
   );
@@ -452,7 +501,7 @@ function VotedView({
         </p>
       )}
       <p style={{ ...muted, fontSize: 11.5 }}>
-        This is what this browser&rsquo;s wallet remembers. {view.communityName} is not told whether you voted.
+        This is what this browser&rsquo;s wallet remembers. The community is not told whether you voted.
       </p>
       <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 8 }}>
         <button autoFocus onClick={close} style={view.canRevote ? { padding: "8px 16px", fontSize: 13 } : primary}>
@@ -533,11 +582,10 @@ function BallotForm({
 
   return (
     <>
-      {view.election.description && <p style={{ ...muted, whiteSpace: "pre-wrap" }}>{view.election.description}</p>}
       <p style={muted}>
         Only your wallet sees your choices. Your agent seals them under a key made for this vote alone, and the
         wallet sends them straight to the ballot box at {originHost(view.boxOrigin)} — never through{" "}
-        {view.communityName} — within 20 seconds.
+        the community — within 20 seconds.
       </p>
       {view.voted && (
         <p style={muted} data-testid="election-replacing">
@@ -551,17 +599,22 @@ function BallotForm({
             ? "just now"
             : `${minutesSinceTicket} minute${minutesSinceTicket === 1 ? "" : "s"} ago`}
           . Voting this
-          soon after lets {view.communityName} and the ballot box pair your ticket with your vote by time. Close this
+          soon after lets the community and the ballot box pair your ticket with your vote by time. Close this
           window and vote later to avoid that.
         </div>
       )}
       <Disclosure election={view.election} />
+      {view.election.description && (
+        <div style={card}>
+          <Theirs what="What the community says of it" text={shownLines(view.election.description, 8192)} />
+        </div>
+      )}
       {view.election.questions.map((q) => {
         const m = view.manifest.questions.find((x) => x.key === q.key);
         return (
           <fieldset key={q.key} style={{ ...card, display: "grid", gap: 6, margin: 0 }} data-testid={`question-${q.key}`}>
             <legend style={{ fontWeight: 700, padding: "0 4px" }}>
-              {q.text ?? q.key}
+              <bdi>{shownText(q.text ?? "", 2048) || shownText(q.key, 2048)}</bdi>
               {q.optional ? <span style={{ color: "var(--w-muted)", fontWeight: 400 }}> (optional)</span> : null}
             </legend>
             {m && <QuestionInput question={m} answer={given[q.key]} onChange={(a) => set(q.key, a)} />}
@@ -579,7 +632,7 @@ function BallotForm({
           <Did value={view.member} />
           <p style={{ ...muted, fontSize: 12 }} data-testid="election-ticket-explainer">
             Your ticket was taken as this identity. Your vote is sent with that blind ticket and a key made for this
-            vote alone: it does not carry this identity, and neither {view.communityName} nor the ballot box can tell
+            vote alone: it does not carry this identity, and neither the community nor the ballot box can tell
             it is yours.
           </p>
         </div>
@@ -683,7 +736,7 @@ export function castStepStates(p: CastProgress | null, now: number): Record<Cast
   return out;
 }
 
-function CastProgressView({ consentId, communityName, boxHost }: { consentId: string; communityName: string; boxHost: string }) {
+function CastProgressView({ consentId, boxHost }: { consentId: string; boxHost: string }) {
   const [progress, setProgress] = useState<CastProgress | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const finished = progress?.phase === "done" || progress?.phase === "failed";
@@ -774,7 +827,7 @@ function CastProgressView({ consentId, communityName, boxHost }: { consentId: st
         <div style={{ ...card, borderColor: "var(--w-ok)", background: "var(--w-ok-soft)", display: "grid", gap: 6 }} data-testid="election-cast-ok">
           <strong style={{ fontSize: 14 }}>Your vote is in</strong>
           <span>
-            At {whenAt(progress.at)}, {outcomeWords(progress)}. Your agent keeps its signed receipt. {communityName} was
+            At {whenAt(progress.at)}, {outcomeWords(progress)}. Your agent keeps its signed receipt. The community was
             not told.
           </span>
           {progress.receiptNotKept && (
@@ -789,7 +842,7 @@ function CastProgressView({ consentId, communityName, boxHost }: { consentId: st
         <div style={{ ...card, borderColor: "var(--w-danger)", background: "var(--w-danger-soft)", display: "grid", gap: 6 }} data-testid="election-cast-failed">
           <strong style={{ fontSize: 14 }}>Your vote was not cast</strong>
           <span>
-            {progress.error} If you are not sure whether it was counted, vote again from {communityName}&rsquo;s portal:
+            {shownText(progress.error, 1000)} If you are not sure whether it was counted, vote again from the community&rsquo;s portal:
             the ballot box never counts one ticket twice.
           </span>
         </div>
@@ -808,8 +861,8 @@ function CastProgressView({ consentId, communityName, boxHost }: { consentId: st
 
 type ManifestQuestion = BallotView["manifest"]["questions"][number];
 
-function optionText(o: { key: string; label?: string }): string {
-  return o.label ?? o.key;
+function optionText(o: { key: string; label?: string }) {
+  return <bdi style={{ overflowWrap: "anywhere" }}>{shownText(o.label ?? "", 512) || shownText(o.key, 512)}</bdi>;
 }
 
 function QuestionInput({
@@ -934,18 +987,19 @@ function CheckWindow({ view, done }: { view: Extract<ElectionConsentView, { kind
   const o = view.outcome;
   const missing = o.ok && !o.none ? o.receipts.filter((r) => r.status !== "included") : [];
   const heading = !o.ok
-    ? `Your vote in ${view.electionTitle} could not be checked`
+    ? "Your vote in this election could not be checked"
     : o.none
-      ? `No vote of yours to check in ${view.electionTitle}`
+      ? "No vote of yours to check in this election"
       : missing.length > 0
-        ? `Your vote is missing from ${view.electionTitle}'s board`
-        : `Your vote in ${view.electionTitle} is on the board`;
+        ? "Your vote is missing from this election's board"
+        : "Your vote in this election is on the board";
   return (
     <div style={{ padding: 20, fontSize: 13, display: "grid", gap: 14 }}>
       <strong style={{ fontSize: 14 }}>{heading}</strong>
+      <Named title={view.electionTitle} communityName={view.communityName} />
       {!o.ok ? (
         <p style={muted} data-testid="election-check-failed">
-          {o.error}
+          {shownText(o.error, 1000)}
         </p>
       ) : o.none ? (
         <p style={muted} data-testid="election-check-none">
@@ -958,8 +1012,8 @@ function CheckWindow({ view, done }: { view: Extract<ElectionConsentView, { kind
             <div style={warn} role="alert" data-testid="election-check-missing">
               The ballot box admitted {missing.length === 1 ? "a vote" : `${missing.length} votes`} of yours (board{" "}
               {missing.length === 1 ? "entry" : "entries"} {missing.map((r) => r.leafIndex).join(", ")}) that the board{" "}
-              {view.communityName} kept at the close does not hold. Your agent keeps the receipt as evidence: raise it with{" "}
-              {view.communityName}.
+              the community kept at the close does not hold. Your agent keeps the receipt as evidence: raise it with{" "}
+              the community.
             </div>
           )}
           <ul style={{ ...card, margin: 0, paddingLeft: 28, display: "grid", gap: 4 }} data-testid="election-check-receipts">
@@ -970,9 +1024,9 @@ function CheckWindow({ view, done }: { view: Extract<ElectionConsentView, { kind
             ))}
           </ul>
           <p style={muted}>
-            Checked against the board&rsquo;s head as {view.communityName} kept it at the close ({o.treeSize} entries)
+            Checked against the board&rsquo;s head as the community kept it at the close ({o.treeSize} entries)
             {o.deleted ? ", from the record it keeps of an election whose board was deleted" : ""}. Where your vote sits came
-            from the ballot box itself; {view.communityName} was not told you checked.
+            from the ballot box itself; the community was not told you checked.
           </p>
         </>
       )}
@@ -989,16 +1043,17 @@ function CastWindow({ view, done }: { view: Extract<ElectionConsentView, { kind:
   const o = view.outcome;
   return (
     <div style={{ padding: 20, fontSize: 13, display: "grid", gap: 14 }}>
-      <strong style={{ fontSize: 14 }}>{o.ok ? `You voted in ${view.electionTitle}` : `Your vote in ${view.electionTitle} was not cast`}</strong>
+      <strong style={{ fontSize: 14 }}>{o.ok ? "You voted in this election" : "Your vote in this election was not cast"}</strong>
+      <Named title={view.electionTitle} communityName={view.communityName} />
       {o.ok ? (
         <p style={muted} data-testid="election-cast-ok">
           The ballot box {o.status === "replaced" ? "replaced your earlier vote with this one" : "counted your vote"}
           {o.leafIndex !== undefined ? ` (board entry ${o.leafIndex})` : ""}, and your agent keeps its signed receipt.{" "}
-          {view.communityName} was not told.
+          The community was not told.
         </p>
       ) : (
         <p style={muted} data-testid="election-cast-failed">
-          {o.error} If you are not sure whether it was counted, vote again from {view.communityName}&rsquo;s portal:
+          {shownText(o.error, 1000)} If you are not sure whether it was counted, vote again from the community&rsquo;s portal:
           the ballot box never counts one ticket twice.
         </p>
       )}

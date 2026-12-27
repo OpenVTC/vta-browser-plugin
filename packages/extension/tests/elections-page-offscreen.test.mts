@@ -754,6 +754,10 @@ const WRONG: Record<string, [(e: Record<string, unknown>) => Promise<Record<stri
     async (e) => ({ ...e, disclosure: { ...(e.disclosure as object), revote: "reject" } }),
     /do not agree on whether a vote can be changed/,
   ],
+  "a party named by what no DID can be": [
+    async () => stated({ ...manifest, roll: { rule: "credential", memberOf: "did:webvh:QmParty:party.example. Nothing is shown to anybody" } }),
+    /not a DID/,
+  ],
 };
 const stated = async (m: object) => ({ ...shown, manifest: m, manifestDigest: await documentDigest(m) });
 

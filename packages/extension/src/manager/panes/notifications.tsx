@@ -38,7 +38,7 @@ import { Button, Note, Panel, Pill } from "../../ui.js";
 import type { ContextSelection } from "../context-column.js";
 import { formatInstant } from "../format.js";
 import { MailDid } from "../mail-did.js";
-import { resolveCommunityDocument } from "@openvtc/pnm-core/vtc";
+import { resolveCommunityDocument, shownLines, shownName, shownText } from "@openvtc/pnm-core/vtc";
 import {
   UNKNOWN_KIND_NOTE,
   kindWords,
@@ -138,15 +138,17 @@ function ElectionOpened({
   const e = o.election;
   return (
     <div style={{ display: "grid", gap: 6, fontSize: t.sm }}>
-      <strong>{e.title ?? e.electionId}</strong>
-      {e.description && <span style={{ color: c.muted }}>{e.description}</span>}
+      <strong>
+        <bdi>{shownText(e.title ?? e.electionId, 200)}</bdi>
+      </strong>
+      {e.description && <bdi style={{ color: c.muted, whiteSpace: "pre-wrap" }}>{shownLines(e.description, 8192)}</bdi>}
       <span>
         {e.state} · voting {periodWords(e.votingOpensAt, e.votingClosesAt)} · {e.questions.length} question
         {e.questions.length === 1 ? "" : "s"} · {e.secrecy}
       </span>
       <span style={{ color: c.muted }}>
-        Ballot box run by {e.disclosure.ballotBoxOperator}
-        {e.disclosure.sameOperator ? " (the community itself)" : ""}.
+        {e.disclosure.sameOperator ? "The community itself runs the ballot box, or may." : "The community says this party runs the ballot box:"}
+        {!e.disclosure.sameOperator && <bdi style={{ display: "block" }}>{shownName(e.disclosure.ballotBoxOperator) || "(no name)"}</bdi>}
         {o.presented ? " Read showing your membership credential." : ""}
       </span>
       <span style={{ color: c.faint }}>

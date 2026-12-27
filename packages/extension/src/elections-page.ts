@@ -64,6 +64,7 @@ import {
   ballotRefusal,
   castDelayMs,
   rollCredentialOf,
+  shownText,
   type ElectionBallot,
   type ElectionManifest,
   type ElectionShown,
@@ -362,7 +363,7 @@ export function pageElectionViewOf(shown: ElectionShown): PageElectionView {
  *  empty title would leave the member nothing to recognise the election by; with none, the
  *  page and the wallet's windows name it by its id. */
 function named(title: unknown): title is string {
-  return typeof title === "string" && title.trim() !== "";
+  return typeof title === "string" && shownText(title, 1) !== "";
 }
 
 function pageElectionOf(e: Record<string, unknown>): PageElection {

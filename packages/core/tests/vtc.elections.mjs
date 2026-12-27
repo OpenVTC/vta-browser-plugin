@@ -22,6 +22,7 @@ import {
   postCast,
   membershipCredentialFor,
   readPresentationWarning,
+  requireDisclosureAgrees,
   requireElectionShown,
   rollCredentialOf,
   rollCredentialWarning,
@@ -289,15 +290,15 @@ test("vti_vot_016: only an active, valid credential issued by exactly memberOf i
 
 test("vti_vot_090: the member is told whose credential counts, and that presenting it shows the membership", () => {
   assert.equal(
-    rollCredentialWarning({ memberOf: PARTY, memberOfKind: "communityGroup", memberOfName: "Engineering" }, "Acme"),
-    `Only holders of a membership credential issued by ${PARTY} (which this community says is called “Engineering” and is one of its groups) take a ticket. Taking one presents yours to Acme, so Acme learns that you are a member of that party.`,
+    rollCredentialWarning({ memberOf: PARTY, memberOfKind: "communityGroup", memberOfName: "Engineering" }),
+    `Only holders of a membership credential issued by ${PARTY} (which this community says is one of its groups) take a ticket. Taking one presents yours to the community, so the community learns that you are a member of that party.`,
   );
   // Whatever the community calls it, the party is named by its DID.
   for (const said of [{}, { memberOfName: " " }, { memberOfName: "Chess club" }, { memberOfKind: "memberParty" }, { memberOfKind: "thisCommunity" }]) {
-    assert.ok(rollCredentialWarning({ memberOf: PARTY, ...said }, "Acme").includes(PARTY), JSON.stringify(said));
+    assert.ok(rollCredentialWarning({ memberOf: PARTY, ...said }).includes(PARTY), JSON.stringify(said));
   }
-  assert.match(rollCredentialWarning({ memberOf: PARTY, memberOfKind: "thisCommunity" }, "Acme"), /a member of it\.$/);
-  assert.match(readPresentationWarning(PARTY, "Acme"), /before you have seen what the election asks/);
+  assert.match(rollCredentialWarning({ memberOf: PARTY, memberOfKind: "thisCommunity" }), /a member of it\.$/);
+  assert.match(readPresentationWarning(PARTY), /before you have seen what the election asks/);
 });
 
 // ── VTI-VOT-053: checking a vote after close ─────────────────────────────────
@@ -504,4 +505,25 @@ test("vti_vot_090: a disclosure that contradicts the manifest is refused", async
     "no disclosure": { ...plain, disclosure: undefined },
   };
   for (const [what, shown] of Object.entries(refused)) await assert.rejects(requireElectionShown(shown, ASKED), ElectionInvalidError, what);
+});
+
+test("a manifest that names a party by what no DID can be is refused", () => {
+  const roll = { rule: "credential", memberOf: PARTY };
+  const m = { ...manifest, roll, trustees: { dids: ["did:web:t1.example", "did:web:t2.example"], threshold: 2 }, board: { visibility: "public", auditors: ["did:web:audit.example"] } };
+  requireDisclosureAgrees({ manifest: m, disclosure: {} });
+  for (const bad of [`${PARTY} shows nothing to anybody`, `${PARTY}”`, `did:web:a\u202Eb`, `did:web:${"a".repeat(20_000)}`, 7]) {
+    for (const over of [
+      { community: bad },
+      { ballotBox: bad },
+      { roll: { ...roll, memberOf: bad } },
+      { trustees: { ...m.trustees, dids: [m.trustees.dids[0], bad] } },
+      { board: { ...m.board, auditors: [bad] } },
+    ]) {
+      assert.throws(
+        () => requireDisclosureAgrees({ manifest: { ...m, ...over }, disclosure: {} }),
+        (e) => e instanceof ElectionInvalidError && /not a DID/.test(e.message),
+        `${Object.keys(over)}: ${String(bad).slice(0, 60)}`,
+      );
+    }
+  }
 });

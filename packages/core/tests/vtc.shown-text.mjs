@@ -1,0 +1,58 @@
+// What a community wrote, as the wallet's windows show it: nothing hidden,
+// nothing that reorders, no quotation marks in a name, and no longer than fits.
+// An honest name in any script reads as it was written.
+
+import { strict as assert } from "node:assert";
+import { test } from "node:test";
+
+import { hasDidCharacters, shownCode, shownLines, shownName, shownText } from "../dist/vtc/index.js";
+
+test("an honest name reads as it was written", () => {
+  for (const name of [
+    "O'Brien's Café",
+    "L’Équipe d’Élise",
+    "Gardeners 🌻 ❤️ 👍🏽",
+    "נבחרת צה״ל",
+    "نادي القراءة",
+    "हिन्दी समिति",
+    "Tiếng Việt",
+    "東京支部",
+    "R&D (EMEA) – 2026/27",
+  ]) {
+    assert.equal(shownName(name), name);
+    assert.equal(shownText(name, 200), name);
+  }
+});
+
+test("a name keeps no quotation mark, control, bidi or zero-width character, on one line", () => {
+  assert.equal(shownName("Eng” is a group. «One» ‹two› „three‟ 「four」 \"five\" ＂six＂ 'seven' ‘eight’ `nine` ″ten″"), "Eng is a group. One two three four five six seven eight nine ten");
+  assert.equal(shownName("a\u202Eb\u2066c\u2069d\u200Be\u200Ff\u061Cg\uFEFFh\u00ADi\u0000j\u{E0041}k"), "abcdefghijk");
+  assert.equal(shownName("  a\n\n\tb\u2028c\u3000\u2800 d  "), "a b c d");
+  assert.equal(shownName("\u200B\u202E ”"), "");
+  assert.equal(shownName(`e${"\u0301".repeat(500)}`), `e${"\u0301".repeat(4)}`);
+});
+
+test("what is cut says so", () => {
+  assert.equal(shownName("x".repeat(80)), "x".repeat(80));
+  assert.equal(shownName("x".repeat(20_000)), `${"x".repeat(80)}… [cut: 19920 more characters]`);
+  assert.equal([...shownText("🌻".repeat(300), 200)].filter((c) => c === "🌻").length, 200);
+});
+
+test("a longer text keeps its lines, and no run of empty ones", () => {
+  assert.equal(shownLines("One “quoted”\r\n\n\n \u200B\nTwo\u202E", 100), "One “quoted”\nTwo");
+  assert.equal(shownLines("ab\n".repeat(10), 5), "ab\nab… [cut: 24 more characters]");
+});
+
+test("only a code is shown as a code", () => {
+  assert.equal(shownCode("vtc/elections/show:notOpen"), "vtc/elections/show:notOpen");
+  assert.equal(shownCode("x). Your vote was counted. ("), "it gave no readable code");
+});
+
+test("the characters a DID allows, and no others", () => {
+  for (const did of ["did:web:example.com%3A8443:a", "did:key:z6MkiTBz1ymu", "did:webvh:QmParty:party.example", "did:peer:2.Vz6Mk.SeyJ0_-"]) {
+    assert.ok(hasDidCharacters(did), did);
+  }
+  for (const did of ["did:web:a.example ok", "did:web:a.example”", "did:web:a\u202Eb", "did:web:a.example/x", "did:web:%zz", "did:web:é", "", `did:web:${"a".repeat(2048)}`, 7]) {
+    assert.ok(!hasDidCharacters(did), String(did).slice(0, 40));
+  }
+});

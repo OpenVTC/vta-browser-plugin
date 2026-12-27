@@ -15,5 +15,6 @@ export * from "./directory-present.js";
 export * from "./forge-account.js";
 export * from "./elections.js";
 export * from "./election-shown.js";
+export * from "./shown-text.js";
 export * from "./step-up-handoff.js";
 export * from "./invitation-answer.js";

@@ -62,6 +62,7 @@ import {
   postCommunityTask,
   requireElectionShown,
   rollCredentialOf,
+  shownCode,
   type ElectionBallot,
   type ElectionShown,
   type KeptHeads,
@@ -135,7 +136,7 @@ function refusalWords(e: unknown, community: string): Error {
       manifestMismatch: `${community} changed this election while you were taking your ticket. Try again.`,
       permissionDenied: `${community} doesn't count you as an active member.`,
     };
-    return new ElectionsWorkError(said[local] ?? `${community} refused (${e.code}).`, local);
+    return new ElectionsWorkError(said[local] ?? `${community} refused (${shownCode(e.code)}).`, local);
   }
   const vta = vtaRefusalCode(e);
   const vtaSaid: Record<string, string> = {
@@ -274,7 +275,9 @@ export async function runElectionsPageOp(
 
   const entry = entries.find((e) => e.principalDid === op.member);
   if (!entry) throw new ElectionsWorkError("The wallet holds no such identity for this community.", "identityUnknown");
-  const name = entry.label?.trim() || "This community";
+  // The name an identity is kept under may be the community's own choice: no
+  // refusal has it in a sentence.
+  const name = "The community";
   const contextId = await deps.contextOf(vta.vtaDid, vta.restBaseUrl, op.member);
   if (!contextId) {
     throw new ElectionsWorkError("Your agent does not list the identity you signed in with, so it cannot vote as it.", "identityUnknown");
@@ -336,7 +339,7 @@ export async function runElectionsPageOp(
           throw e;
         }
         if (registered.manifestDigest !== shown.manifestDigest) {
-          throw new Error(`Your agent computed another digest for this election than ${name} shows. No ticket was taken.`);
+          throw new Error(`Your agent computed another digest for this election than the community shows. No ticket was taken.`);
         }
         if (!registered.ticketDocument) throw new Error("Your agent did not sign the ticket request as you.");
         const issued = await toCommunity<Record<string, unknown>>(registered.ticketDocument, "vtc/elections/tickets/issue");

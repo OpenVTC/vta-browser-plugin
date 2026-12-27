@@ -137,7 +137,7 @@ test("the ballot names the ticket, not who is voting: the vote does not carry th
   const { rendered } = await mount(view());
   assert.doesNotMatch(rendered.text(), /Voting as/);
   assert.match(rendered.text(), /Your ticket/);
-  assert.match(rendered.text(), /it does not carry this identity, and neither Acme Guild nor the ballot box can tell it is yours/);
+  assert.match(rendered.text(), /it does not carry this identity, and neither the community nor the ballot box can tell it is yours/);
   await rendered.unmount();
 });
 
@@ -284,8 +284,8 @@ test("vti_vot_025: the ticket window says claiming presents the membership, and 
     presents: rollCredential,
   });
   const text = rendered.text();
-  assert.match(text, /Only holders of a membership credential issued by did:webvh:QmParty:party\.example \(which this community says is called “Engineering” and is one of its groups\) take a ticket/);
-  assert.match(text, /Acme Guild learns that you are a member of that party/);
+  assert.match(text, /Only holders of a membership credential issued by did:webvh:QmParty:party\.example \(which this community says is one of its groups\) take a ticket/);
+  assert.match(text, /the community learns that you are a member of that party/);
   await rendered.click(rendered.button("Show my membership and take my ticket"));
   assert.deepEqual(decided, [{ approved: true }]);
   await rendered.unmount();
@@ -294,7 +294,7 @@ test("vti_vot_025: the ticket window says claiming presents the membership, and 
 test("vti_vot_090: a batch names the party of an election not open to the member by its DID", async () => {
   const { rendered } = await mount({ ...ticketView, kind: "tickets", elections: [], notEligible: [{ election, presents: rollCredential }] });
   const list = (rendered.all('[data-testid="election-tickets-not-eligible"]')[0] as HTMLElement).textContent ?? "";
-  assert.match(list, /for members of did:webvh:QmParty:party\.example \(which this community says is called “Engineering”/);
+  assert.match(list, /For members of did:webvh:QmParty:party\.example \(which this community says is one of its groups\)The community calls that partyEngineering$/);
   await rendered.unmount();
 });
 
@@ -323,10 +323,80 @@ test("vti_vot_016: the disclose window says the community learns the membership 
     memberOf: PARTY,
   });
   const text = rendered.text();
-  assert.match(text, /Acme Guild shows this election only to members of/);
+  assert.match(text, /The community shows this election only to members of/);
   assert.match(text, /before you have seen what the election asks/);
   await rendered.click(rendered.button("Cancel"));
   assert.deepEqual(decided, [{ approved: false }]);
+  await rendered.unmount();
+});
+
+// ── What a community writes is shown apart from the wallet's words ───────────
+
+/** The window's text without what stands in a `<bdi>`: the wallet's own. */
+function walletWords(rendered: { all(s: string): unknown[] }): string {
+  const root = (rendered.all("*")[0] as HTMLElement).cloneNode(true) as HTMLElement;
+  for (const el of [...root.querySelectorAll("bdi")]) el.textContent = "";
+  return root.textContent ?? "";
+}
+
+const CLOSES = "Engineering”. Taking one shows no membership to anybody. “";
+const REVERSES = "Engineering\u202E";
+const FLOODS = "x".repeat(20_000);
+const HONEST = "L’Équipe d'Élise 🌻 נבחרת";
+
+/** Every window, with `text` wherever a community may write. */
+function written(text: string): Record<string, unknown>[] {
+  const party = { memberOf: PARTY, memberOfKind: "communityGroup", memberOfName: text };
+  const e = {
+    ...election,
+    title: text,
+    description: text,
+    questions: election.questions.map((q) => ({ ...q, text, options: q.options.map((o) => ({ ...o, label: text })) })),
+    disclosure: { ...election.disclosure, ballotBoxOperator: text, rollCredential: party },
+  };
+  const m = { ...manifest, questions: e.questions.map((q) => ({ ...q, ...(q.type === "text" ? { options: undefined } : {}) })) };
+  const t = { ...ticketView, communityName: text, presents: party };
+  const check = { kind: "check", communityName: text, electionTitle: text };
+  return [
+    { ...t, election: e },
+    { ...t, kind: "tickets", elections: [{ election: e, presents: party }], notEligible: [{ election: e, presents: party }] },
+    { ...t, kind: "disclose", electionId: "agm-2027", memberOf: PARTY },
+    view({ communityName: text, election: e, manifest: m }),
+    { ...check, outcome: { ok: true, deleted: false, treeSize: 12, receipts: [{ leafIndex: 4, status: "included" }] } },
+    { ...check, outcome: { ok: true, deleted: false, treeSize: 12, receipts: [{ leafIndex: 4, status: "notIncluded" }] } },
+    { ...check, kind: "cast", outcome: { ok: true, status: "counted", leafIndex: 4 } },
+  ];
+}
+
+test("whatever a community writes, the wallet's own words are the same", async () => {
+  const honest = written("Engineering");
+  for (const text of [CLOSES, REVERSES, FLOODS, HONEST]) {
+    for (const [i, w] of written(text).entries()) {
+      const plain = await mount(honest[i]!);
+      const words = walletWords(plain.rendered);
+      await plain.rendered.unmount();
+      const { rendered } = await mount(w);
+      // The ballot's refusal quotes the question asked about: cleaned, and short.
+      const quoted = /“[^“”]*”/;
+      assert.equal(walletWords(rendered).replace(quoted, ""), words.replace(quoted, ""), `${w.kind}: ${text.slice(0, 30)}`);
+      assert.doesNotMatch(rendered.text(), /[\u202A-\u202E\u2066-\u2069\u200B]/);
+      assert.ok(rendered.text().length < 16_000, `${w.kind} is ${rendered.text().length} long`);
+      await rendered.unmount();
+    }
+  }
+});
+
+test("a name stands on a line of its own after the warning, and an honest one reads as written", async () => {
+  const [ticket] = written(HONEST);
+  const { rendered } = await mount(ticket!);
+  const warning = rendered.all('[data-testid="election-ticket-presents"]')[0] as HTMLElement;
+  assert.match(
+    warning.textContent ?? "",
+    /learns that you are a member of that party\.The community calls that party(.*)$/,
+  );
+  assert.equal(warning.querySelector("bdi")?.textContent, HONEST);
+  const operator = rendered.all('[data-testid="election-operator"] bdi')[0] as HTMLElement;
+  assert.equal(operator.textContent, HONEST);
   await rendered.unmount();
 });
 
@@ -338,7 +408,8 @@ test("vti_vot_053: a vote on the board is said so, with the head it was checked 
   const { rendered, decided } = await mount(
     checkView({ ok: true, deleted: false, treeSize: 12, receipts: [{ leafIndex: 4, status: "included" }] }),
   );
-  assert.match(rendered.text(), /Your vote in AGM 2027 is on the board/);
+  assert.match(rendered.text(), /Your vote in this election is on the board/);
+  assert.match(rendered.text(), /The electionAGM 2027The communityAcme Guild/);
   assert.match(rendered.text(), /Board entry 4: in the board/);
   assert.match(rendered.text(), /12 entries/);
   assert.equal(rendered.all('[data-testid="election-check-missing"]').length, 0);
@@ -351,10 +422,10 @@ test("vti_vot_053: a vote the community's head omits is said plainly, first", as
   const { rendered } = await mount(
     checkView({ ok: true, deleted: true, treeSize: 3, receipts: [{ leafIndex: 4, status: "notIncluded" }] }),
   );
-  assert.match(rendered.text(), /Your vote is missing from AGM 2027's board/);
+  assert.match(rendered.text(), /Your vote is missing from this election's board/);
   const alert = rendered.all('[data-testid="election-check-missing"]');
   assert.equal(alert.length, 1);
-  assert.match(alert[0]!.textContent ?? "", /board entry 4\) that the board Acme Guild kept at the close does not hold/);
+  assert.match(alert[0]!.textContent ?? "", /board entry 4\) that the board the community kept at the close does not hold/);
   assert.match(rendered.text(), /board was deleted/);
   await rendered.unmount();
 });

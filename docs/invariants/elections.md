@@ -70,6 +70,15 @@ the roll are shown from the manifest. A roll's party is always named by the DID
 there, since that is whose credential the member presents; its name and kind are
 the community's word, and are said to be.
 
+**What a community writes never stands inside the wallet's own sentences**
+(`shown-text.ts`). Titles, questions, options, descriptions and names are shown
+on lines of their own, in `<bdi>`, without characters that hide or reorder, and
+cut past a length with a mark that says so; a name also loses its quotation
+marks. Only a question a refusal quotes stands in one, cleaned as a name. This
+is for display alone: the manifest and the ballot are not touched. A DID does
+stand in the wallet's sentences, so a manifest with a party no DID can name is
+refused (`requireDisclosureAgrees`).
+
 **A membership credential is presented only after the member chose to**
 (credential rolls, VTI-VOT-015 – 018, 025, 090). Under `roll.rule: credential`
 the ticket claim carries a presentation of the member's membership credential

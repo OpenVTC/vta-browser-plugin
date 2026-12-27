@@ -4,6 +4,7 @@
 // ballot binds to names the election by that digest, so a digest the wallet has
 // not worked out itself says nothing about the manifest shown beside it.
 
+import { hasDidCharacters } from "./shown-text.js";
 import { base58btcEncode, jcsCanonicalize, sha256 } from "../trust-tasks/canonical.js";
 
 /** The community's answer about an election contradicts itself, or is not of
@@ -66,11 +67,18 @@ function sameValue(a: unknown, b: unknown): boolean {
  * ballot box (`ballotBoxOperator`, `sameOperator`), and what the roll's party is
  * called and is to the community (`rollCredential.memberOfName`,
  * `memberOfKind`), except whether it is the community itself.
+ *
+ * Also refuses a manifest naming a party by what cannot be a DID: a DID is shown
+ * in the wallet's own sentences, as nothing else a community writes is.
  */
 export function requireDisclosureAgrees(shown: { manifest: object; disclosure?: unknown }): void {
   const m = shown.manifest as { ballotBox?: unknown; revote?: unknown; trustees?: unknown; community?: unknown; board?: Json; roll?: Json };
   const d = shown.disclosure as Json | null | undefined;
   if (typeof d !== "object" || d === null || Array.isArray(d)) throw new ElectionInvalidError("it does not say how the election is run");
+  const parties = [m.community, m.ballotBox, m.roll?.memberOf, m.board?.auditors, (m.trustees as Json | null | undefined)?.dids];
+  if (!parties.flat().every((did) => did === undefined || hasDidCharacters(did))) {
+    throw new ElectionInvalidError("its manifest names a party by something that is not a DID");
+  }
   const stated: [string, unknown, string][] = [
     ["ballotBox", m.ballotBox, "which ballot box it uses"],
     ["revote", m.revote, "whether a vote can be changed"],
