@@ -1563,7 +1563,7 @@ test("a change the current way of approving cannot approve says how to start ove
   };
   assert.equal(r.kind, "failed");
   assert.equal(r.code, "sign-in/uv-change-unavailable");
-  assert.match(r.message ?? "", /disable this browser, then connect it to your agent again/);
+  assert.match(r.message ?? "", /Connect this browser to your agent again.*pnm device disable/);
   assert.equal(r.stage, "enrol-uv");
   assert.equal(w.vtaCalls.some((c) => c.what === "grant"), false);
 });

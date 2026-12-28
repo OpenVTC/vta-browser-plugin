@@ -1,0 +1,92 @@
+{
+  "about": "The passkey-sealed records of a browser profile, written by the store code at tag VTI-Fig (extension 0.2.0) with random test keys. `authenticatorKeyB64u` stands in for the passkey: its PRF is HMAC-SHA256(authenticatorKey, salt).",
+  "authenticatorKeyB64u": "WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo",
+  "records": {
+    "pnm/approver-identity/v1/did:webvh:QmOther:vta.example.org": {
+      "did": "did:key:z6Mkquh1ZZiRfWyfPyLUa6wPfLVWnt2UVSphMaTKYEzD6TcG",
+      "signingKid": "did:key:z6Mkquh1ZZiRfWyfPyLUa6wPfLVWnt2UVSphMaTKYEzD6TcG#z6Mkquh1ZZiRfWyfPyLUa6wPfLVWnt2UVSphMaTKYEzD6TcG",
+      "keyAgreementKid": "did:key:z6Mkquh1ZZiRfWyfPyLUa6wPfLVWnt2UVSphMaTKYEzD6TcG#z6LSiT57gqXPnx6yAU3Ds1RsQ9JjX3NthLAMwK8tHFQ7oa5r",
+      "wrappedSecret": {
+        "algorithm": "webauthn-prf-aes-gcm/approver",
+        "ciphertextB64u": "-5ERi9fss04lZW-UbqM1tb5FmMPvwc2NPLLdeRsi6DMiEOJWlyF2mPCCyGW349Ay",
+        "ivB64u": "BjAVN3fE7-HW7jQb",
+        "params": {}
+      },
+      "vtaDid": "did:webvh:QmOther:vta.example.org",
+      "schemaVersion": 1
+    },
+    "pnm/approver-identity/v1/did:webvh:QmVta:vta.example.org": {
+      "did": "did:key:z6MkfMoPVN5Zop1vBgiCtmHAorLu7MSkseL6PkuYzYYqvgCo",
+      "signingKid": "did:key:z6MkfMoPVN5Zop1vBgiCtmHAorLu7MSkseL6PkuYzYYqvgCo#z6MkfMoPVN5Zop1vBgiCtmHAorLu7MSkseL6PkuYzYYqvgCo",
+      "keyAgreementKid": "did:key:z6MkfMoPVN5Zop1vBgiCtmHAorLu7MSkseL6PkuYzYYqvgCo#z6LSqR9QeKY7ktAZwrtet4LpeTrKatxYXRKZ1pjdy7QdLE1P",
+      "wrappedSecret": {
+        "algorithm": "webauthn-prf-aes-gcm/approver",
+        "ciphertextB64u": "iJdOU8k0EuFJ32n3BnC4cHhsI-DJT1dQYC8ko_XslSk9Vx-_R-yJgvlSd_IB6L6A",
+        "ivB64u": "UfiPzPMS81sa88pt",
+        "params": {}
+      },
+      "vtaDid": "did:webvh:QmVta:vta.example.org",
+      "schemaVersion": 1
+    },
+    "pnm/holder-prf/credentialId": "BwcHBwcHBwcHBwcHBwcHBw",
+    "pnm/holder-prf/salt": "ERERERERERERERERERERERERERERERERERERERERERE",
+    "pnm/sign-in-uv-key/v1/did:webvh:QmOther:vta.example.org": {
+      "did": "did:key:z6MkvZeT54JcKvCbe3xC3dNqXwFLdfj5tkGtdccf9EkaYAwZ",
+      "signingKid": "did:key:z6MkvZeT54JcKvCbe3xC3dNqXwFLdfj5tkGtdccf9EkaYAwZ#z6MkvZeT54JcKvCbe3xC3dNqXwFLdfj5tkGtdccf9EkaYAwZ",
+      "wrappedSecret": {
+        "algorithm": "webauthn-prf-aes-gcm/sign-in-uv",
+        "ciphertextB64u": "47t7MJZfFBWshs421rDVsHzHYEOOK2c9BrUaqVwNXpKRo1p3FvNrPvWngQjn2crV",
+        "ivB64u": "21eBj9S3YXAaJpNH",
+        "params": {}
+      },
+      "vtaDid": "did:webvh:QmOther:vta.example.org",
+      "schemaVersion": 1
+    },
+    "pnm/sign-in-uv-key/v1/did:webvh:QmVta:vta.example.org": {
+      "did": "did:key:z6Mkkp2AjfNb2yqT7rMSns1WV564m9HcGfiwgRxeo3oGLM2d",
+      "signingKid": "did:key:z6Mkkp2AjfNb2yqT7rMSns1WV564m9HcGfiwgRxeo3oGLM2d#z6Mkkp2AjfNb2yqT7rMSns1WV564m9HcGfiwgRxeo3oGLM2d",
+      "wrappedSecret": {
+        "algorithm": "webauthn-prf-aes-gcm/sign-in-uv",
+        "ciphertextB64u": "RdCFdRdRF5n3g1F8rvK7HT6RNmzCfO0YBn4c5Sl603Rvtvd0AYXGD1swLU3Qhuhy",
+        "ivB64u": "qqfeOe-R4n3TiYuU",
+        "params": {}
+      },
+      "vtaDid": "did:webvh:QmVta:vta.example.org",
+      "schemaVersion": 1
+    },
+    "pnm/step-up-approver/v1/aud/did:webvh:QmVtc2:two.example": {
+      "did": "did:key:z6Mkoc2xUDdFd6b6Z88ymaK8fcx9sF9wHzrXQ5JRs1MpYijW",
+      "signingKid": "did:key:z6Mkoc2xUDdFd6b6Z88ymaK8fcx9sF9wHzrXQ5JRs1MpYijW#z6Mkoc2xUDdFd6b6Z88ymaK8fcx9sF9wHzrXQ5JRs1MpYijW",
+      "audience": "did:webvh:QmVtc2:two.example",
+      "sealed": {
+        "ephemeralPublicB64u": "fC_QViyXGQi44UrTKKdZtBXJTHiDPMzbt1dCcWoTXhc",
+        "ivB64u": "8HQwtp8c35gnaBhj",
+        "ciphertextB64u": "VVdcT2tJQOARWxMwWKgTUrc7sYv982nNQzReZ9sSWPxZ25s_6qIupY5_p4aHi8YU"
+      },
+      "createdAt": "2026-12-28T15:30:55.932Z",
+      "schemaVersion": 1
+    },
+    "pnm/step-up-approver/v1/aud/did:webvh:QmVtc:one.example": {
+      "did": "did:key:z6Mkt7JCj9ShN8XkNNDvrrh12tbuZWAvNyR82QotETzGqr7L",
+      "signingKid": "did:key:z6Mkt7JCj9ShN8XkNNDvrrh12tbuZWAvNyR82QotETzGqr7L#z6Mkt7JCj9ShN8XkNNDvrrh12tbuZWAvNyR82QotETzGqr7L",
+      "audience": "did:webvh:QmVtc:one.example",
+      "sealed": {
+        "ephemeralPublicB64u": "LYs0osRgsbykBhK-uJe6E2hJ0UTU3E5tCF4fIRCVXBA",
+        "ivB64u": "hyGyCKKSFv2BhrJR",
+        "ciphertextB64u": "mzhyondjRrBZZqAslMr66-24-gXSc8U4vPiGzDxbQ1HaNPORRQcBOdXNv8X8AjzR"
+      },
+      "createdAt": "2026-12-28T15:30:55.929Z",
+      "schemaVersion": 1
+    },
+    "pnm/step-up-approver/v1/seal": {
+      "publicKeyB64u": "J6OhD7ZeGX7EruRTma2gElfdLB4uY5PYRL8gLwbPjBk",
+      "wrappedSecret": {
+        "algorithm": "webauthn-prf-aes-gcm/approver",
+        "ciphertextB64u": "rqETkw24-e4BMkwORtWTh-_UzPK6OsqtI2EVYg9JsVmCtEWV_Xo_53F4GyZPHOUL",
+        "ivB64u": "fm1_2q15RV-X04DQ",
+        "params": {}
+      },
+      "schemaVersion": 1
+    }
+  }
+}

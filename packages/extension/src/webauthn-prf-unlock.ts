@@ -23,7 +23,14 @@
  */
 
 import { base64url } from "@openvtc/vti-didcomm-js";
-import { IndexedDBKVStore, prfDomainSalt, type PrfDomain } from "@openvtc/pnm-core";
+import {
+  IndexedDBKVStore,
+  needsPrfReseal,
+  prfDomainSalt,
+  resealPrfDomain,
+  type KVStore,
+  type PrfDomain,
+} from "@openvtc/pnm-core";
 import { browserOffersPrf, PRF_BROWSER_MESSAGE, PRF_NO_OUTPUT_MESSAGE } from "./webauthn-prf-wrap.js";
 
 // Same keys WebAuthnPrfSecretWrap writes when it enrolls. Kept in
@@ -54,8 +61,10 @@ export class PrfUnlockError extends Error {
   }
 }
 
-async function enrolment(missing: string): Promise<{ credentialId: Uint8Array; root: Uint8Array }> {
-  const store = new IndexedDBKVStore();
+async function enrolment(
+  store: KVStore,
+  missing: string,
+): Promise<{ credentialId: Uint8Array; root: Uint8Array }> {
   const credentialIdB64u = await store.get<string>(CREDENTIAL_KEY);
   const saltB64u = await store.get<string>(SALT_KEY);
   if (!credentialIdB64u || !saltB64u) throw new PrfUnlockError("no-enrolment", missing);
@@ -72,8 +81,12 @@ async function enrolment(missing: string): Promise<{ credentialId: Uint8Array; r
  *  Each output goes only to the key it opens. It never yields the step-up
  *  approvers' sealing key or the sign-in approval key: those have salts of
  *  their own and are opened only by their own ceremonies. */
-export async function runPrfUnlockCeremony(rpId: string): Promise<WalletUnlockMaterial> {
+export async function runPrfUnlockCeremony(
+  rpId: string,
+  store: KVStore = new IndexedDBKVStore(),
+): Promise<WalletUnlockMaterial> {
   const { credentialId, root } = await enrolment(
+    store,
     "Wallet isn't enrolled for encryption. Re-onboard and choose 'Encrypt with authenticator', or open Settings.",
   );
   // A random challenge: the unlock only needs a fresh gesture.
@@ -84,7 +97,19 @@ export async function runPrfUnlockCeremony(rpId: string): Promise<WalletUnlockMa
     crypto.getRandomValues(new Uint8Array(32)),
     await prfDomainSalt(root, "vtaApprover"),
   );
+  if (second) await reseal(store, "vtaApprover", second, first);
   return { prfOutput: first, ...(second ? { approverPrfOutput: second } : {}) };
+}
+
+/** Best effort: a key that could not be carried over keeps its record, and the
+ *  ceremony it was found in still counts. */
+async function reseal(store: KVStore, domain: PrfDomain, domainOutput: Uint8Array, holderOutput?: Uint8Array) {
+  try {
+    const moved = await resealPrfDomain(store, domain, { domainOutput, ...(holderOutput ? { holderOutput } : {}) });
+    if (moved > 0) console.info(`[pnm passkey] ${moved} key(s) moved to the ${domain} salt`);
+  } catch (e) {
+    console.warn(`[pnm passkey] could not move the ${domain} keys to their own salt:`, e);
+  }
 }
 
 /**
@@ -93,16 +118,32 @@ export async function runPrfUnlockCeremony(rpId: string): Promise<WalletUnlockMa
  * Use the domain of the key the output will wrap or open: minting or starting
  * the VTA approver is `vtaApprover`, and so on. Wrapping a key with another
  * domain's output makes it unopenable by that key's own ceremony.
+ *
+ * Keys of this domain that release 0.2.0 sealed under the holder's salt are
+ * moved to the domain's own here: while there are any, the same gesture
+ * evaluates the holder's salt too. That output opens the old seals and is wiped;
+ * it is never returned.
  */
 export async function runDomainCeremony(
   rpId: string,
   domain: PrfDomain,
   challenge: Uint8Array = crypto.getRandomValues(new Uint8Array(32)),
+  store: KVStore = new IndexedDBKVStore(),
 ): Promise<PrfUnlockMaterial> {
   const { credentialId, root } = await enrolment(
+    store,
     "This wallet has no passkey yet. Turn on encryption in Settings first.",
   );
-  const { first } = await prfCeremony(rpId, credentialId, await prfDomainSalt(root, domain), challenge);
+  const carry = await needsPrfReseal(store, domain);
+  const { first, second } = await prfCeremony(
+    rpId,
+    credentialId,
+    await prfDomainSalt(root, domain),
+    challenge,
+    carry ? await prfDomainSalt(root, "holder") : undefined,
+  );
+  if (carry) await reseal(store, domain, first, second);
+  second?.fill(0);
   return { prfOutput: first };
 }
 
@@ -156,8 +197,9 @@ export async function hasPrfEnrolment(): Promise<boolean> {
 export async function runSignInApprovalCeremony(
   rpId: string,
   challengeB64u: string,
+  store?: KVStore,
 ): Promise<PrfUnlockMaterial> {
-  return runDomainCeremony(rpId, "signInUv", base64url.decode(challengeB64u));
+  return runDomainCeremony(rpId, "signInUv", base64url.decode(challengeB64u), store);
 }
 
 /** Shared WebAuthn-PRF assertion: challenge in, PRF output(s) out. */
