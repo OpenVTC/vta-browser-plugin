@@ -15,9 +15,7 @@
 // flow the agent has not claimed. Treating a listed type as "this will work"
 // re-introduces the failure this exists to avoid, one step later.
 
-import type { Identity } from "../didcomm/index.js";
-import type { TrustTaskSender } from "./channel.js";
-import type { RemoteDidcommEndpoint } from "./didcomm.js";
+import type { TaskParty, TrustTaskSender } from "./channel.js";
 import { VtaClientError } from "./errors.js";
 import { buildTrustTask } from "./trust-task.js";
 
@@ -47,9 +45,9 @@ export interface DiscoveryParams {
   /** Envelope `issuer`. Discovery is answerable unauthenticated by design, but
    *  this package always names an issuer — a transport that authenticates in
    *  the envelope (TSP, DIDComm) has one regardless. */
-  holder: Identity;
+  holder: TaskParty;
   /** The responder — envelope `recipient`. */
-  service: RemoteDidcommEndpoint;
+  service: TaskParty;
   /**
    * Slug-glob patterns, ORed: a slug matches if at least one pattern does.
    *

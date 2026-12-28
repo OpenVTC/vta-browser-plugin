@@ -57,7 +57,11 @@ import {
   clearUvPinParams,
   derivePinKey,
   pinVerifier,
+  discoverSupportedTypes,
+  enrolledByRelease020,
   enrolUvKey,
+  keyedPinChangeProof,
+  keyedPinProof,
   listUvApprovers,
   newPinSalt,
   pinChangeProof,
@@ -127,6 +131,15 @@ export class PinPolicyError extends Error {
   constructor() {
     super(`Use ${UV_PIN_MIN_LENGTH} or more characters.`);
     this.name = "PinPolicyError";
+  }
+}
+
+/** The agent did not say which PIN proof it takes, so none was made. */
+export class PinProofUnknownError extends Error {
+  readonly code = "sign-in/pin-proof-unknown";
+  constructor() {
+    super("Your agent didn't say how it checks a PIN, so the PIN was not used. Try again.");
+    this.name = "PinProofUnknownError";
   }
 }
 
@@ -252,7 +265,8 @@ export async function thisDeviceId(
  * Make sure `vtaDid` holds this browser's passkey UV key: unseal it with
  * `prfOutput` (minting it, the first time) and enrol it unless the record says
  * that agent already holds it for this holder. `force` skips the record — for
- * when the agent says otherwise.
+ * when the agent says otherwise. `currentPin`: a PIN approves here now, and it
+ * approves this change to the passkey.
  *
  * A key that no longer opens (the passkey was made again) is replaced, but its
  * record is given up only once the agent has taken the new key. An agent that
@@ -265,6 +279,7 @@ export async function enrolPasskeyUvKey(
   restBaseUrl: string | undefined,
   prfOutput: Uint8Array,
   force = false,
+  currentPin?: string,
 ): Promise<void> {
   let signing: SigningIdentity;
   let replacing = false;
@@ -283,15 +298,16 @@ export async function enrolPasskeyUvKey(
   let holderDid: string;
   try {
     holderDid = await enrolWithApproval(deps, vtaDid, restBaseUrl, prfSealedUvKeyEnrolment(signing.did), {
-      uvKey: signing,
+      ...approval(currentPin, signing),
     });
   } catch (e) {
-    if (deviceUvRefusal(e)?.code !== DEVICE_UV_KEY_CHANGE_PROOF_INVALID) throw e;
+    if (currentPin || deviceUvRefusal(e)?.code !== DEVICE_UV_KEY_CHANGE_PROOF_INVALID) throw e;
     // The agent holds neither this key nor an approval it takes.
     if (replacing) await dropSignInUvReplacement(deps.store, vtaDid);
     throw new UvKeyChangeUnavailableError("prfSealedKey", await thisDeviceId(deps, vtaDid, restBaseUrl));
   }
   if (replacing) await acceptSignInUvReplacement(deps.store, vtaDid);
+  if (currentPin) await clearUvPinParams(deps.store, vtaDid);
   await recordPrfEnrolment(deps, vtaDid, holderDid, signing.did);
 }
 
@@ -330,6 +346,37 @@ export async function uvEnrolmentOrRecovered(
   return (await uvEnrolment(deps, vtaDid)) ?? recoverEnrolment(deps, vtaDid, restBaseUrl);
 }
 
+const SIGN_TRUST_TASK = "https://trusttasks.org/spec/vault/sign-trust-task/";
+
+/**
+ * Whether the agent takes a signature as the PIN's proof. Agents of release VTI
+ * Fig take only the keyed proof that came before it, and serve
+ * `vault/sign-trust-task` no higher than 0.3.
+ *
+ * Asked of the agent over the device's own session each time a proof is made, as
+ * it may have been updated since. An agent that does not answer, or names no
+ * version at all, gets no proof: the older one is never a fallback, so a lost or
+ * failed answer cannot bring it back.
+ */
+export async function takesSignedPinProof(
+  deps: SignInUvDeps,
+  vtaDid: string,
+  restBaseUrl: string | undefined,
+): Promise<boolean> {
+  const { sender, holder, service } = await deps.session(vtaDid, restBaseUrl);
+  const { supportedTypes } = await discoverSupportedTypes(sender, {
+    holder,
+    service,
+    patterns: ["vault/sign-trust-task/*"],
+  });
+  const versions = supportedTypes.flatMap(({ type }) => {
+    const v = type.startsWith(SIGN_TRUST_TASK) ? /^(\d+)\.(\d+)$/.exec(type.slice(SIGN_TRUST_TASK.length)) : null;
+    return v ? [{ major: Number(v[1]), minor: Number(v[2]) }] : [];
+  });
+  if (versions.length === 0) throw new PinProofUnknownError();
+  return versions.some((v) => v.major > 0 || v.minor >= 4);
+}
+
 /** K from `pin` and this agent's salt (recovered from the agent when this
  *  browser lost it), for `use`; wiped after. */
 async function withStoredPinKey<T>(
@@ -337,7 +384,7 @@ async function withStoredPinKey<T>(
   vtaDid: string,
   restBaseUrl: string | undefined,
   pin: string,
-  use: (k: Uint8Array) => Promise<T>,
+  use: (k: Uint8Array, salt: Uint8Array) => Promise<T>,
 ): Promise<T> {
   let params = await readUvPinParams(deps.store, vtaDid);
   if (!params) {
@@ -345,9 +392,10 @@ async function withStoredPinKey<T>(
     params = await readUvPinParams(deps.store, vtaDid);
   }
   if (!params) throw new PinParamsMissingError();
-  const k = await derivePinKey(pin, base64urlToBytes(params.salt), params.iterations);
+  const salt = base64urlToBytes(params.salt);
+  const k = await derivePinKey(pin, salt, params.iterations);
   try {
-    return await use(k);
+    return await use(k, salt);
   } finally {
     k.fill(0);
   }
@@ -372,7 +420,10 @@ async function changeApproval(
       return undefined;
     case "vtaPin": {
       if (!current.pin) throw new UvKeyChangeNeedsPinError();
-      const pinProof = await withStoredPinKey(deps, vtaDid, restBaseUrl, current.pin, (k) => pinChangeProof(k, enrolment));
+      const signed = await takesSignedPinProof(deps, vtaDid, restBaseUrl);
+      const pinProof = await withStoredPinKey(deps, vtaDid, restBaseUrl, current.pin, (k, salt) =>
+        signed ? pinChangeProof(k, enrolment) : keyedPinChangeProof(k, salt, enrolment),
+      );
       return { pinProof };
     }
     case "prfSealedKey":
@@ -412,13 +463,22 @@ export async function enrolWithApproval(
   const { sender, holder, service } = await deps.session(vtaDid, restBaseUrl);
   const send = async (kind: string | undefined) => {
     const change = await changeApproval(deps, vtaDid, restBaseUrl, service.did, holder.did, kind, enrolment, current);
-    await enrolUvKey(sender, {
-      holder,
-      service,
-      enrolment,
-      displayName: deps.displayName(),
-      ...(change ? { change } : {}),
-    });
+    try {
+      await enrolUvKey(sender, {
+        holder,
+        service,
+        enrolment,
+        displayName: deps.displayName(),
+        ...(change ? { change } : {}),
+      });
+    } catch (err) {
+      // No word from the agent: the change may have been applied, and the salt
+      // kept here be the old PIN's. A proof made with it would cost a guess, so
+      // it is forgotten and read from the agent the next time. A refusal
+      // changed nothing.
+      if (!deviceUvRefusal(err)) await clearUvPinParams(deps.store, vtaDid);
+      throw err;
+    }
   };
   const recorded = (await uvEnrolment(deps, vtaDid))?.kind;
   try {
@@ -467,6 +527,33 @@ export async function enrolPin(
   } catch (err) {
     key.fill(0);
     throw err;
+  }
+}
+
+/**
+ * Enrol `pin` again, the same PIN, if this wallet's release 0.2.0 set it at an
+ * agent that is still of release VTI Fig. That enrolment stops working when the
+ * agent is updated; the new one goes on (`uv-pin.ts`).
+ *
+ * Called with a PIN the agent has just accepted, so it costs no guess. Best
+ * effort: whatever fails, the sign-in it follows stands and the next one tries
+ * again.
+ */
+export async function renewPinOfRelease020(
+  deps: SignInUvDeps,
+  vtaDid: string,
+  restBaseUrl: string | undefined,
+  pin: string,
+): Promise<boolean> {
+  try {
+    const params = await readUvPinParams(deps.store, vtaDid);
+    if (!params || !enrolledByRelease020(base64urlToBytes(params.salt))) return false;
+    if (await takesSignedPinProof(deps, vtaDid, restBaseUrl)) return false;
+    (await enrolPin(deps, vtaDid, restBaseUrl, pin, pin)).key.fill(0);
+    return true;
+  } catch (err) {
+    console.warn("[pnm sign-in] the PIN was not renewed at", vtaDid, err instanceof Error ? err.name : "");
+    return false;
   }
 }
 
@@ -634,9 +721,16 @@ export async function pinConsent(
   payloadDigest: string,
   key?: Uint8Array,
 ): Promise<UvConsent> {
-  const proof = key
-    ? await pinProof(key, payloadDigest)
-    : await withStoredPinKey(deps, vtaDid, restBaseUrl, pin, (k) => pinProof(k, payloadDigest));
+  const signed = await takesSignedPinProof(deps, vtaDid, restBaseUrl);
+  const prove = (k: Uint8Array, salt: Uint8Array) =>
+    signed ? pinProof(k, payloadDigest) : keyedPinProof(k, salt, payloadDigest);
+  // K in hand: the PIN was just set, and its salt is recorded.
+  const params = key ? await readUvPinParams(deps.store, vtaDid) : undefined;
+  if (key && !params) throw new PinParamsMissingError();
+  const proof =
+    key && params
+      ? await prove(key, base64urlToBytes(params.salt))
+      : await withStoredPinKey(deps, vtaDid, restBaseUrl, pin, prove);
   const { signing } = await deps.holder(vtaDid);
   const decision: TrustTaskEnvelope = await buildUvConsentDecision({
     uvKey: signing,

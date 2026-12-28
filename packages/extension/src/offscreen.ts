@@ -295,6 +295,8 @@ import {
   type RemoteChangeStep,
   UvKeyChangeUnavailableError,
   enrolPasskeyUvKey,
+  renewPinOfRelease020,
+  uvEnrolment,
   thisDeviceId,
   pinConsent,
   pinUserVerification,
@@ -2080,13 +2082,17 @@ const signInFlows = new SignInFlows({
               }
             : async () => {
                 const consent = uv ? await uvConsentFor(vtaDid, restBaseUrl, service.did, uv) : undefined;
-                return vaultSignGrant(session, {
+                const signed = await vaultSignGrant(session, {
                   holder,
                   service,
                   entryId,
                   unsignedGrant: unsigned as unknown as TrustTaskEnvelope,
                   ...(consent ? { consent } : {}),
                 });
+                // The agent took the PIN: the moment to renew one that release
+                // 0.2.0 set, before the agent is updated.
+                if (uv && "pin" in uv) await renewPinOfRelease020(signInUvDeps(), vtaDid, restBaseUrl, uv.pin);
+                return signed;
               };
         try {
           return await sign();
@@ -2365,6 +2371,15 @@ async function doUvSettings(req: OffscreenUvSettingsRequest): Promise<RuntimeUvS
       const uvKey = await currentPasskeyUvKey(agent.vtaDid, agent.restBaseUrl, req.prfOutputB64u);
       const rec = await enrolPhone(deps, agent.vtaDid, agent.restBaseUrl, req.approver, req.currentPin, uvKey);
       return { ok: true, result: { op: "use-phone", agent: agentView(agent.vtaDid, rec) } };
+    }
+    case "use-passkey": {
+      const prfOutput = base64urlToBytes(req.prfOutputB64u);
+      try {
+        await enrolPasskeyUvKey(deps, agent.vtaDid, agent.restBaseUrl, prfOutput, false, req.currentPin);
+      } finally {
+        prfOutput.fill(0);
+      }
+      return { ok: true, result: { op: "use-passkey", agent: agentView(agent.vtaDid, await uvEnrolment(deps, agent.vtaDid)) } };
     }
     case "remote-change-start": {
       const target =

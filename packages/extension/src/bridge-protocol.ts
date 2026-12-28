@@ -3846,6 +3846,9 @@ export type UvSettingsOp =
   | { op: "use-pin"; vtaDid: string; newPin: string; currentPin?: string; prfOutputB64u?: string }
   /** Approve on `approver` from now on. Replacing needs approval as above. */
   | { op: "use-phone"; vtaDid: string; approver: string; currentPin?: string; prfOutputB64u?: string }
+  /** The passkey approves from now on, `prfOutputB64u` its output; the current
+   *  PIN approves the change. */
+  | { op: "use-passkey"; vtaDid: string; prfOutputB64u: string; currentPin: string }
   /** The phone approves this browser now, so it approves the change: ask it
    *  (the agent rings it and answers with a match code). One heartbeat; the
    *  page polls with `remote-change-poll`. */
@@ -3869,7 +3872,7 @@ export interface UvSettingsAgent {
 export type UvSettingsResult =
   | { op: "status"; agents: UvSettingsAgent[] }
   | { op: "approvers"; approvers: SignInUvApproverView[] }
-  | { op: "use-pin" | "use-phone"; agent: UvSettingsAgent }
+  | { op: "use-pin" | "use-phone" | "use-passkey"; agent: UvSettingsAgent }
   /** The phone has not answered. `matchCode`: what the phone shows beside
    *  the request; `expiresAt`: when it lapses, epoch ms. */
   | { op: "remote-change-pending"; matchCode?: string; expiresAt?: number }

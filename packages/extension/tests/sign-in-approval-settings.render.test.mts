@@ -26,6 +26,7 @@ function agent(agents: UvSettingsAgent[], answer: (op: UvSettingsOp) => RuntimeU
     if (a) return a;
     if (op.op === "approvers") return { ok: true, result: { op: "approvers", approvers: [{ did: "did:key:z6MkPhone", displayName: "Alice's iPhone" }] } };
     if (op.op === "use-pin") return { ok: true, result: { op: "use-pin", agent: { vtaDid: op.vtaDid, method: "vtaPin" } } };
+    if (op.op === "use-passkey") return { ok: true, result: { op: "use-passkey", agent: { vtaDid: op.vtaDid, method: "prfSealedKey" } } };
     return { ok: true, result: { op: "use-phone", agent: { vtaDid: op.vtaDid, method: "remoteApprover", approver: op.approver } } };
   };
   return { ops, send };
@@ -44,6 +45,27 @@ test("each agent shows how this browser approves there", async () => {
   assert.match(within(screen, 1, "uv-method")!.textContent!, /Not set up/);
   assert.equal(within(screen, 0, "uv-to-pin")!.textContent, "Change PIN");
   assert.equal(within(screen, 1, "uv-to-pin")!.textContent, "Switch to PIN");
+  await screen.unmount();
+});
+
+test("from a PIN to the passkey: the current PIN, then the passkey", async () => {
+  const { ops, send } = agent([{ vtaDid: A, method: "vtaPin" }, { vtaDid: B, method: "prfSealedKey" }]);
+  const screen = await render(h(SignInApprovalSettings, { send, passkey: async () => new Uint8Array(32).fill(7) }));
+  await screen.settle();
+  assert.equal(within(screen, 1, "uv-to-passkey"), null, "only away from a PIN");
+  await screen.click(within(screen, 0, "uv-to-passkey")!);
+  assert.equal(($(screen, "uv-save") as HTMLButtonElement).disabled, true, "the current PIN first");
+  await screen.type($(screen, "current-pin")!, "246810");
+  await screen.click($(screen, "uv-save")!);
+  await screen.settle();
+  assert.deepEqual(ops.at(-1), {
+    op: "use-passkey",
+    vtaDid: A,
+    prfOutputB64u: Buffer.alloc(32, 7).toString("base64url"),
+    currentPin: "246810",
+  });
+  assert.equal($(screen, "uv-status")!.textContent, "Your passkey approves sign-ins now.");
+  assert.equal(within(screen, 0, "uv-method")!.textContent, "Passkey");
   await screen.unmount();
 });
 

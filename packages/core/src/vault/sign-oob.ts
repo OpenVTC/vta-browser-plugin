@@ -616,14 +616,14 @@ export interface VtaPinUvKeyEnrolment {
   salt: string;
   /** PBKDF2 iterations, at least 600 000. */
   iterations: number;
-  /** base64url of K, exactly 32 bytes. A password equivalent: sent once, at
+  /** base64url of `pinVerifier(K)`, exactly 32 bytes. To an agent of release
+   *  VTI Fig it is a password equivalent (`uv-pin.ts`): sent once, at
    *  enrolment, and never kept. */
   verifier: string;
   hardwareBacked: false;
   biometricGated: false;
 }
 
-/** The enrolment for a PIN whose derived key is `verifier` (`uv-pin.ts`). */
 /** `verifier` is the PIN key's public verifier (`pinVerifier(K)`), never K. */
 export function vtaPinUvKeyEnrolment(p: {
   salt: Uint8Array;

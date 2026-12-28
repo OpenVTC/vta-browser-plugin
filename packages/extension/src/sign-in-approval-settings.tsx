@@ -136,6 +136,8 @@ type Waiting = { vtaDid: string } & RemoteChangePending;
 
 type Editing =
   | { vtaDid: string; to: "vtaPin" }
+  /** From a PIN only: the first approval sets up a passkey by itself. */
+  | { vtaDid: string; to: "prfSealedKey" }
   | { vtaDid: string; to: "remoteApprover"; approvers?: SignInUvApproverView[]; error?: string };
 
 export function SignInApprovalSettings({
@@ -209,13 +211,16 @@ export function SignInApprovalSettings({
     setAgents((list) => list?.map((a) => (a.vtaDid === next.vtaDid ? next : a)));
     setStatus({
       tone: "ok",
-      text: to === "vtaPin" ? (fromPin ? "PIN changed." : "PIN set.") : "Your phone approves sign-ins now.",
+      text:
+        to === "vtaPin"
+          ? fromPin ? "PIN changed." : "PIN set."
+          : to === "prfSealedKey" ? "Your passkey approves sign-ins now." : "Your phone approves sign-ins now.",
     });
     setEditing(undefined);
   };
 
   /** Away from the phone: the phone approves. Ask it and wait, bounded. */
-  const submitRemote = async (agent: UvSettingsAgent, to: Editing["to"], pinNow: string, approverNow: string) => {
+  const submitRemote = async (agent: UvSettingsAgent, to: Exclude<Editing["to"], "prfSealedKey">, pinNow: string, approverNow: string) => {
     const ctrl = new AbortController();
     abort.current = ctrl;
     setWaiting({ vtaDid: agent.vtaDid });
@@ -263,8 +268,22 @@ export function SignInApprovalSettings({
     setBusy(true);
     setStatus(undefined);
     try {
-      if (agent.method === "remoteApprover") {
+      if (agent.method === "remoteApprover" && editing.to !== "prfSealedKey") {
         await submitRemote(agent, editing.to, pinNow, approverNow);
+        return;
+      }
+      if (editing.to === "prfSealedKey") {
+        const output = await passkey();
+        const op: UvSettingsOp = {
+          op: "use-passkey",
+          vtaDid: agent.vtaDid,
+          prfOutputB64u: base64url.encode(output),
+          currentPin: pinThen,
+        };
+        output.fill(0);
+        const res = await send(op);
+        if (!res.ok) setStatus({ tone: "danger", text: refusalText(res) });
+        else if (res.result.op === "use-passkey") changed(res.result.agent, "prfSealedKey", true);
         return;
       }
       // Away from the passkey: the passkey approves, here and now.
@@ -326,7 +345,7 @@ export function SignInApprovalSettings({
         const ready =
           !busy &&
           (!fromPin || currentPin.length > 0) &&
-          (open?.to === "vtaPin" ? pinOk : approver.length > 0);
+          (open?.to === "vtaPin" ? pinOk : open?.to === "prfSealedKey" || approver.length > 0);
         return (
           <div
             key={agent.vtaDid}
@@ -362,6 +381,16 @@ export function SignInApprovalSettings({
                 >
                   {fromPin ? "Change PIN" : "Switch to PIN"}
                 </button>
+                {fromPin && (
+                  <button
+                    type="button"
+                    data-testid="uv-to-passkey"
+                    style={smallButton}
+                    onClick={() => void start({ vtaDid: agent.vtaDid, to: "prfSealedKey" })}
+                  >
+                    Switch to passkey
+                  </button>
+                )}
                 <button
                   type="button"
                   data-testid="uv-to-phone"
@@ -409,7 +438,7 @@ export function SignInApprovalSettings({
                       <small style={{ color: "var(--w-danger)" }}>The two PINs don't match.</small>
                     )}
                   </>
-                ) : open.approvers === undefined ? (
+                ) : open.to === "prfSealedKey" ? null : open.approvers === undefined ? (
                   <small style={{ color: "var(--w-muted)" }}>Asking your agent for your phone…</small>
                 ) : open.approvers.length === 0 ? (
                   <small data-testid="no-phones" style={{ color: "var(--w-warn)", lineHeight: 1.5 }}>
@@ -443,7 +472,7 @@ export function SignInApprovalSettings({
                   >
                     {busy
                       ? "Working…"
-                      : `${open.to === "vtaPin" ? "Save PIN" : "Use this phone"}${
+                      : `${open.to === "vtaPin" ? "Save PIN" : open.to === "prfSealedKey" ? "Use passkey" : "Use this phone"}${
                           agent.method === "prfSealedKey"
                             ? " (approve with passkey)"
                             : agent.method === "remoteApprover"

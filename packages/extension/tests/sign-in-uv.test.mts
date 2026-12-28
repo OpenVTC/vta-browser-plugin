@@ -56,6 +56,11 @@ function fake(answer: (env: { type: string; payload: Record<string, unknown> }) 
       sender: {
         send: async (env: unknown) => {
           const e = env as { type: string; payload: Record<string, unknown> };
+          // An agent that takes signed PIN proofs; one that does not is in
+          // `sign-in-pin-older-agent.test.mts`.
+          if (e.type.includes("/trust-task-discovery/")) {
+            return { supportedTypes: ["https://trusttasks.org/spec/vault/sign-trust-task/0.4"] };
+          }
           sent.push(e);
           return answer(e);
         },
@@ -101,7 +106,7 @@ test("a new PIN: the vtaPin enrolment with K's public verifier, never K; only sa
   assert.equal(sent[0]!.type, "https://trusttasks.org/spec/device/heartbeat/0.3");
   assert.equal(e.kind, "vtaPin");
   assert.equal(e.iterations, 600_000);
-  assert.equal(b64(e.salt as string).length, 16);
+  assert.equal(b64(e.salt as string).length, 32, "not 16: that marks a PIN set by release 0.2.0");
   const K = pbkdf2Sync("246810", b64(e.salt as string), 600_000, 32, "sha256");
   assert.deepEqual(b64(e.verifier as string), verifierOf(K));
   assert.notDeepEqual(b64(e.verifier as string), K, "K never leaves the browser");
