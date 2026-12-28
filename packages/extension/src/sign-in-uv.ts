@@ -27,9 +27,9 @@
 //                     change its own key.
 // A key this browser cannot use to approve (a passkey key it cannot open; the
 // phone outside the settings page) is reported as
-// `UvKeyChangeUnavailableError`, never sent to fail at the agent. The agent's
-// documented way on for a lost key stays the fallback: have the browser
-// disabled and connected again.
+// `UvKeyChangeUnavailableError`, never sent to fail at the agent. The way
+// on for a lost key: connect the browser again, as a new device, and disable the
+// old one (`connectAgainHelp`).
 //
 // Both records are recoverable: every heartbeat response carries the device's
 // UV key summary (`kind`, `salt`, `iterations`, `approver`, never the
@@ -42,8 +42,15 @@ import {
   buildUvKeyChangeDecision,
   decisionPinProof,
   deviceUvRefusal,
+  dropSignInUvReplacement,
+  acceptSignInUvReplacement,
+  isSignInUvKeyUnopenable,
+  prfSealedUvKeyEnrolment,
+  replacementSignInUvKey,
+  signInUvKey,
   DEVICE_UV_KEY_CHANGE_BUSY,
   DEVICE_UV_KEY_CHANGE_PENDING,
+  DEVICE_UV_KEY_CHANGE_PROOF_INVALID,
   DEVICE_UV_KEY_CHANGE_PROOF_REQUIRED,
   bytesToBase64url,
   base64urlToBytes,
@@ -73,6 +80,8 @@ import {
   type UvKeyChange,
   type UvKeyKind,
 } from "@openvtc/pnm-core";
+import { deviceList } from "@openvtc/pnm-core/admin";
+import { connectAgainHelp } from "./sign-in-uv-messages.js";
 
 const KINDS: ReadonlySet<string> = new Set<UvKeyKind>(["prfSealedKey", "vtaPin", "remoteApprover"]);
 
@@ -147,8 +156,7 @@ export class UvKeyChangeNeedsPasskeyError extends Error {
   constructor() {
     super(
       "Your agent needs your current passkey to approve this change. Use the passkey, or change how this browser " +
-        "approves in Settings → Sign-in approval. If the passkey is gone, ask your agent's administrator to disable " +
-        "this browser, then connect it to your agent again.",
+        `approves in Settings → Sign-in approval. If the passkey is gone: ${connectAgainHelp()}`,
     );
     this.name = "UvKeyChangeNeedsPasskeyError";
   }
@@ -159,20 +167,21 @@ export class UvKeyChangeNeedsPasskeyError extends Error {
  * replacement from here: the phone outside Settings → Sign-in approval (only
  * there does the wallet ask the phone and wait for it), a passkey key this
  * browser can no longer open, or a kind this wallet never enrols. For a lost
- * key the only way on is the one the agent documents: a manager disables or
- * wipes this browser, and it connects again as a new device.
+ * key the only way on is to connect again as a new device. `deviceId`: this
+ * browser's id at the agent, where it could be read.
  */
 export class UvKeyChangeUnavailableError extends Error {
   readonly code = "sign-in/uv-change-unavailable";
-  constructor(readonly currentKind: string | undefined) {
+  constructor(
+    readonly currentKind: string | undefined,
+    readonly deviceId?: string,
+  ) {
     super(
       currentKind === "remoteApprover"
         ? "Your phone approves sign-ins for this browser. To change that, open Settings → Sign-in approval and " +
-            "approve the change on your phone. If you no longer have the phone, ask your agent's administrator to " +
-            "disable this browser, then connect it to your agent again."
-        : "The way this browser approves now can't be used here, so your agent won't accept a new way of approving " +
-            "from this browser alone. Ask your agent's administrator to disable this browser, then connect it to " +
-            "your agent again.",
+            `approve the change on your phone. If you no longer have the phone: ${connectAgainHelp(deviceId)}`
+        : "Your agent knows this browser by an approval key this browser can't use any more, and accepts a new one " +
+            `only with the old one's approval. ${connectAgainHelp(deviceId)}`,
     );
     this.name = "UvKeyChangeUnavailableError";
   }
@@ -216,6 +225,74 @@ async function record(deps: SignInUvDeps, vtaDid: string, rec: Omit<UvEnrolledRe
 /** Record that `vtaDid` holds the PRF-sealed UV key `uvDid` for `holderDid`. */
 export function recordPrfEnrolment(deps: SignInUvDeps, vtaDid: string, holderDid: string, uvDid: string) {
   return record(deps, vtaDid, { holderDid, kind: "prfSealedKey", uvDid });
+}
+
+/** This browser's device id at the agent, for a message; `undefined` where the
+ *  agent does not say. */
+export async function thisDeviceId(
+  deps: SignInUvDeps,
+  vtaDid: string,
+  restBaseUrl?: string,
+): Promise<string | undefined> {
+  try {
+    const { sender, holder, service } = await deps.session(vtaDid, restBaseUrl);
+    const { devices } = await deviceList(sender, {
+      holder,
+      service,
+      consumerKindFilter: "companion",
+      formFactorFilter: "browser",
+    });
+    return devices.find((d) => d.consumerDid === holder.did)?.deviceId;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Make sure `vtaDid` holds this browser's passkey UV key: unseal it with
+ * `prfOutput` (minting it, the first time) and enrol it unless the record says
+ * that agent already holds it for this holder. `force` skips the record — for
+ * when the agent says otherwise.
+ *
+ * A key that no longer opens (the passkey was made again) is replaced, but its
+ * record is given up only once the agent has taken the new key. An agent that
+ * asks for the old key's approval refuses the new one, and then nothing here has
+ * changed.
+ */
+export async function enrolPasskeyUvKey(
+  deps: SignInUvDeps,
+  vtaDid: string,
+  restBaseUrl: string | undefined,
+  prfOutput: Uint8Array,
+  force = false,
+): Promise<void> {
+  let signing: SigningIdentity;
+  let replacing = false;
+  try {
+    ({ signing } = await signInUvKey(deps.store, { vtaDid, prfOutput }));
+  } catch (e) {
+    if (!isSignInUvKeyUnopenable(e)) throw e;
+    signing = await replacementSignInUvKey(deps.store, { vtaDid, prfOutput });
+    replacing = true;
+  }
+  const rec = await uvEnrolment(deps, vtaDid);
+  if (!force && !replacing && rec?.kind === "prfSealedKey" && rec.uvDid === signing.did) return;
+  // Replacing a UV key the agent holds needs that key's approval. The key in
+  // hand signs it: when it is the one the agent holds (a record lost, a forced
+  // re-enrol) that is the approval, and when the agent holds none it is ignored.
+  let holderDid: string;
+  try {
+    holderDid = await enrolWithApproval(deps, vtaDid, restBaseUrl, prfSealedUvKeyEnrolment(signing.did), {
+      uvKey: signing,
+    });
+  } catch (e) {
+    if (deviceUvRefusal(e)?.code !== DEVICE_UV_KEY_CHANGE_PROOF_INVALID) throw e;
+    // The agent holds neither this key nor an approval it takes.
+    if (replacing) await dropSignInUvReplacement(deps.store, vtaDid);
+    throw new UvKeyChangeUnavailableError("prfSealedKey", await thisDeviceId(deps, vtaDid, restBaseUrl));
+  }
+  if (replacing) await acceptSignInUvReplacement(deps.store, vtaDid);
+  await recordPrfEnrolment(deps, vtaDid, holderDid, signing.did);
 }
 
 /**

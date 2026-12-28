@@ -251,7 +251,7 @@ test("from the phone: refused here with the re-register path, nothing sent", asy
   const err = await enrolPin(deps, VTA, undefined, "246810").catch((e: unknown) => e);
   assert.ok(err instanceof UvKeyChangeUnavailableError);
   assert.equal(err.code, "sign-in/uv-change-unavailable");
-  assert.match(err.message, /disable this browser, then connect it to your agent again/);
+  assert.match(err.message, /Connect this browser to your agent again.*pnm device disable/);
   assert.equal(sent.length, 1, "only the first enrolment");
 });
 

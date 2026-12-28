@@ -65,6 +65,18 @@ const SIGN_IN_UV_INFO = "pnm/sign-in-uv-secret/aes-gcm/v1";
 /** Envelope `algorithm` tag on a wrapped sign-in approval key. */
 export const SIGN_IN_UV_WRAP_ALGORITHM = "webauthn-prf-aes-gcm/sign-in-uv";
 
+/** `params` member saying that a seal is under its own domain's PRF output.
+ *  Seals from 0.2.0, which are under the holder's, do not have it
+ *  (`prf-domain-reseal.ts`). It says where to look, and grants nothing: a seal
+ *  opens with the output it was made under or not at all. */
+const SALT_PARAM = "prfSalt";
+const OWN_SALT = "domain/v1";
+
+/** Whether `wrapped` says it is sealed under its own domain's PRF output. */
+export function hasOwnSaltMark(wrapped: WrappedSecret): boolean {
+  return wrapped.params?.[SALT_PARAM] === OWN_SALT;
+}
+
 /** Derive a non-extractable AES-256-GCM KEK from a PRF output via HKDF-SHA256
  *  under `info`. Non-extractable: even a heap dump only yields a `CryptoKey`
  *  handle, not raw bytes. */
@@ -115,7 +127,7 @@ abstract class PrfDomainSecretWrap implements SecretWrap {
       algorithm: this.algorithm,
       ciphertextB64u: base64url.encode(ciphertext),
       ivB64u: base64url.encode(iv),
-      params: {},
+      params: { [SALT_PARAM]: OWN_SALT },
     };
   }
 

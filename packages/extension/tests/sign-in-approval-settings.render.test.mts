@@ -106,7 +106,7 @@ test("from a passkey to the phone: no PIN asked, the phone picked, the passkey a
   // way out for a lost phone beside them.
   assert.equal(within(screen, 0, "uv-to-phone")!.textContent, "Use a different phone");
   assert.equal(within(screen, 0, "uv-to-pin")!.textContent, "Switch to PIN");
-  assert.match(within(screen, 0, "uv-change-by-phone")!.textContent!, /Your phone approves any change.*disable this browser, then connect/);
+  assert.match(within(screen, 0, "uv-change-by-phone")!.textContent!, /Your phone approves any change.*Connect this browser to your agent again.*pnm device disable/);
   await screen.unmount();
 });
 
@@ -283,7 +283,7 @@ test("an agent that cannot ask the phone: the disable-and-reconnect way out", as
     await screen.settle();
     assert.match(
       $(screen, "uv-status")!.textContent!,
-      /couldn't get your phone's approval.*disable this browser, then connect this browser to your agent again/,
+      /couldn't get your phone's approval.*Connect this browser to your agent again.*pnm device disable/,
     );
     await screen.unmount();
   }

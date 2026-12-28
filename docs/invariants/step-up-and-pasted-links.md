@@ -33,8 +33,14 @@ ceremony evaluated the one salt, so the routine unlock's output opened every
 community's approver key. The challenge carries the decision, but the PRF
 output does not depend on it and the assertion is not verified: the gesture is
 a presence check in its domain, not a cryptographic binding to the change.
+Release 0.2.0 sealed all of them under the holder's salt. A ceremony in a domain
+that still has such a key evaluates the holder's salt too, in the same gesture,
+seals the same key under the domain's own and wipes the holder's output
+(`resealPrfDomain`). The key must stay the same: an agent lets only the old key
+approve a new one.
 **What breaks it:** running a ceremony in a domain other than the key it wraps
-or opens (`tests/prf-domains.test.mts`), or describing the gesture as bound to
+or opens (`tests/prf-domains.test.mts`); giving up a sign-in key before the agent
+has taken its replacement (`tests/prf-domain-migration.test.mts`); or describing the gesture as bound to
 the payload. The VTA DTTE
 approver (`approver-identity.ts`, one per VTA) is a separate key and store and
 is untouched.

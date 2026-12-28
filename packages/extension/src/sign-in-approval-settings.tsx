@@ -278,7 +278,7 @@ export function SignInApprovalSettings({
             text:
               e instanceof PrfUnlockError && e.reason === "cancelled"
                 ? "Your agent needs your current passkey to approve this change."
-                : `Your passkey couldn't approve this change here. ${UV_CHANGE_FROM_PHONE_HELP}`,
+                : `Your passkey couldn't approve this change here. Try again. If it is gone: ${UV_CHANGE_FROM_PHONE_HELP}`,
           });
           return;
         }
@@ -349,8 +349,7 @@ export function SignInApprovalSettings({
                 data-testid="uv-change-by-phone"
                 style={{ display: "block", marginTop: 8, color: "var(--w-muted)", lineHeight: 1.5 }}
               >
-                Your phone approves any change to this. If you no longer have it,{" "}
-                {UV_CHANGE_FROM_PHONE_HELP.charAt(0).toLowerCase() + UV_CHANGE_FROM_PHONE_HELP.slice(1)}
+                Your phone approves any change to this. If you no longer have it: {UV_CHANGE_FROM_PHONE_HELP}
               </small>
             )}
             {!open && (
