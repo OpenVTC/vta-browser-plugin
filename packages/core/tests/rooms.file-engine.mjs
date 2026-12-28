@@ -55,8 +55,9 @@ async function blobRefOf(manifest) {
 }
 
 /** The member's VTA: completing as the persona, the file key, and sealing that binds the version.
- *  `held`: the rooms it holds keys for, as `rooms/keys/list` entries — none unless a test says so. */
-function fakeVta(held = []) {
+ *  `held`: the rooms it holds keys for, as `rooms/keys/list` entries — none unless a test says so.
+ *  `sealed`: whether it knows this room to be sealed — by those keys, or by something the list does not name. */
+function fakeVta(held = [], sealed = held.some((h) => h.roomId === ROOM)) {
   const asked = [];
   return {
     asked,
@@ -82,6 +83,11 @@ function fakeVta(held = []) {
           }
           case "rooms/keys/list/0.2":
             return { rooms: held };
+          // Asked for a record its host serves in the clear.
+          case "rooms/keys/read/0.2":
+            assert.equal(p.host, HOST_DID);
+            if (sealed) throw new Error(`room host \`${HOST_DID}\` answered in the clear for a sealed room`);
+            return { roomId: ROOM, key: p.key, version: 1, cleartext: {}, ext: { "org.openvtc.rooms": { notKnownSealed: true } } };
           case "rooms/keys/file-key/0.2":
             return { key: FILE_KEY, epoch: EPOCH };
           // A stand-in for the record AEAD: the version is bound in, so a body
@@ -381,6 +387,8 @@ test("an open room's file is sealed under its own key, written at put/0.4 throug
 
 /** The agent's entry for the room, held for another of its members: the room's tier is not a member's. */
 const HELD = { roomId: ROOM, member: "did:webvh:QmOther:people.example", epoch: EPOCH };
+/** What a download says when the agent, asked for the record, knows the room to be sealed. */
+const agentRefuses = /did not confirm that the room is open.*in the clear for a sealed room/;
 const saysOpen = (e) => e instanceof RoomActError && e.code === "hostMisbehaved";
 /** What reached the host after `from`. */
 const since = (host, from) => host.asked.slice(from);
@@ -392,7 +400,7 @@ test("a file described in the clear is refused in a room the agent holds keys fo
   const vta = fakeVta([{ ...HELD, roomId: "did:webvh:QmElsewhere:rooms.example" }, HELD]);
   const from = host.asked.length;
   const opened = [];
-  await assert.rejects(getRoomFile(context(vta, host), put.key, (p) => opened.push(p)), saysOpen);
+  await assert.rejects(getRoomFile(context(vta, host), put.key, (p) => opened.push(p)), agentRefuses);
   assert.deepEqual(opened, []);
   assert.deepEqual(since(host, from), ["rooms/records/get/0.3"], "nothing of the file is fetched");
 });
@@ -408,7 +416,7 @@ test("a host that substitutes an unsigned file for a member's sealed one is refu
   host.records.set(mine.key, { ...kept, cleartext, blobs });
   for (const [ref, blob] of forged.blobs) host.blobs.set(ref, blob);
   const from = host.asked.length;
-  await assert.rejects(getAll(context(sealing, host), mine.key), saysOpen);
+  await assert.rejects(getAll(context(sealing, host), mine.key), agentRefuses);
   assert.ok(!since(host, from).some((s) => s.startsWith("rooms/blobs/")));
 });
 
@@ -426,24 +434,68 @@ test("a sealed room's file still opens where the agent holds its keys, and the l
   const { got } = await getAll(context(vta, host), put.key);
   assert.equal(got.signed, true);
   assert.ok(!vta.asked.includes("rooms/keys/list/0.2"));
+  assert.ok(!vta.asked.includes("rooms/keys/read/0.2"));
 });
+
+// The Welcome to a sealed room travels through its host, which can hold it back:
+// until it comes, and again once the member has retired, `rooms/keys/list` does
+// not name the room, and only the agent's own read knows it is sealed.
+test("a file described in the clear is refused where the agent knows the room is sealed but holds no keys for it", async () => {
+  const host = fakeHost({ visibility: "open" });
+  const put = await putRoomFile(context(fakeVta(), host), { name: "terms.pdf", bytes: sample(10) });
+  const from = host.asked.length;
+  await assert.rejects(getAll(context(fakeVta([], true), host), put.key), agentRefuses);
+  assert.deepEqual(since(host, from), ["rooms/records/get/0.3"], "nothing of the file is fetched");
+});
+
+test("an open room's file opens where the agent holds nothing for the room, naming the member and the host", async () => {
+  const reads = [];
+  const vta = fakeVta();
+  const watched = { ...vta, sender: { send: (e) => (slug(e.type) === "rooms/keys/read/0.2" && reads.push(e.payload), vta.sender.send(e)) } };
+  const host = fakeHost({ visibility: "open" });
+  const put = await putRoomFile(context(vta, host), { name: "a.txt", bytes: sample(10) });
+  const { got } = await getAll({ ...context(watched, host), member: PERSONA.did }, put.key);
+  assert.equal(got.signed, false);
+  assert.deepEqual(reads, [
+    { roomId: ROOM, host: HOST_DID, key: put.key, ext: { "org.openvtc.rooms": { member: PERSONA.did } } },
+  ]);
+});
+
+for (const [what, answer, says, code] of [
+  [
+    "does not answer",
+    () => Promise.reject(Object.assign(new Error("no answer in time"), { code: "e.client.timeout" })),
+    /did not confirm.*no answer in time/,
+    "e.client.timeout",
+  ],
+  // An agent from before the check passes the record on and says nothing of it.
+  ["predates the check", () => Promise.resolve({ roomId: ROOM, version: 1, cleartext: {} }), /Update your agent/, "other"],
+]) {
+  test(`an agent that ${what} has not confirmed a room is open: its file is not fetched`, async () => {
+    const vta = fakeVta();
+    const host = fakeHost({ visibility: "open" });
+    const put = await putRoomFile(context(vta, host), { name: "a.txt", bytes: sample(10) });
+    const other = { ...vta, sender: { send: (e) => (slug(e.type) === "rooms/keys/read/0.2" ? answer() : vta.sender.send(e)) } };
+    const from = host.asked.length;
+    await assert.rejects(getAll(context(other, host), put.key), (e) => says.test(e.message) && e.code === code);
+    assert.deepEqual(since(host, from), ["rooms/records/get/0.3"]);
+  });
+}
 
 for (const [what, answer] of [
   ["does not answer", () => Promise.reject(Object.assign(new Error("no answer in time"), { code: "e.client.timeout" }))],
   ["answers without a list", () => Promise.resolve({})],
 ]) {
-  test(`an agent that ${what} is not read as holding nothing: an open file is neither opened nor sent`, async () => {
+  test(`an agent that ${what} is not read as holding nothing: no file is sent in the clear`, async () => {
     const vta = fakeVta();
     const host = fakeHost({ visibility: "open" });
-    const put = await putRoomFile(context(vta, host), { name: "a.txt", bytes: sample(10) });
     const silent = {
       ...vta,
       sender: { send: (e) => (slug(e.type) === "rooms/keys/list/0.2" ? answer() : vta.sender.send(e)) },
     };
     const from = host.asked.length;
-    await assert.rejects(getAll(context(silent, host), put.key), /no answer in time|did not say/);
     await assert.rejects(putRoomFile(context(silent, host), { name: "b.txt", bytes: sample(10) }), /no answer in time|did not say/);
-    assert.deepEqual(since(host, from), ["rooms/records/get/0.3", "rooms/info/0.3"]);
+    assert.deepEqual(since(host, from), ["rooms/info/0.3"]);
   });
 }
 

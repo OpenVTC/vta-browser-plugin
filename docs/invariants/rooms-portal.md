@@ -140,9 +140,12 @@ table names it — one version of each, as the lock requires (VTI serves 0.3,
 0.8 and 0.9 only for wallets that predate the cutover; 0.10 is 0.9's table plus
 `vtc/rooms/memberships/list/0.2`). `getRoomFile` holds the key to the tier: required in an open
 record's manifest, refused in a sealed body's. A manifest in the clear is taken
-only where the member's agent holds no keys for the room, asked before the blob
-is fetched (`refuseOpenIfHeld`; an agent that does not answer refuses it, and
-`putRoomFile` asks before it seals or uploads); the opener is handed the
+only where the member's agent, asked to read the record too (`rooms/keys/read`)
+before the blob is fetched, says it knows of nothing that makes the room a sealed
+one (`notKnownSealed`, `refuseUnlessOpen`); an agent that refuses, does not answer
+or predates the check has not confirmed it. `rooms/keys/list` is not enough: it
+names no room whose Welcome is still to come. `putRoomFile` asks
+`refuseOpenIfHeld` before it seals or uploads; the opener is handed the
 manifest without it, and nothing returns or shows it (`withoutFileKey` in the
 records pane). An open record is not signed by its author, so the result says
 `signed: false` and every surface says the file matched the digest *its record
