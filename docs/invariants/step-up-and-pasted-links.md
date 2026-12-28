@@ -45,6 +45,15 @@ the payload. The VTA DTTE
 approver (`approver-identity.ts`, one per VTA) is a separate key and store and
 is untouched.
 
+**Which PIN proof an agent gets is the agent's own answer** (`takesSignedPinProof`):
+a signature when it serves `vault/sign-trust-task/0.4` or later, the older keyed
+proof when it serves only earlier versions (release VTI Fig). It is asked over
+the device's own session for every proof. An agent that does not answer, or names
+no version, gets none.
+**What breaks it:** falling back to the older proof on an error or a refusal;
+enrolling K itself, or giving a new PIN a 16-byte salt, which marks one that
+wallet release 0.2.0 set (`tests/sign-in-pin-older-agent.test.mts`).
+
 **Every call is held to the origin's pinned RP** (`pageApproverAudienceRefusal`):
 an `audience` other than the pinned `rpDid` is refused, or a page could read
 every community's approver DID. **The approver key is chosen by the wallet from

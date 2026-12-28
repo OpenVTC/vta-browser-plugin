@@ -36,6 +36,23 @@
 // is refused at enrolment and, on this path, at use (same item); the earlier
 // `org.openvtc.uv-pin/v2` proof keeps accepting a PIN set before the floor.
 //
+// **Agents of release VTI Fig** check the first contract's proof (v1) and know
+// no other:
+//
+//   approve  pinProof = HMAC-SHA256(verifier, utf8("org.openvtc.uv-pin/v1|" + D))
+//   change   pinProof = HMAC-SHA256(verifier, utf8("org.openvtc.uv-pin/v1|change|"
+//                       + sha256hex(JCS(new uv-key enrolment))))
+//
+// To such an agent the enrolled verifier is the HMAC key, whatever its 32 bytes
+// are. So a new PIN is enrolled with the same public key everywhere, and its v1
+// proof is keyed with that ({@link keyedPinProof}): once the agent is updated,
+// the enrolment it holds is already a v2 one and the PIN goes on working. Only a
+// PIN set by the wallet's release 0.2.0 has K itself as the verifier. Its salt
+// tells: 16 bytes there, {@link UV_PIN_SALT_BYTES} here.
+//
+// Which proof an agent takes is the caller's to ask the agent
+// (`takesSignedPinProof`), never to guess from a refusal.
+//
 // The wallet keeps only `{salt, iterations}` (`store/uv-pin-params.ts`). The
 // PIN, K and the seed are never stored: they are derived for one proof and
 // wiped.
@@ -47,8 +64,9 @@ import { bytesToBase64url } from "../util/base64url.js";
 
 /** PBKDF2 iterations for a new PIN: the VTA's floor. */
 export const UV_PIN_ITERATIONS = 600_000;
-/** Bytes of salt for a new PIN (the VTA takes 16..64). */
-export const UV_PIN_SALT_BYTES = 16;
+/** Bytes of salt for a new PIN (the VTA takes 16..64). Not 16, which is what
+ *  release 0.2.0 used: see {@link enrolledByRelease020}. */
+export const UV_PIN_SALT_BYTES = 32;
 /** The shortest PIN or passphrase the wallet accepts: six, the floor
  *  `task-consent/decision/0.3` producer item 4 sets ("refuse a PIN shorter
  *  than six digits at enrolment and at use"). Counted in code points of the
@@ -65,9 +83,11 @@ export const DECISION_PIN_PREFIX = "task-consent/decision/0.3/pin|";
 
 const PROOF_PREFIX = "org.openvtc.uv-pin/v2|";
 const CHANGE_PREFIX = "org.openvtc.uv-pin/v2|change|";
+const KEYED_PROOF_PREFIX = "org.openvtc.uv-pin/v1|";
+const KEYED_CHANGE_PREFIX = "org.openvtc.uv-pin/v1|change|";
 const SEED_INFO = "org.openvtc.uv-pin/v2/ed25519";
 
-/** The bytes a PIN proof for grant digest `D` is the HMAC of. */
+/** The bytes a PIN proof for grant digest `D` signs. */
 export function pinProofMessage(payloadDigest: string): string {
   return PROOF_PREFIX + payloadDigest;
 }
@@ -90,10 +110,14 @@ export function decisionPinProof(
   return sign(key, decisionPinMessage(recipient, challenge, payloadDigest));
 }
 
-/** The string a PIN change proof is the HMAC of, for `newEnrolment`. */
+/** The string a PIN change proof signs, for `newEnrolment`. */
 export async function pinChangeMessage(newEnrolment: unknown): Promise<string> {
+  return CHANGE_PREFIX + (await enrolmentHex(newEnrolment));
+}
+
+async function enrolmentHex(newEnrolment: unknown): Promise<string> {
   const digest = await sha256(jcsCanonicalize(newEnrolment));
-  return CHANGE_PREFIX + Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+  return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /**
@@ -155,6 +179,37 @@ export function pinProof(key: Uint8Array, payloadDigest: string): Promise<string
  *  + sha256hex(JCS(newEnrolment)): replacing a `vtaPin` UV key needs it. */
 export async function pinChangeProof(oldKey: Uint8Array, newEnrolment: unknown): Promise<string> {
   return sign(oldKey, await pinChangeMessage(newEnrolment));
+}
+
+// ── The proof agents of release VTI Fig take ──────────────────────────────
+
+/** Whether a PIN with this salt may have K itself as its verifier at an agent
+ *  of release VTI Fig: the wallet's release 0.2.0 set it so. */
+export function enrolledByRelease020(salt: Uint8Array): boolean {
+  return salt.length === 16;
+}
+
+async function keyedProof(key: Uint8Array, salt: Uint8Array, message: string): Promise<string> {
+  const verifier = enrolledByRelease020(salt) ? new Uint8Array(key) : await pinVerifier(key);
+  try {
+    const mac = await crypto.subtle.importKey("raw", verifier as BufferSource, { name: "HMAC", hash: "SHA-256" }, false, [
+      "sign",
+    ]);
+    return bytesToBase64url(new Uint8Array(await crypto.subtle.sign("HMAC", mac, new TextEncoder().encode(message))));
+  } finally {
+    verifier.fill(0);
+  }
+}
+
+/** {@link pinProof} for an agent that takes only v1: base64url HMAC-SHA256 with
+ *  the enrolled verifier over "org.openvtc.uv-pin/v1|" + D. */
+export function keyedPinProof(key: Uint8Array, salt: Uint8Array, payloadDigest: string): Promise<string> {
+  return keyedProof(key, salt, KEYED_PROOF_PREFIX + payloadDigest);
+}
+
+/** {@link pinChangeProof} for an agent that takes only v1. */
+export async function keyedPinChangeProof(oldKey: Uint8Array, salt: Uint8Array, newEnrolment: unknown): Promise<string> {
+  return keyedProof(oldKey, salt, KEYED_CHANGE_PREFIX + (await enrolmentHex(newEnrolment)));
 }
 
 /** A fresh salt for a new PIN. */
