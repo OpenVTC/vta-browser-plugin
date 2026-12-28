@@ -306,7 +306,7 @@ test("the background worker never closes a console's transfer port", async () =>
 // ── notes and curation, offscreen ───────────────────────────────────────────
 
 /** Serve a port against a fake agent and host; the host's room is `visibility`. */
-function servedRoom(visibility: "private" | "open", opts: { head?: number; recordMembers?: string[] } = {}) {
+function servedRoom(visibility: "private" | "open", opts: { head?: number; recordMembers?: string[]; held?: boolean } = {}) {
   const head = opts.head ?? 4;
   const pair = portPair();
   const host: { type: string; payload: Record<string, unknown>; issuer: string }[] = [];
@@ -316,6 +316,9 @@ function servedRoom(visibility: "private" | "open", opts: { head?: number; recor
       signing: { did: "did:key:zWallet" } as never,
       sender: {
         async send(envelope: { type: string; payload: Record<string, unknown> }) {
+          if (envelope.type.includes("rooms/keys/list/")) {
+            return { rooms: opts.held ? [{ roomId: TARGET.roomId, member: "did:webvh:QmMe:people.example", epoch: 1 }] : [] };
+          }
           if (envelope.type.includes("rooms/keys/seal/")) {
             sealed.push(envelope.payload);
             return { sealed: { ciphertext: "c", nonce: "n", epoch: 1 } };
@@ -384,6 +387,15 @@ test("an edit in an open room goes in the clear, over the version read", async (
   assert.equal(put.payload.key, "n1");
   assert.equal(put.payload.expectedVersion, 3);
   assert.equal(sealed.length, 0);
+});
+
+test("a note is not sent in the clear to a host that calls the agent's sealed room open", async () => {
+  const { pair, host } = servedRoom("open", { held: true });
+  pair.console.postMessage({ kind: "note", ...NOTE_OPEN, title: "Decision", body: "We ship Friday" });
+  const out = await reply(pair, "noted");
+  assert.equal(out.kind, "failed");
+  assert.equal(out.code, "hostMisbehaved");
+  assert.ok(!host.some((d) => d.type.includes("rooms/records/put/")));
 });
 
 test("a curation reaches the host as the member, and its standing comes back", async () => {

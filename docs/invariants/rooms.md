@@ -81,7 +81,11 @@ someone else's) and a retraction (`rooms/records/curate/0.1`, `retracted`) are
 `note` and
 `curate` opens on the room-files port, run by the offscreen document as the
 member (`writeSealedAsMember` / `putCleartextAsMember` / `curateRecordAsMember`)
-— sealed or in the clear as `rooms/info` says, never assumed. The console
+— sealed or in the clear as `rooms/info` says, never assumed, and *in the clear*
+only where the member's agent holds no keys for the room (`refuseOpenIfHeld`,
+`rooms/keys/list`, asked in `roomInfoAsMember`): a tier is fixed at creation and
+only a sealed room has keys. An agent that does not answer refuses the write;
+its silence is never read as "open". The console
 (`rooms-record-actions.tsx`) says *Retract*, never *Delete*: the body is dropped
 and a tombstone with the member's reason stays, and anyone who read it may still
 have it; a reason is required. Editing needs `write`, retracting `curate`, which

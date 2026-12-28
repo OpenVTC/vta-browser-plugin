@@ -6,7 +6,8 @@
 // (`rooms/keys/act`, see `./act.ts`) — except a proxied upload's chunks, commit
 // and abort, which are signed by a key minted here for that one upload:
 //
-//   put  rooms/info (tier, files enabled; who the member is)
+//   put  rooms/info (tier, files enabled; who the member is) — `open` only where
+//        the member's VTA holds no keys for the room (rooms/keys/list)
 //        → the file key: file-key(seal) on a sealed room; on an open room,
 //          32 random bytes minted here → seal locally → upload begin/0.2
 //          (proxied, naming the upload key) → chunks / commit under the upload key
@@ -16,7 +17,8 @@
 //          open: records/put/0.5 (through rooms/keys/act/0.11), the manifest and
 //          its key in `cleartext.file`, naming exactly that blob.
 //   get  records/get/0.3 → sealed: rooms/keys/open → verify the body; open:
-//        the manifest in `cleartext.file`, its key held to the tier
+//        the manifest in `cleartext.file`, its key held to the tier, and only
+//        where the member's VTA holds no keys for the room (rooms/keys/list)
 //        → the record names the file's blob → blobs/get/0.2 (proxied)
 //        → the file key: file-key(open), or the open manifest's own
 //        → each chunk (blobs/chunk, as the member) checked against the
@@ -52,6 +54,7 @@ import type { TrustTaskSender } from "../vta/channel.js";
 import { roomsKeysOpenAt, roomsKeysRead, sealedAt } from "./index.js";
 import {
   actAndSend,
+  refuseOpenIfHeld,
   roomInfoAsMember,
   VersionRaceError,
   writeSealedAsMember,
@@ -518,7 +521,10 @@ export async function getRoomFile(
   );
   // An open room's record describes its file in the clear, key included
   // (`rooms/records/put/0.5`); a sealed room's, inside the body its author signed.
-  const described = openFile(record) ?? (await sealedFile(ctx, key, record));
+  const open = openFile(record);
+  // Unsigned, so taken only where the room is open by the VTA's account, not the host's.
+  if (open !== undefined) await refuseOpenIfHeld(ctx);
+  const described = open ?? (await sealedFile(ctx, key, record));
   const { file, carriedKey } = described;
   // The manifest is the author's; whether the record still names its blob is
   // the host's. A record that no longer names it has had its file released.

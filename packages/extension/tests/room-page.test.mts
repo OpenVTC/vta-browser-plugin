@@ -350,6 +350,7 @@ test("the offscreen note for an open room goes in the clear, as the member, with
         holderDid: "did:key:zWallet",
         sender: {
           async send<Res>(envelope: { type: string; payload: { document: Record<string, unknown> } }) {
+            if (envelope.type.includes("rooms/keys/list/")) return { rooms: [] } as Res;
             if (!envelope.type.includes("rooms/keys/act/")) throw new Error(`unexpected ${envelope.type}`);
             const doc = structuredClone(envelope.payload.document);
             doc.proof = { type: "DataIntegrityProof" };
@@ -468,6 +469,7 @@ test("the offscreen message for an open room is a message in the clear: kind and
                   ? { roomId: OPEN_ROOM, status: "absent" }
                   : { roomId: OPEN_ROOM, status: "found", profile: { name: "R", recordMembers } }) as Res;
               }
+              if (envelope.type.includes("rooms/keys/list/")) return { rooms: [] } as Res;
               if (!envelope.type.includes("rooms/keys/act/")) throw new Error(`unexpected ${envelope.type}`);
               const doc = structuredClone(envelope.payload.document);
               doc.proof = { type: "DataIntegrityProof" };
