@@ -162,8 +162,8 @@
     "clean": "rm -rf dist *.tsbuildinfo"
   },
   "dependencies": {
-    "@cfworker/json-schema": "^4.1.8",
-    "@noble/curves": "^2.4.0",
+    "@cfworker/json-schema": "^4.1.9",
+    "@noble/curves": "^2.5.1",
     "@noble/post-quantum": "0.8.0",
     "@openvtc/trust-tasks": "^0.31.22",
     "@openvtc/vti-didcomm-js": "^0.19.0",
