@@ -81,6 +81,9 @@ export const WALLET_ERROR_CODES = {
   /** The election's roll changed between the member's decision and the claim;
    *  nothing was presented. Read the election again. */
   rollChanged: "The election's roll changed; nothing was presented.",
+  /** The community's answer about an election contradicts itself: the digest it
+   *  states is not its manifest's, or it is of another election. */
+  electionInvalid: "The community's answer about the election contradicts itself.",
   /** The agent, the community or the host did not answer in time. */
   timedOut: "No answer arrived in time.",
   /** The wallet could not reach the agent, the community or the host. */

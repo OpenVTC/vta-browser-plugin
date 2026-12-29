@@ -31,7 +31,7 @@ const ROOM = "did:webvh:QmRoom:rooms.example";
 const NOW = () => new Date("2026-11-25T12:00:00.456Z");
 
 /** A room whose profile lists `recordMembers`, on a tier, with a VTA acting as ALICE. */
-function room({ recordMembers, visibility = "attributed", head = 6 } = {}) {
+function room({ recordMembers, visibility = "attributed", head = 6, held = [] } = {}) {
   const vtaAsked = [];
   const sent = [];
   const sealed = [];
@@ -39,6 +39,7 @@ function room({ recordMembers, visibility = "attributed", head = 6 } = {}) {
   const agent = {
     async send(envelope) {
       vtaAsked.push(envelope.type);
+      if (envelope.type.includes("rooms/keys/list/")) return { rooms: held };
       if (envelope.type.includes("rooms/keys/profile/read/")) {
         return recordMembers === undefined
           ? { roomId: ROOM, status: "absent" }
@@ -224,4 +225,18 @@ test("ownReactions finds the member's live reactions with that value on that rec
     ],
   );
   assert.deepEqual(ownReactions(inputs, { author: ALICE, target: "m1", value: "" }), []);
+});
+
+// Only a sealed room has keys, so an agent holding this one's knows the host's
+// "open" is not so: a write there would be in the clear where the member
+// expects it sealed.
+test("a host calling a room open that the agent holds keys for is sent no write", async () => {
+  const r = room({ recordMembers: ["kind", "inReplyTo"], visibility: "open", held: [{ roomId: ROOM, member: BOB, epoch: 1 }] });
+  for (const write of [
+    () => writeMessageAsMember(r.room, { body: "Friday" }),
+    () => writeReactionAsMember(r.room, { value: "👍", target: { key: "t1", version: 4 } }),
+  ]) {
+    await assert.rejects(write(), (e) => e.code === "hostMisbehaved");
+  }
+  assert.deepEqual(puts(r.sent), []);
 });

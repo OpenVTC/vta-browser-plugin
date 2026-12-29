@@ -308,7 +308,7 @@ const HOST = "did:webvh:QmHost:host.example";
 const ROOM = "did:webvh:QmRoom:rooms.example";
 
 /** A room whose profile lists `recordMembers`, on a tier, with a VTA acting as ALICE. */
-function room({ recordMembers, visibility = "attributed", head = 6 } = {}) {
+function room({ recordMembers, visibility = "attributed", head = 6, held = [] } = {}) {
   const vtaAsked = [];
   const sent = [];
   const sealed = [];
@@ -316,6 +316,7 @@ function room({ recordMembers, visibility = "attributed", head = 6 } = {}) {
   const agent = {
     async send(envelope) {
       vtaAsked.push(envelope.type);
+      if (envelope.type.includes("rooms/keys/list/")) return { rooms: held };
       if (envelope.type.includes("rooms/keys/profile/read/")) {
         return recordMembers === undefined
           ? { roomId: ROOM, status: "absent" }

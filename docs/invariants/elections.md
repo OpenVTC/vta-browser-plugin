@@ -52,6 +52,33 @@ A vote the ballot box counted is remembered in `chrome.storage.local`
 and the next ballot window opens on "You voted…", offering a change only where
 `revote` is `replace` and voting is open. The page is told none of this.
 
+**A manifest is the one its digest names** (VTI-VOT-012). `requireElectionShown`
+(`vtc/election-shown.ts`) holds every `show` answer to what was asked, the
+election and the community, and works out the manifest's digest itself: the
+stated one must equal it. It runs in one place, the offscreen `show`, so it
+covers each read: the page's, a ticket's, the ballot window's, the cast's, a
+check's and a notified election's. A ticket carries what the member was shown
+(`agreed`) and a cast its ballot's `manifestDigest`; either is refused where the
+fresh read's differs. As both digests are worked out from a manifest, equal ones
+are one manifest.
+
+**The disclosure beside a manifest does not contradict it** (VTI-VOT-090). The
+digest covers the manifest alone, so `requireElectionShown` also refuses a
+`disclosure` that states another ballot box, board visibility, auditors, revote,
+trustees or roll (`requireDisclosureAgrees`). The board's visibility, revote and
+the roll are shown from the manifest. A roll's party is always named by the DID
+there, since that is whose credential the member presents; its name and kind are
+the community's word, and are said to be.
+
+**What a community writes never stands inside the wallet's own sentences**
+(`shown-text.ts`). Titles, questions, options, descriptions and names are shown
+on lines of their own, in `<bdi>`, without characters that hide or reorder, and
+cut past a length with a mark that says so; a name also loses its quotation
+marks. Only a question a refusal quotes stands in one, cleaned as a name. This
+is for display alone: the manifest and the ballot are not touched. A DID does
+stand in the wallet's sentences, so a manifest with a party no DID can name is
+refused (`requireDisclosureAgrees`).
+
 **A membership credential is presented only after the member chose to**
 (credential rolls, VTI-VOT-015 – 018, 025, 090). Under `roll.rule: credential`
 the ticket claim carries a presentation of the member's membership credential
@@ -72,7 +99,8 @@ answer (an issuer's DID document or status list the community could not read)
 is resent as the same document by `postCommunityTask`, the one resender of
 community documents, with backoff — never by a second loop above it.
 
-**What breaks it:** returning a ballot, a cast, a receipt or "voted" to the page
+**What breaks it:** using a stated digest the wallet did not work out, or reading
+an election past `requireElectionShown`; returning a ballot, a cast, a receipt or "voted" to the page
 (the remembered vote included); storing a choice; presenting a membership the
 member was not first told of, or one issued by any DID but the roll's own;
 rendering a ballot in a page; sending a cast or a ballot to the community's

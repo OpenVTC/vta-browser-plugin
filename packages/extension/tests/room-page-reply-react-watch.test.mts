@@ -425,6 +425,7 @@ function openRoomDeps(records: { key: string; version: number; author: string; c
               }),
             } as Res;
           }
+          if (envelope.type.includes("rooms/keys/list/")) return { rooms: [] } as Res;
           if (!envelope.type.includes("rooms/keys/act/")) throw new Error(`unexpected ${envelope.type}`);
           const doc = structuredClone(envelope.payload.document!);
           doc.proof = { type: "DataIntegrityProof" };

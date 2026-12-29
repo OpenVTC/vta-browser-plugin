@@ -53,6 +53,12 @@ import {
   type UnsignedRoomRequest,
 } from "../specs/rooms/keys/act/0.11/payload.js";
 import {
+  TYPE_URI as KEYS_LIST,
+  RESPONSE_TYPE_URI as KEYS_LIST_RESPONSE,
+  type RoomsKeysListPayload,
+  type RoomsKeysListResponsePayload,
+} from "../specs/rooms/keys/list/0.2/payload.js";
+import {
   TYPE_URI as KEYS_SEAL,
   RESPONSE_TYPE_URI as KEYS_SEAL_RESPONSE,
   type RoomsKeysSealPayload,
@@ -203,10 +209,10 @@ function canonical(v: unknown): string {
   return JSON.stringify(v);
 }
 
-/** A host's refusal of a completed request, or the VTA's refusal to complete one. */
+/** A host's refusal of a completed request, the VTA's refusal to complete one, or an answer of the host's that cannot be so. */
 export class RoomActError extends Error {
   constructor(
-    readonly code: "notAMember" | "principalAmbiguous" | "actionNotHeld" | "issuerNotPrincipal" | "other",
+    readonly code: "notAMember" | "principalAmbiguous" | "actionNotHeld" | "issuerNotPrincipal" | "hostMisbehaved" | "other",
     message: string,
   ) {
     super(message);
@@ -286,7 +292,40 @@ export async function roomsKeysSealAsPrincipal(
   return res.sealed;
 }
 
-/** The room's tier, epoch, limits and usage, read as the member — and who the member is. */
+/**
+ * Refuse a host's answer that treats the room as `open` when the member's VTA
+ * holds the room's keys.
+ *
+ * A room's tier is fixed at creation and only a sealed one has keys, so the VTA
+ * knows without the host, whose word would otherwise have a record written, or a
+ * file's key sent, where the host reads it, and content nobody signed shown as a
+ * member's. Asked for the room whichever member holds it. **A VTA that does not
+ * answer refuses too**: its failure is thrown as it is, never read as "open".
+ */
+export async function refuseOpenIfHeld(room: PersonaRoom): Promise<void> {
+  const payload: RoomsKeysListPayload = {};
+  const res = await room.vta.sender.send<RoomsKeysListResponsePayload>(
+    buildTrustTask(KEYS_LIST, payload, { issuer: room.holder.did, recipient: room.vta.did }),
+    { expectedResponseType: KEYS_LIST_RESPONSE, operationLabel: "rooms/keys/list/0.2" },
+  );
+  if (!Array.isArray(res?.rooms)) {
+    throw new Error(`${room.vta.did} did not say which rooms it holds keys for`);
+  }
+  if (res.rooms.some((held) => held.roomId === room.roomId)) {
+    throw new RoomActError(
+      "hostMisbehaved",
+      `${room.host.did} answered for this room as an open one, but your agent holds its keys, so it is sealed. ` +
+        "Nothing was sent to it in the clear or taken from it.",
+    );
+  }
+}
+
+/**
+ * The room's tier, epoch, limits and usage, read as the member — and who the
+ * member is. `open` is believed only of a room the member's VTA holds no keys
+ * for ({@link refuseOpenIfHeld}), so every write that follows the tier read
+ * here is sealed where the room is.
+ */
 export async function roomInfoAsMember(room: PersonaRoom): Promise<{ principal: string; info: RoomsInfoResponsePayload }> {
   const { principal, reply } = await actAndSend<RoomsInfoResponsePayload>(room, INFO, INFO_RESPONSE, {
     roomId: room.roomId,
@@ -294,6 +333,7 @@ export async function roomInfoAsMember(room: PersonaRoom): Promise<{ principal: 
   if (reply.roomId !== room.roomId) {
     throw new Error(`${room.host.did} answered rooms/info for ${reply.roomId}, not ${room.roomId}`);
   }
+  if (reply.visibility === "open") await refuseOpenIfHeld(room);
   return { principal, info: reply };
 }
 

@@ -6,7 +6,8 @@
 // (`rooms/keys/act`, see `./act.ts`) — except a proxied upload's chunks, commit
 // and abort, which are signed by a key minted here for that one upload:
 //
-//   put  rooms/info (tier, files enabled; who the member is)
+//   put  rooms/info (tier, files enabled; who the member is) — `open` only where
+//        the member's VTA holds no keys for the room (rooms/keys/list)
 //        → the file key: file-key(seal) on a sealed room; on an open room,
 //          32 random bytes minted here → seal locally → upload begin/0.2
 //          (proxied, naming the upload key) → chunks / commit under the upload key
@@ -16,7 +17,9 @@
 //          open: records/put/0.5 (through rooms/keys/act/0.11), the manifest and
 //          its key in `cleartext.file`, naming exactly that blob.
 //   get  records/get/0.3 → sealed: rooms/keys/open → verify the body; open:
-//        the manifest in `cleartext.file`, its key held to the tier
+//        the manifest in `cleartext.file`, its key held to the tier, and only
+//        where the member's VTA reads the record too and knows of nothing that
+//        makes the room a sealed one (rooms/keys/read)
 //        → the record names the file's blob → blobs/get/0.2 (proxied)
 //        → the file key: file-key(open), or the open manifest's own
 //        → each chunk (blobs/chunk, as the member) checked against the
@@ -49,6 +52,7 @@ import { base64url } from "@openvtc/vti-didcomm-js";
 import { resolveDidDocumentAt } from "../did/resolve-at.js";
 import { generateSigningIdentity, type SigningIdentity } from "../siop/self-issued.js";
 import type { TrustTaskSender } from "../vta/channel.js";
+import { ROOMS_MEMBER_EXT } from "./member.js";
 import { roomsKeysOpenAt, roomsKeysRead, sealedAt } from "./index.js";
 import {
   actAndSend,
@@ -57,6 +61,7 @@ import {
   writeSealedAsMember,
   opaqueRecordKey,
   putCleartextAsMember,
+  RoomActError,
   type PersonaRoom,
 } from "./act.js";
 import {
@@ -215,6 +220,45 @@ async function withEpochRepair<T>(ctx: RoomFileContext, key: string, attempt: ()
       ...(ctx.member !== undefined ? { member: ctx.member } : {}),
     }).catch(() => undefined);
     return attempt();
+  }
+}
+
+/**
+ * Refuse a file its host describes in the clear unless the member's VTA, reading
+ * the record itself, says it knows of nothing that makes the room a sealed one
+ * (`rooms/keys/read`, `ext["org.openvtc.rooms"].notKnownSealed`).
+ *
+ * The list of rooms the VTA holds keys for is not enough: it names no room whose
+ * Welcome is still to come, which travels through the host, nor one the VTA has
+ * retired from. The VTA knows both. **One that refuses, does not answer, or does
+ * not say it checked — it predates the check — has not confirmed it.** The first
+ * two keep the failure's own `code` and `details`.
+ */
+async function refuseUnlessOpen(ctx: RoomFileContext, key: string): Promise<void> {
+  const res = await roomsKeysRead(ctx.vta.sender, {
+    holder: ctx.holder,
+    service: { did: ctx.vta.did },
+    roomId: ctx.roomId,
+    host: ctx.host.did,
+    key,
+    ...(ctx.member !== undefined ? { member: ctx.member } : {}),
+  }).catch((e: unknown) => {
+    const { code, details } = (e ?? {}) as { code?: unknown; details?: unknown };
+    const failure = new Error(
+      `${ctx.host.did} described this file as an open room's, and your agent did not confirm that the room is open, ` +
+        "so nothing was fetched. If the room is a sealed one, tell its owner; otherwise try again once your agent " +
+        `can be reached and can reach the host. (${e instanceof Error ? e.message : String(e)})`,
+      { cause: e },
+    );
+    throw Object.assign(failure, code !== undefined ? { code } : {}, details !== undefined ? { details } : {});
+  });
+  const ours = (res?.ext as Record<string, { notKnownSealed?: unknown } | undefined> | undefined)?.[ROOMS_MEMBER_EXT];
+  if (ours?.notKnownSealed !== true) {
+    throw new RoomActError(
+      "other",
+      `${ctx.host.did} described this file as an open room's, and your agent did not say it checked that the room ` +
+        "is not a sealed one, so nothing was fetched. Update your agent (VTA), then try again.",
+    );
   }
 }
 
@@ -518,7 +562,10 @@ export async function getRoomFile(
   );
   // An open room's record describes its file in the clear, key included
   // (`rooms/records/put/0.5`); a sealed room's, inside the body its author signed.
-  const described = openFile(record) ?? (await sealedFile(ctx, key, record));
+  const open = openFile(record);
+  // Unsigned, so taken only where the room is open by the VTA's account, not the host's.
+  if (open !== undefined) await refuseUnlessOpen(ctx, key);
+  const described = open ?? (await sealedFile(ctx, key, record));
   const { file, carriedKey } = described;
   // The manifest is the author's; whether the record still names its blob is
   // the host's. A record that no longer names it has had its file released.

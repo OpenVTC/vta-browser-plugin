@@ -30,6 +30,9 @@
 //   (VTI-VOT-015) — and only where the background says the member chose to
 //   (`presentFor`, `readAs`; VTI-VOT-016). The credential is picked here from
 //   the member's vault, by its issuer; its handle never leaves this document.
+// - every election read is held to what was asked and to its own digest
+//   (`requireElectionShown`), here and in one place, so the background, its
+//   windows and a cast only ever see a manifest its digest names.
 
 import { credVaultQuery } from "@openvtc/pnm-core";
 import {
@@ -42,6 +45,7 @@ import {
 import { resolveDidDocument } from "@openvtc/pnm-core/didcomm";
 import { trustTaskBaseFromDocument, trustTaskUrl, type TrustTaskSender } from "@openvtc/pnm-core/vta";
 import {
+  ElectionInvalidError,
   OobRefusedError,
   ballotRefusal,
   closingCheckpoint,
@@ -56,7 +60,9 @@ import {
   pcsVoterRegister,
   postCast,
   postCommunityTask,
+  requireElectionShown,
   rollCredentialOf,
+  shownCode,
   type ElectionBallot,
   type ElectionShown,
   type KeptHeads,
@@ -130,7 +136,7 @@ function refusalWords(e: unknown, community: string): Error {
       manifestMismatch: `${community} changed this election while you were taking your ticket. Try again.`,
       permissionDenied: `${community} doesn't count you as an active member.`,
     };
-    return new ElectionsWorkError(said[local] ?? `${community} refused (${e.code}).`, local);
+    return new ElectionsWorkError(said[local] ?? `${community} refused (${shownCode(e.code)}).`, local);
   }
   const vta = vtaRefusalCode(e);
   const vtaSaid: Record<string, string> = {
@@ -202,7 +208,11 @@ async function voterWork(
     const signed = await pcsVoterRead(sender, agent, target, which, payload, await presenting(readAs));
     return toCommunity<P>(signed.document, which === "tombstone" ? "vtc/elections/tombstones/show" : `vtc/elections/${which}`);
   };
-  const show = (electionId: string, readAs?: ElectionReadAs) => read<ElectionShown>("show", { electionId }, readAs);
+  const show = async (electionId: string, readAs?: ElectionReadAs): Promise<ElectionShown> => {
+    const shown = await read<ElectionShown>("show", { electionId }, readAs);
+    await requireElectionShown(shown, { community: target.community, electionId });
+    return shown;
+  };
   return { sender, agent, membership, noMembership, toCommunity, read, show };
 }
 
@@ -265,7 +275,9 @@ export async function runElectionsPageOp(
 
   const entry = entries.find((e) => e.principalDid === op.member);
   if (!entry) throw new ElectionsWorkError("The wallet holds no such identity for this community.", "identityUnknown");
-  const name = entry.label?.trim() || "This community";
+  // The name an identity is kept under may be the community's own choice: no
+  // refusal has it in a sentence.
+  const name = "The community";
   const contextId = await deps.contextOf(vta.vtaDid, vta.restBaseUrl, op.member);
   if (!contextId) {
     throw new ElectionsWorkError("Your agent does not list the identity you signed in with, so it cannot vote as it.", "identityUnknown");
@@ -296,6 +308,13 @@ export async function runElectionsPageOp(
         return { held: (await membership(op.memberOf)) !== null };
       case "takeTicket": {
         const shown = await show(op.electionId, op.readAs);
+        // The ticket is for the election the member was shown, and no other.
+        if (op.agreed?.manifestDigest !== shown.manifestDigest) {
+          throw new ElectionsWorkError(
+            `${name} changed this election while you were taking your ticket. No ticket was taken; open the election again.`,
+            "manifestMismatch",
+          );
+        }
         // Under a credential roll the claim presents the member's credential for
         // `roll.memberOf` — only the one the member was told of and chose to
         // show (VTI-VOT-016, VTI-VOT-025).
@@ -320,7 +339,7 @@ export async function runElectionsPageOp(
           throw e;
         }
         if (registered.manifestDigest !== shown.manifestDigest) {
-          throw new Error(`Your agent computed another digest for this election than ${name} shows. No ticket was taken.`);
+          throw new Error(`Your agent computed another digest for this election than the community shows. No ticket was taken.`);
         }
         if (!registered.ticketDocument) throw new Error("Your agent did not sign the ticket request as you.");
         const issued = await toCommunity<Record<string, unknown>>(registered.ticketDocument, "vtc/elections/tickets/issue");
@@ -359,7 +378,11 @@ export async function runElectionsPageOp(
           heads = (await show(op.electionId, op.readAs)) as unknown as KeptHeads;
         } catch (e) {
           if (!(e instanceof OobRefusedError) || !e.code.endsWith("electionUnknown")) throw e;
-          heads = await read<KeptHeads>("tombstone", { electionId: op.electionId });
+          const tombstone = await read<KeptHeads & { electionId?: unknown }>("tombstone", { electionId: op.electionId });
+          if (tombstone.electionId !== op.electionId) {
+            throw new ElectionInvalidError("it is about another election than the one asked for");
+          }
+          heads = tombstone;
           deleted = true;
         }
         const { document: checkpoint, treeSize } = closingCheckpoint(heads, deleted);

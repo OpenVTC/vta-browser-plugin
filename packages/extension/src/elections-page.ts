@@ -64,6 +64,7 @@ import {
   ballotRefusal,
   castDelayMs,
   rollCredentialOf,
+  shownText,
   type ElectionBallot,
   type ElectionManifest,
   type ElectionShown,
@@ -312,6 +313,7 @@ export function electionsPageParamsRefusal(raw: unknown): string | null {
 export function pageElectionViewOf(shown: ElectionShown): PageElectionView {
   const m = shown.manifest;
   const d = shown.disclosure;
+  const roll = rollCredentialOf(shown);
   const questions: PageElectionQuestion[] = m.questions.map((q) => {
     const base = {
       key: q.key,
@@ -346,18 +348,10 @@ export function pageElectionViewOf(shown: ElectionShown): PageElectionView {
       ballotBox: d.ballotBox,
       ballotBoxOperator: d.ballotBoxOperator,
       sameOperator: d.sameOperator,
-      boardVisibility: d.boardVisibility,
-      revote: d.revote,
+      boardVisibility: m.board.visibility,
+      revote: m.revote,
       auditors: [...d.auditors],
-      ...(d.rollCredential
-        ? {
-            rollCredential: {
-              memberOf: d.rollCredential.memberOf,
-              memberOfKind: d.rollCredential.memberOfKind,
-              ...(d.rollCredential.memberOfName !== undefined ? { memberOfName: d.rollCredential.memberOfName } : {}),
-            },
-          }
-        : {}),
+      ...(roll ? { rollCredential: roll } : {}),
     },
     ...(typeof m.textReleaseThreshold === "number" ? { textReleaseThreshold: m.textReleaseThreshold } : {}),
     ...(shown.ticketsIssued !== undefined ? { ticketsIssued: shown.ticketsIssued } : {}),
@@ -369,7 +363,7 @@ export function pageElectionViewOf(shown: ElectionShown): PageElectionView {
  *  empty title would leave the member nothing to recognise the election by; with none, the
  *  page and the wallet's windows name it by its id. */
 function named(title: unknown): title is string {
-  return typeof title === "string" && title.trim() !== "";
+  return typeof title === "string" && shownText(title, 1) !== "";
 }
 
 function pageElectionOf(e: Record<string, unknown>): PageElection {
@@ -649,6 +643,7 @@ export class ElectionsPageGates {
       electionId,
       ...(readAs ? { readAs } : {}),
       ...(presents ? { presentFor: presents.memberOf } : {}),
+      agreed: { manifestDigest: shown.manifestDigest },
     })) as {
       taken: boolean;
     };
@@ -729,6 +724,7 @@ export class ElectionsPageGates {
             electionId: p.electionId,
             ...(p.readAs ? { readAs: p.readAs } : {}),
             ...(p.presents ? { presentFor: p.presents.memberOf } : {}),
+            agreed: { manifestDigest: p.shown.manifestDigest },
           })) as { taken: boolean };
           if (got.taken) await this.deps.rememberTicket(ticketKey(hostDid, who.did, p.electionId), this.deps.now());
           outcome.set(p.electionId, { electionId: p.electionId, outcome: got.taken ? "taken" : "held" });
