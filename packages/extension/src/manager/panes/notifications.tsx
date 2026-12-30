@@ -48,6 +48,8 @@ import {
   portalPageUrl,
   portalUrlOf,
   presentWords,
+  secrecyWords,
+  stateWords,
 } from "../notification-words.js";
 import { electionName } from "../../elections-page.js";
 import { managerSender } from "../sender.js";
@@ -93,7 +95,7 @@ async function openElection(item: HeldNotification, present: boolean): Promise<O
 }
 
 /** An election read from its community, or what stands in the way. */
-function ElectionOpened({
+export function ElectionOpened({
   opened,
   onRetry,
   onPresent,
@@ -145,8 +147,8 @@ function ElectionOpened({
       </strong>
       {e.description && <bdi style={{ color: c.muted, whiteSpace: "pre-wrap" }}>{shownLines(e.description, 8192)}</bdi>}
       <span>
-        {e.state} · voting {periodWords(e.votingOpensAt, e.votingClosesAt)} · {e.questions.length} question
-        {e.questions.length === 1 ? "" : "s"} · {e.secrecy}
+        {stateWords(e.state)} · voting {periodWords(e.votingOpensAt, e.votingClosesAt)} · {e.questions.length} question
+        {e.questions.length === 1 ? "" : "s"} · {secrecyWords(e.secrecy)}
       </span>
       <span style={{ color: c.muted }}>
         {e.disclosure.sameOperator ? "The community itself runs the ballot box, or may." : "The community says this party runs the ballot box:"}

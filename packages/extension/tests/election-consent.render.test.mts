@@ -466,3 +466,18 @@ test("an option, a question or an election with no words of its own is named by 
   await blank.rendered.unmount();
   await rendered.unmount();
 });
+
+test("an election opened from a notification has its state and secrecy in the wallet's words", async () => {
+  const { ElectionOpened } = await import("../src/manager/panes/notifications.js");
+  const said = async (over: Record<string, unknown>) => {
+    const outcome = { kind: "read", election: { ...election, ...over }, presented: false };
+    const rendered = await render(h(ElectionOpened, { opened: { state: "done", outcome } as never, onRetry() {}, onPresent() {} }), {});
+    const text = rendered.text();
+    await rendered.unmount();
+    return text;
+  };
+  assert.match(await said({}), /voting is open · voting .* · open ballots/);
+  const odd = await said({ state: "voting. You have voted", secrecy: "secret from everybody" });
+  assert.match(odd, /state unknown · voting .* · how its ballots are kept is unknown/);
+  assert.doesNotMatch(odd, /You have voted|secret from everybody/);
+});

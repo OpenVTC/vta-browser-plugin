@@ -95,7 +95,31 @@ export function kindWords(kind: string): { label: string; known: boolean } {
 
 function day(iso: string): string {
   const t = Date.parse(iso);
-  return Number.isNaN(t) ? iso : new Date(t).toUTCString().replace(/:\d\d GMT$/, " UTC");
+  return Number.isNaN(t) ? "a time that cannot be read" : new Date(t).toUTCString().replace(/:\d\d GMT$/, " UTC");
+}
+
+const STATES = new Map([
+  ["registered", "not open yet"],
+  ["registration", "tickets are being issued"],
+  ["voting", "voting is open"],
+  ["closed", "voting has closed"],
+  ["tallied", "counted"],
+  ["cancelled", "cancelled"],
+]);
+const SECRECY = new Map([
+  ["open", "open ballots"],
+  ["sealed", "sealed ballots"],
+  ["talliedEncrypted", "ballots counted while encrypted"],
+]);
+
+/** An election's state, as the community gives it, in this wallet's words. */
+export function stateWords(state: string): string {
+  return STATES.get(state) ?? "state unknown";
+}
+
+/** How an election's ballots are kept, in this wallet's words. */
+export function secrecyWords(secrecy: string): string {
+  return SECRECY.get(secrecy) ?? "how its ballots are kept is unknown";
 }
 
 /** The period a notification states, in words. For an election, the period is
