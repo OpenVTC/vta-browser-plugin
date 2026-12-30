@@ -534,65 +534,67 @@ export function ballotRefusal(manifest: Manifest, manifestDigest: string, ballot
   for (const a of ballot.answers) {
     const q = manifest.questions.find((x) => x.key === a.question);
     const name = calledIn(q?.text, a.question);
+    const within = name.replace(/^The /, "the ");
     if (!q) return `The election asks no question ${a.question}.`;
-    if (answered.has(a.question)) return `“${name}” is answered twice.`;
+    if (answered.has(a.question)) return `${name} is answered twice.`;
     answered.add(a.question);
     const members = (["choice", "ranking", "scores", "text", "abstain"] as const).filter((k) => a[k] !== undefined);
-    if (members.length !== 1) return `“${name}” needs exactly one answer.`;
+    if (members.length !== 1) return `${name} needs exactly one answer.`;
     if (a.abstain !== undefined) {
-      if (a.abstain !== true) return `“${name}” is answered wrongly.`;
-      if (!q.optional) return `“${name}” must be answered.`;
+      if (a.abstain !== true) return `${name} is answered wrongly.`;
+      if (!q.optional) return `${name} must be answered.`;
       continue;
     }
     const opts = new Set(optionKeys(q));
     switch (q.type) {
       case "choice": {
         const c = a.choice;
-        if (!c) return `“${name}” takes a choice.`;
-        if (new Set(c).size !== c.length || c.some((k) => !opts.has(k))) return `“${name}” has an unknown or repeated option.`;
+        if (!c) return `${name} takes a choice.`;
+        if (new Set(c).size !== c.length || c.some((k) => !opts.has(k))) return `${name} has an unknown or repeated option.`;
         if (c.length < q.minSelections || c.length > q.maxSelections) {
           return q.minSelections === q.maxSelections
-            ? `Choose ${q.minSelections} for “${name}”.`
-            : `Choose between ${q.minSelections} and ${q.maxSelections} for “${name}”.`;
+            ? `Choose ${q.minSelections} for ${within}.`
+            : `Choose between ${q.minSelections} and ${q.maxSelections} for ${within}.`;
         }
         break;
       }
       case "ranking": {
         const r = a.ranking;
-        if (!r) return `“${name}” takes a ranking.`;
-        if (new Set(r).size !== r.length || r.some((k) => !opts.has(k))) return `“${name}” has an unknown or repeated option.`;
+        if (!r) return `${name} takes a ranking.`;
+        if (new Set(r).size !== r.length || r.some((k) => !opts.has(k))) return `${name} has an unknown or repeated option.`;
         if (q.partial ? r.length === 0 : r.length !== opts.size) {
-          return q.partial ? `Rank at least one option for “${name}”.` : `Rank every option for “${name}”.`;
+          return q.partial ? `Rank at least one option for ${within}.` : `Rank every option for ${within}.`;
         }
         break;
       }
       case "score": {
         const s = a.scores;
-        if (!s) return `“${name}” takes scores.`;
+        if (!s) return `${name} takes scores.`;
         const scored = Object.keys(s);
-        if (scored.length !== opts.size || scored.some((k) => !opts.has(k))) return `Score every option for “${name}”.`;
+        if (scored.length !== opts.size || scored.some((k) => !opts.has(k))) return `Score every option for ${within}.`;
         if (Object.values(s).some((v) => typeof v !== "number" || !Number.isInteger(v) || v < q.min || v > q.max)) {
-          return `Scores for “${name}” are whole numbers from ${q.min} to ${q.max}.`;
+          return `Scores for ${within} are whole numbers from ${q.min} to ${q.max}.`;
         }
         break;
       }
       case "text": {
-        if (typeof a.text !== "string") return `“${name}” takes text.`;
-        if (scalarLength(a.text) > q.maxLength) return `“${name}” takes at most ${q.maxLength} characters.`;
+        if (typeof a.text !== "string") return `${name} takes text.`;
+        if (scalarLength(a.text) > q.maxLength) return `${name} takes at most ${q.maxLength} characters.`;
         break;
       }
       default:
-        return `“${name}” is a kind of question this wallet cannot answer.`;
+        return `${name} is a kind of question this wallet cannot answer.`;
     }
   }
   const missing = manifest.questions.find((q) => !answered.has(q.key));
-  if (missing) return `“${calledIn(missing.text, missing.key)}” is unanswered.`;
+  if (missing) return `${calledIn(missing.text, missing.key)} is unanswered.`;
   return null;
 }
 
-/** A question's words, or its key, as quoted in a sentence of the wallet's. */
+/** A question's words, quoted for a sentence of the wallet's, or its key, said to be that. */
 function calledIn(text: string | undefined, key: string): string {
-  return shownName(text ?? "") || shownName(key);
+  const words = shownName(text ?? "");
+  return words ? `“${words}”` : `The question with the key “${shownName(key)}”`;
 }
 
 /** A ballot from per-question answers, with every unanswered optional question

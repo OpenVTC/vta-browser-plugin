@@ -33,6 +33,7 @@ import {
   CAST_STEPS,
   ELECTION_CONSENT_PREFIX,
   ELECTION_PROGRESS_PREFIX,
+  electionName,
   type CastProgress,
   type CastStep,
   type ElectionConsentView,
@@ -101,9 +102,9 @@ function Theirs({ what, text, testId }: { what: string; text: string; testId?: s
   );
 }
 
-/** An election's title, or its id. */
+/** An election's title, or its id said to be only that. */
 function titleOf(e: { title?: string; electionId: string }): string {
-  return shownText(e.title ?? "", 200) || shownText(e.electionId, 200);
+  return shownText(electionName({ ...e, title: shownText(e.title ?? "", 200) }), 200);
 }
 
 /** Which election, and whose: the title and the community's name. */
@@ -357,7 +358,7 @@ function DiscloseWindow({ view, decide }: { view: Extract<ElectionConsentView, {
     return (
       <div style={{ padding: 20, fontSize: 13, display: "grid", gap: 14 }}>
         <strong style={{ fontSize: 14 }}>{originHost(view.origin)} asked to read an election</strong>
-        <Named title={view.electionId} communityName={view.communityName} />
+        <Named title={`election ${view.electionId}`} communityName={view.communityName} />
         <p style={muted} data-testid="election-disclose-not-held">
           It is put to the members of a party you hold no membership credential from, so there is nothing your
           wallet can show. {originHost(view.origin)} will be told you did not show a membership — the same answer
@@ -380,7 +381,7 @@ function DiscloseWindow({ view, decide }: { view: Extract<ElectionConsentView, {
   return (
     <div style={{ padding: 20, fontSize: 13, display: "grid", gap: 14 }}>
       <strong style={{ fontSize: 14 }}>Show your membership to read this election?</strong>
-      <Named title={view.electionId} communityName={view.communityName} />
+      <Named title={`election ${view.electionId}`} communityName={view.communityName} />
       <div style={warn} data-testid="election-disclose-warning">
         {readPresentationWarning(view.memberOf)}
       </div>
@@ -614,7 +615,7 @@ function BallotForm({
         return (
           <fieldset key={q.key} style={{ ...card, display: "grid", gap: 6, margin: 0 }} data-testid={`question-${q.key}`}>
             <legend style={{ fontWeight: 700, padding: "0 4px" }}>
-              <bdi>{shownText(q.text ?? "", 2048) || shownText(q.key, 2048)}</bdi>
+              {wordsOr(q.text, q.key, "text", 2048)}
               {q.optional ? <span style={{ color: "var(--w-muted)", fontWeight: 400 }}> (optional)</span> : null}
             </legend>
             {m && <QuestionInput question={m} answer={given[q.key]} onChange={(a) => set(q.key, a)} />}
@@ -861,8 +862,21 @@ function CastProgressView({ consentId, boxHost }: { consentId: string; boxHost: 
 
 type ManifestQuestion = BallotView["manifest"]["questions"][number];
 
+/** What an option or a question is called, or its key, said to be only that: a
+ *  key is not what the election calls it, and may read as something else. */
+function wordsOr(text: string | undefined, key: string, what: "label" | "text", max: number) {
+  const words = shownText(text ?? "", max);
+  return words ? (
+    <bdi style={{ overflowWrap: "anywhere" }}>{words}</bdi>
+  ) : (
+    <span>
+      “<bdi>{shownName(key)}</bdi>” (its key: the election gives it no {what})
+    </span>
+  );
+}
+
 function optionText(o: { key: string; label?: string }) {
-  return <bdi style={{ overflowWrap: "anywhere" }}>{shownText(o.label ?? "", 512) || shownText(o.key, 512)}</bdi>;
+  return wordsOr(o.label, o.key, "label", 512);
 }
 
 function QuestionInput({
