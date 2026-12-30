@@ -57,8 +57,8 @@ export function shownCode(code: string): string {
   return /^[A-Za-z0-9._:/-]{1,200}$/.test(code) ? code : "it gave no readable code";
 }
 
-/** Whether `v` has only the characters a DID allows (W3C DID Core 3.1), and no
- *  more of them than the specification's schemas take. */
+/** Whether `v` is `did:<method>:` and then only the characters a DID allows
+ *  (W3C DID Core 3.1), and no more of them than the specification's schemas take. */
 export function hasDidCharacters(v: unknown): v is string {
-  return typeof v === "string" && v.length <= 2048 && /^(?:[A-Za-z0-9._:-]|%[0-9A-Fa-f]{2})+$/.test(v);
+  return typeof v === "string" && v.length <= 2048 && /^did:[a-z0-9]+:(?:[A-Za-z0-9._:-]|%[0-9A-Fa-f]{2})+$/.test(v);
 }
