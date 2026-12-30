@@ -564,6 +564,28 @@ test("a withdrawn election notification is not opened", async () => {
   assert.equal(w.toCommunity.length, 0);
 });
 
+test("an election notification is opened, and listed, only where the party it is for is a DID", async () => {
+  const about = (audience: string) => {
+    const held = heldElection();
+    (held.notification as { audience: string }).audience = audience;
+    return world({ held: [held], vault: [VMC] });
+  };
+  const ref = { contextId: "vtc-party", recordId: "hn-0123456789abcdef" };
+  for (const audience of ["did:web:a.example\u201d,\u2800and\u2800more", "did:web:a\u202Eb", "did:web:a.example/x", "everybody"]) {
+    const w = about(audience);
+    for (const op of ["notifiedTarget", "notifiedShow", "notifiedMembership"] as const) {
+      await assert.rejects(runElectionsPageOp(w.deps, VTA, { op, ...ref }), /names a party by something that is not a DID/, `${op} ${audience}`);
+    }
+    assert.deepEqual(await runElectionsPageOp(w.deps, VTA, { op: "notified", hostDid: VTC, member: MEMBER }), []);
+    assert.equal(w.toCommunity.length, 0);
+  }
+  // So is the community that holds it.
+  const odd = heldElection();
+  (odd.notification as { subject: { heldBy: string } }).subject.heldBy = "did:web:a.example:b\u2800c";
+  await assert.rejects(runElectionsPageOp(world({ held: [odd] }).deps, VTA, { op: "notifiedTarget", ...ref }), /names a party by something/);
+  assert.ok(await runElectionsPageOp(about(PARTY).deps, VTA, { op: "notifiedTarget", ...ref }));
+});
+
 // ── The code each refusal carries to the background (docs/page-bridge-errors.md) ──
 //
 // What the offscreen document sends is `pageFailure(e)`: the message as the

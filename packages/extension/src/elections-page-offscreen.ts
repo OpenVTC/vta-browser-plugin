@@ -50,6 +50,7 @@ import {
   ballotRefusal,
   closingCheckpoint,
   fetchInclusion,
+  hasDidCharacters,
   MAX_CAST_DELAY_MS,
   membershipCredentialFor,
   pcsCast,
@@ -251,6 +252,8 @@ export async function runElectionsPageOp(
     const { sender, holder, service } = await deps.agent(vta.vtaDid, vta.restBaseUrl);
     const held = notifiedElectionOf((await notificationsShow(sender, { holder, service }, op.contextId, op.recordId)).item);
     if (!held) throw new ElectionsWorkError("That notification is not of an election.", "notAnElection");
+    // The wallet's own sentences name both parties: only a DID goes into one.
+    if (![held.community, held.audience].every(hasDidCharacters)) throw new ElectionInvalidError("its notification names a party by something that is not a DID");
     if (op.op === "notifiedTarget") {
       const { endpoint } = await community(held.community);
       return { ...held, endpoint };
@@ -293,7 +296,7 @@ export async function runElectionsPageOp(
     const held = await notificationsListAll(sender, { holder, service }, contextId, { kind: ELECTION_KIND, heldBy: op.hostDid });
     return held
       .map(notifiedElectionOf)
-      .filter((n): n is NotifiedElection => n !== null && n.community === op.hostDid);
+      .filter((n): n is NotifiedElection => n !== null && n.community === op.hostDid && hasDidCharacters(n.audience));
   }
 
   const { sender, agent, membership, noMembership, toCommunity, read, show } = await voterWork(deps, vta, target, now, community);

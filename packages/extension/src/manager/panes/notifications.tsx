@@ -38,7 +38,7 @@ import { Button, Note, Panel, Pill } from "../../ui.js";
 import type { ContextSelection } from "../context-column.js";
 import { formatInstant } from "../format.js";
 import { MailDid } from "../mail-did.js";
-import { resolveCommunityDocument, shownLines, shownName, shownText } from "@openvtc/pnm-core/vtc";
+import { hasDidCharacters, resolveCommunityDocument, shownLines, shownName, shownText } from "@openvtc/pnm-core/vtc";
 import {
   UNKNOWN_KIND_NOTE,
   kindWords,
@@ -69,11 +69,12 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-function DidOrText({ value }: { value: string }) {
-  return value.startsWith("did:") ? (
+/** A party a notification names, shown only once it is known to be a DID. */
+export function Party({ value }: { value: string }) {
+  return hasDidCharacters(value) ? (
     <MailDid value={value} size={t.xs} />
   ) : (
-    <span style={{ fontFamily: font.mono, fontSize: t.xs }}>{value}</span>
+    <span style={{ color: c.muted, fontSize: t.xs }}>not named by a DID</span>
   );
 }
 
@@ -250,29 +251,29 @@ function NotificationCard({
         }}
       >
         <Field label="Said by">
-          <DidOrText value={item.originator} />
+          <Party value={item.originator} />
         </Field>
         {item.relayedBy.length > 0 && (
           <Field label="Passed on by">
             <div style={{ display: "grid", gap: 2 }}>
               {item.relayedBy.map((d) => (
-                <DidOrText key={d} value={d} />
+                <Party key={d} value={d} />
               ))}
             </div>
           </Field>
         )}
         <Field label="Held by">
-          <DidOrText value={n.subject.heldBy} />
+          <Party value={n.subject.heldBy} />
         </Field>
         <Field label="Its identifier">
           <span style={{ fontFamily: font.mono, fontSize: t.xs }}>{n.subject.id}</span>
         </Field>
         <Field label="It concerns">
-          <DidOrText value={n.audience} />
+          <Party value={n.audience} />
         </Field>
         <Field label="Period">{periodWords(n.validFrom, n.validUntil)}</Field>
         <Field label="Addressed to">
-          <DidOrText value={item.addressee} />
+          <Party value={item.addressee} />
         </Field>
         <Field label="Context">
           <span style={{ fontFamily: font.mono, fontSize: t.xs }}>{item.contextId}</span>

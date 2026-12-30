@@ -52,7 +52,7 @@ test("the characters a DID allows, and no others", () => {
   for (const did of ["did:web:example.com%3A8443:a", "did:key:z6MkiTBz1ymu", "did:webvh:QmParty:party.example", "did:peer:2.Vz6Mk.SeyJ0_-"]) {
     assert.ok(hasDidCharacters(did), did);
   }
-  for (const did of ["did:web:a.example ok", "did:web:a.example”", "did:web:a\u202Eb", "did:web:a.example/x", "did:web:%zz", "did:web:é", "", `did:web:${"a".repeat(2048)}`, 7]) {
+  for (const did of ["did:web:a.example ok", "did:web:a.example”", "did:web:a\u202Eb", "did:web:a.example/x", "did:web:%zz", "did:web:é", "", "party.example", "did:web:", "did:WEB:a.example", "x did:web:a.example", `did:web:${"a".repeat(2048)}`, 7]) {
     assert.ok(!hasDidCharacters(did), String(did).slice(0, 40));
   }
 });
