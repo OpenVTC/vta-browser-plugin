@@ -4,9 +4,25 @@
 // signed. The windows show the result apart from the wallet's sentences, never
 // inside one, so what the wallet says is the wallet's alone.
 
+/** A letter of a script that spells with U+200C and U+200D. In any other, one
+ *  between two letters changes nothing that shows, and so hides. */
+const JOINING_LETTER = `(?=\\p{L})[${[
+  "Arabic", "Syriac", "Mongolian", "Nko", "Devanagari", "Bengali", "Gurmukhi", "Gujarati", "Oriya",
+  "Tamil", "Telugu", "Kannada", "Malayalam", "Sinhala", "Khmer", "Myanmar",
+]
+  .map((s) => `\\p{Script=${s}}`)
+  .join("")}]`;
+/** U+200C or U+200D, alone, between two such letters and their marks. */
+const IN_SPELLING = `(?<=${JOINING_LETTER}\\p{M}{0,4})[\\u200C\\u200D](?=\\p{M}{0,4}${JOINING_LETTER})`;
+/** U+200D, alone, between two emoji: one picture made of several. */
+const IN_EMOJI = "(?<=\\p{Extended_Pictographic}[\\uFE0F\\p{Emoji_Modifier}]?)\\u200D(?=\\p{Extended_Pictographic})";
 /** Controls, format characters (bidi, zero-width, tags) and whatever else shows
- *  as nothing. Not the variation selectors that make an emoji one. */
-const HIDDEN = /(?![\uFE0E\uFE0F])[\p{Cc}\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}]/gu;
+ *  as nothing. Not the variation selectors that make an emoji one, nor a joiner
+ *  where the text is spelled with it. */
+const HIDDEN = new RegExp(
+  `(?![\\uFE0E\\uFE0F]|${IN_SPELLING}|${IN_EMOJI})[\\p{Cc}\\p{Cf}\\p{Cs}\\p{Default_Ignorable_Code_Point}]`,
+  "gu",
+);
 const LINE_BREAKS = /[\t\n\v\f\r\u0085\u2028\u2029]+/g;
 /** U+2800 is a letter that shows as a blank. */
 const BLANKS = /[\s\u2800]+/gu;

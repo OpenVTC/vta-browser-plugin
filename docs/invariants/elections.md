@@ -72,7 +72,8 @@ the community's word, and are said to be.
 
 **What a community writes never stands inside the wallet's own sentences**
 (`shown-text.ts`). Titles, questions, options, descriptions and names are shown
-on lines of their own, in `<bdi>`, without characters that hide or reorder, and
+on lines of their own, in `<bdi>`, without characters that hide or reorder (a
+joiner stays only where a script or an emoji is spelled with it), and
 cut past a length with a mark that says so; a name also loses its quotation
 marks. Only a question a refusal quotes stands in one, cleaned as a name. This
 is for display alone: the manifest and the ballot are not touched. A DID does

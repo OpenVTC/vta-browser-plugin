@@ -18,6 +18,12 @@ test("an honest name reads as it was written", () => {
     "Tiếng Việt",
     "東京支部",
     "R&D (EMEA) – 2026/27",
+    // Spelled with U+200C or U+200D.
+    "انجمن کتاب\u200Cخوان\u200Cها",
+    "ශ්\u200Dරී ලංකා",
+    "क्\u200Dष समिति",
+    "র\u200D্যাব",
+    "Families 👨\u200D👩\u200D👧 👩🏽\u200D🚀 🏳️\u200D🌈",
   ]) {
     assert.equal(shownName(name), name);
     assert.equal(shownText(name, 200), name);
@@ -30,6 +36,17 @@ test("a name keeps no quotation mark, control, bidi or zero-width character, on 
   assert.equal(shownName("  a\n\n\tb\u2028c\u3000\u2800 d  "), "a b c d");
   assert.equal(shownName("\u200B\u202E ”"), "");
   assert.equal(shownName(`e${"\u0301".repeat(500)}`), `e${"\u0301".repeat(4)}`);
+});
+
+test("a joiner stays only where the text is spelled with it", () => {
+  for (const j of ["\u200C", "\u200D"]) {
+    assert.equal(shownName(`Ac${j}me ${j}А${j}б 1${j}2`), "Acme Аб 12");
+    assert.equal(shownName(`ک${j}${j}ت ${j}ک${j} ت${j}`), "کت ک ت");
+    assert.equal(shownName(`ک${j}\u202Eت a${j}ک`), "کت aک");
+    assert.equal(shownName(`🌻${j}a${j}🌻${j}${j}🌻${j}`), "🌻a🌻🌻");
+  }
+  assert.equal(shownName("🌻\u200C🌻"), "🌻🌻");
+  assert.equal(shownName("\u200D".repeat(500)), "");
 });
 
 test("what is cut says so", () => {
