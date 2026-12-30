@@ -17,7 +17,8 @@
 //   community. The reference is `pnm elections`. It runs as three operations
 //   (`castPrepare`, `castPost`, `castKeep`) so the background can show the
 //   member each step as it happens; the pause is the background's to choose
-//   (`castDelayMs`), and is capped here.
+//   (`castDelayMs`), and is capped here. The ballot box is asked after that pause,
+//   in a cast and in a check.
 // - after close, a vote is checked (VTI-VOT-053): the VTA lists the receipts it
 //   keeps (`voter/receipts/list`), the community's head at close comes from
 //   `show` — or from the tombstone once the election's board is deleted
@@ -162,6 +163,12 @@ export async function ballotBoxEndpoint(
   return trustTaskUrl(base);
 }
 
+/** Wait `ms`, at most the longest pause before a cast. */
+async function pause(deps: ElectionsPageDeps, ms: number): Promise<void> {
+  const delay = Math.min(Math.max(0, Math.floor(Number(ms) || 0)), MAX_CAST_DELAY_MS);
+  await (deps.sleep ?? ((d) => new Promise<void>((r) => setTimeout(r, d))))(delay);
+}
+
 /** The member's voter reads and credentials at one community, as `target`. */
 async function voterWork(
   deps: ElectionsPageDeps,
@@ -233,9 +240,12 @@ export async function runElectionsPageOp(
     return { endpoint: await ballotBoxEndpoint(op.ballotBox, deps.resolve) };
   }
   if (op.op === "castPost") {
-    // So the cast's arrival is not timed to anything the community saw.
-    const delay = Math.min(Math.max(0, Math.floor(Number(op.delayMs) || 0)), MAX_CAST_DELAY_MS);
-    await (deps.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))(delay);
+    // So the cast's arrival is not timed to anything the community saw. The
+    // ballot box's DID is looked up here too.
+    await pause(deps, op.delayMs);
+    if ((await ballotBoxEndpoint(op.ballotBox, deps.resolve)) !== op.endpoint) {
+      throw new ElectionsWorkError("The ballot box now names another door than the one you allowed. Your vote was not sent. Vote again.", "ballotBoxMoved");
+    }
     const receipt = await postCast(op.castDocument, {
       ballotBox: op.ballotBox,
       endpoint: op.endpoint,
@@ -355,9 +365,9 @@ export async function runElectionsPageOp(
         const ballot = op.ballot as ElectionBallot;
         const refused = ballotRefusal(shown.manifest, shown.manifestDigest, ballot);
         if (refused) throw new Error(`${refused} ${name} may have changed the election since you filled it in.`);
-        const endpoint = await ballotBoxEndpoint(shown.manifest.ballotBox, deps.resolve);
+        // The ballot box's door is looked up in `castPost`.
         const { castDocument } = await pcsCast(sender, agent, target, shown, ballot);
-        return { castDocument, endpoint, ballotBox: shown.manifest.ballotBox };
+        return { castDocument, ballotBox: shown.manifest.ballotBox };
       }
       case "castKeep": {
         const kept = await pcsVoterReceipt(sender, agent, target, op.electionId, op.receipt);
@@ -398,6 +408,7 @@ export async function runElectionsPageOp(
         const { document: checkpoint, treeSize } = closingCheckpoint(heads, deleted, now());
         const kept = await pcsVoterReceiptsList(sender, agent, target, op.electionId);
         const receipts = [];
+        await pause(deps, op.delayMs);
         for (const receipt of kept.receipts as Record<string, unknown>[]) {
           const inclusion = await fetchInclusion(receipt, target.community, treeSize, {
             ballotBox: kept.ballotBox,

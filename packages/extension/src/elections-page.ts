@@ -258,7 +258,7 @@ export interface ElectionsPageDeps {
   ticketSpacingMs?(): number;
   /** Wait `ms`; defaults to a timer. Tests pass one that returns at once. */
   sleep?(ms: number): Promise<void>;
-  /** The pause before a cast is posted; defaults to `castDelayMs()`. */
+  /** The pause before a cast is posted, or a check asks the ballot box; defaults to `castDelayMs()`. */
   castDelayMs?(): number;
   now(): number;
 }
@@ -862,6 +862,7 @@ export class ElectionsPageGates {
           member: who.did,
           electionId,
           endpoint,
+          delayMs: (this.deps.castDelayMs ?? castDelayMs)(),
           ...(votedIn !== undefined ? { votedIn } : {}),
           ...(disclosed !== undefined ? { readAs: { memberOf: disclosed } } : {}),
         })) as { deleted: boolean; treeSize: number; receipts: { leafIndex: number; status: string }[]; title?: string };
@@ -982,15 +983,8 @@ export class ElectionsPageGates {
         ...(readAs ? { readAs } : {}),
       })) as {
         castDocument: Record<string, unknown>;
-        endpoint: string;
         ballotBox: string;
       };
-      if (prepared.endpoint !== endpoint && !(await this.deps.canReach(prepared.endpoint))) {
-        throw new ElectionsPageRefusal(
-          `The ballot box now names another door (${new URL(prepared.endpoint).host}), which the wallet may not reach. Vote again.`,
-          "hostPermissionRequired",
-        );
-      }
 
       step = "wait";
       const delayMs = (this.deps.castDelayMs ?? castDelayMs)();
@@ -999,7 +993,7 @@ export class ElectionsPageGates {
         op: "castPost",
         castDocument: prepared.castDocument,
         ballotBox: prepared.ballotBox,
-        endpoint: prepared.endpoint,
+        endpoint,
         delayMs,
       }).catch((e: unknown) => {
         step = "send";

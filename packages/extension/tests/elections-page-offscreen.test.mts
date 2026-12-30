@@ -98,6 +98,8 @@ interface WorldOpts {
   receipts?: Record<string, unknown>[];
   /** What the community answers its n-th `show` (0-based) with, given what it would. */
   showsAs?(n: number, election: Record<string, unknown>): Record<string, unknown>;
+  /** The ballot box's DID document names another door than the one allowed. */
+  boxMoved?: boolean;
   /** Whether the list says the member holds a ticket; they do by default. */
   ticketHeld?: boolean;
   /** The election the tombstone is of, where it is not the one asked for. */
@@ -109,6 +111,8 @@ function world(opts: WorldOpts = {}) {
   const toCommunity: Record<string, unknown>[] = [];
   const toBox: Record<string, unknown>[] = [];
   const slept: number[] = [];
+  /** Who was reached, and the pauses between, in order. */
+  const order: string[] = [];
   let cast: Record<string, unknown> | undefined;
   let shows = 0;
   const head = (treeSize: number) => ({
@@ -192,6 +196,7 @@ function world(opts: WorldOpts = {}) {
 
   const fetch = async (url: string, init: RequestInit) => {
     const doc = JSON.parse(String(init.body)) as Record<string, unknown>;
+    order.push(url === BOX_DOOR ? "ballot box" : "community");
     if (url === BOX_DOOR && String(doc.type).includes("board/inclusion")) {
       toBox.push(doc);
       const q = doc.payload as { leafIndex: number; treeSize: number };
@@ -268,13 +273,17 @@ function world(opts: WorldOpts = {}) {
       return "vtc-acme";
     },
     community: async () => ({ portalOrigin: PORTAL, endpoint: ENDPOINT, document: vtcDoc }),
-    resolve: async () => ({ id: box.did, service: [{ id: "#tt", type: "TrustTaskHTTPS", serviceEndpoint: BOX_BASE }] }),
+    resolve: async () => {
+      order.push("ballot box's DID");
+      return { id: box.did, service: [{ id: "#tt", type: "TrustTaskHTTPS", serviceEndpoint: opts.boxMoved ? "https://moved.example" : BOX_BASE }] };
+    },
     fetch: fetch as typeof globalThis.fetch,
     sleep: async (ms) => {
       slept.push(ms);
+      order.push("pause");
     },
   };
-  return { deps, vtaAsked, toCommunity, toBox, slept, cast: () => cast };
+  return { deps, vtaAsked, toCommunity, toBox, slept, order, cast: () => cast };
 }
 
 test("a list is read as the member, through their VTA, from the context their identity lives in", async () => {
@@ -313,8 +322,8 @@ async function castInSteps(w: ReturnType<typeof world>, delayMs: number) {
     member: MEMBER,
     electionId: "agm-2027",
     ballot,
-  })) as { castDocument: Record<string, unknown>; endpoint: string; ballotBox: string };
-  const posted = (await runElectionsPageOp(w.deps, VTA, { op: "castPost", ...prepared, delayMs })) as {
+  })) as { castDocument: Record<string, unknown>; ballotBox: string };
+  const posted = (await runElectionsPageOp(w.deps, VTA, { op: "castPost", ...prepared, endpoint: BOX_DOOR, delayMs })) as {
     receipt: Record<string, unknown>;
   };
   const kept = await runElectionsPageOp(w.deps, VTA, {
@@ -330,7 +339,6 @@ async function castInSteps(w: ReturnType<typeof world>, delayMs: number) {
 test("a cast goes to the ballot box as the VTA built it, after the pause it is given, and never to the community", async () => {
   const w = world();
   const { prepared, posted, kept } = await castInSteps(w, 7_000);
-  assert.equal(prepared.endpoint, BOX_DOOR);
   assert.equal(prepared.ballotBox, box.did);
   assert.deepEqual(prepared.castDocument, w.cast());
   assert.equal((posted.receipt.payload as { outcome: string }).outcome, "counted");
@@ -356,6 +364,23 @@ test("the pause is capped at the longest the wallet waits, and never negative", 
   const negative = world();
   await castInSteps(negative, -5);
   assert.deepEqual(negative.slept, [0]);
+});
+
+test("a cast looks up the ballot box and sends to it once the pause is over", async () => {
+  const w = world();
+  await castInSteps(w, 7_000);
+  assert.deepEqual(w.order, ["community", "pause", "ballot box's DID", "ballot box"]);
+  // Moved since the member allowed it: nothing is sent, there or to the old door.
+  const moved = world({ boxMoved: true });
+  await assert.rejects(castInSteps(moved, 7_000), /another door.*was not sent/);
+  assert.deepEqual(moved.order, ["community", "pause", "ballot box's DID"]);
+});
+
+test("a check asks the ballot box once the pause is over", async () => {
+  const w = world({ closedAt: { treeSize: 9 }, receipts: [receiptOf(7), receiptOf(8)] });
+  await runElectionsPageOp(w.deps, VTA, CHECK);
+  assert.deepEqual(w.order, ["community", "pause", "ballot box", "ballot box"]);
+  assert.deepEqual(w.slept, [5_000]);
 });
 
 test("a cast addressed to another ballot box is never posted", async () => {
@@ -664,7 +689,7 @@ const receiptOf = (leafIndex: number) => ({
   issuer: box.did,
   payload: { electionId: "agm-2027", leafIndex, entryHash: "zEntry", receiptToken: "zToken" },
 });
-const CHECK = { op: "receiptsCheck", hostDid: VTC, member: MEMBER, electionId: "agm-2027", endpoint: BOX_DOOR } as const;
+const CHECK = { op: "receiptsCheck", hostDid: VTC, member: MEMBER, electionId: "agm-2027", endpoint: BOX_DOOR, delayMs: 5_000 } as const;
 
 test("vti_vot_053: each receipt's inclusion comes from the ballot box, and the VTA checks it against the head kept at close", async () => {
   const w = world({ closedAt: { treeSize: 9 }, receipts: [receiptOf(7)] });
@@ -790,7 +815,7 @@ const READS: Record<string, Parameters<typeof runElectionsPageOp>[2]> = {
   show: { op: "show", ...of },
   "a ticket": { op: "takeTicket", ...of, agreed: AGREED },
   "a cast": { op: "castPrepare", ...of, ballot },
-  "a check": { op: "receiptsCheck", ...of, endpoint: BOX_DOOR },
+  "a check": { op: "receiptsCheck", ...of, endpoint: BOX_DOOR, delayMs: 0 },
   "a notified election": { op: "notifiedShow", contextId: "vtc-party", recordId: "hn-0123456789abcdef" },
 };
 /** Answers no read takes, and what each is refused for. */

@@ -182,7 +182,7 @@ function harness(
         case "castPrepare":
           return opts.castFails
             ? { ok: false, error: opts.castFails }
-            : { ok: true, result: { castDocument: { id: "cast-1", recipient: BOX }, endpoint: BOX_DOOR, ballotBox: BOX } };
+            : { ok: true, result: { castDocument: { id: "cast-1", recipient: BOX }, ballotBox: BOX } };
         case "castPost":
           return opts.postFails
             ? { ok: false, error: opts.postFails }
@@ -959,7 +959,7 @@ test("vti_vot_053: a vote is checked against the community's head, and the answe
   const res = await h.gates.handle(PORTAL, CHECK);
   assert.deepEqual(res, { ok: true, result: {} });
   const check = h.asked.find((o) => o.op === "receiptsCheck");
-  assert.deepEqual(check, { op: "receiptsCheck", hostDid: HOST, member: MEMBER, electionId: "agm-2027", endpoint: BOX_DOOR });
+  assert.deepEqual(check, { op: "receiptsCheck", hostDid: HOST, member: MEMBER, electionId: "agm-2027", endpoint: BOX_DOOR, delayMs: 7_000 });
   const view = h.prompts.at(-1) as Extract<ElectionConsentView, { kind: "check" }>;
   assert.equal(view.kind, "check");
   assert.equal(view.electionTitle, "AGM 2027");

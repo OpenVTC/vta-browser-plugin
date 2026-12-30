@@ -42,7 +42,7 @@ After *Cast my vote* the window sends its decision with `keepOpen`
 (`consent-result.ts` — it stays only once the background took the decision)
 and shows the cast as the gates drive it: offscreen `castPrepare` (fresh
 `show`, `ballotRefusal`, the VTA's `pcsCast`) → `castPost` (the pause the gates
-chose with `castDelayMs`, capped, then `postCast`) → `castKeep`
+chose with `castDelayMs`, capped, then the ballot box's door and `postCast`) → `castKeep`
 (`pcsVoterReceipt`), each step reported as a `CastProgress` in
 `chrome.storage.session` under `ELECTION_PROGRESS_PREFIX + consentId`, which
 the window follows with `storage.onChanged`. Closing the window early never
@@ -61,6 +61,13 @@ A vote remembered without a digest, or cast in another browser, is checked, and
 the window says that this was not (`notHeld`). The receipts themselves are the
 agent's to keep. Voting is over once its period is, by the wallet's clock: the
 community's `state` is one sign of it, never the only one (`closingCheckpoint`).
+
+**The ballot box is asked after the pause.** `castPost` looks up its DID and
+posts, in that order, once the pause is over; `receiptsCheck` waits a pause of
+the same kind before its first request. The cast goes only to the door the ballot
+window named. The ballot box's DID is also looked up when the ballot window opens
+and when a check starts: the wallet must know the door to ask whether it may
+reach it.
 
 **A manifest is the one its digest names** (VTI-VOT-012). `requireElectionShown`
 (`vtc/election-shown.ts`) holds every `show` answer to what was asked, the

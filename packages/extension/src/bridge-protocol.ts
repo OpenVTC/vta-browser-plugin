@@ -4164,8 +4164,9 @@ export type OffscreenElectionsPageOp =
    *  manifest, so the two are one manifest), and have the
    *  VTA build and sign the cast under a key made for it alone. */
   | { op: "castPrepare"; hostDid: string; member: string; electionId: string; ballot: unknown; readAs?: ElectionReadAs }
-  /** Then: wait `delayMs` (at most `MAX_CAST_DELAY_MS`), and post the cast to
-   *  the ballot box exactly as the VTA built it. Answers the ballot box's receipt. */
+  /** Then: wait `delayMs` (at most `MAX_CAST_DELAY_MS`), look up the ballot
+   *  box's door, and post the cast exactly as the VTA built it. `endpoint` is the
+   *  door the member allowed: the cast goes to no other. Answers the ballot box's receipt. */
   | { op: "castPost"; castDocument: Record<string, unknown>; ballotBox: string; endpoint: string; delayMs: number }
   /** Last: the VTA keeps and checks the receipt (`vta/pcs/voter/receipt`). */
   | { op: "castKeep"; hostDid: string; member: string; electionId: string; receipt: Record<string, unknown> }
@@ -4174,9 +4175,19 @@ export type OffscreenElectionsPageOp =
   | { op: "receiptsKept"; hostDid: string; member: string; electionId: string }
   /** Then: the head the community kept at close — from `show`, or from the
    *  tombstone once the election's board is deleted — each receipt's inclusion
-   *  proof from the ballot box at `endpoint`, and the VTA's check of each.
+   *  proof from the ballot box at `endpoint`, and the VTA's check of each. The
+   *  ballot box is asked `delayMs` (at most `MAX_CAST_DELAY_MS`) after the read.
    *  Refused where the election is not the one whose digest is `votedIn`. */
-  | { op: "receiptsCheck"; hostDid: string; member: string; electionId: string; endpoint: string; votedIn?: string; readAs?: ElectionReadAs }
+  | {
+      op: "receiptsCheck";
+      hostDid: string;
+      member: string;
+      electionId: string;
+      endpoint: string;
+      delayMs: number;
+      votedIn?: string;
+      readAs?: ElectionReadAs;
+    }
   /** The notifications of the kind `election` the member's VTA holds for this
    *  community's elections, in the context of the identity `member` lives in
    *  (`vta/notifications/list`, VTI-NTF-063). */
