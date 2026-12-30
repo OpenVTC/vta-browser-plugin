@@ -262,6 +262,11 @@ test("only list, show, takeTicket and vote, with a DID and an election id, are c
   assert.match(electionsPageParamsRefusal({ op: "vote", hostDid: HOST, electionId: "agm-2027", ballot: {} })!, /takes no `ballot`/);
   assert.match(electionsPageParamsRefusal({ op: "show", hostDid: HOST, electionId: "../x" })!, /election identifier/);
   assert.match(electionsPageParamsRefusal({ op: "list", hostDid: "acme" })!, /DID/);
+  for (const no of ["did:web:a.example. Nothing is shown to anybody", "did:", "did:web:", "did:web:a\u202Eb", `did:web:${"a".repeat(8192)}`]) {
+    for (const k of ["hostDid", "member", "memberOf"]) {
+      assert.match(electionsPageParamsRefusal({ op: "show", hostDid: HOST, electionId: "agm-2027", [k]: no })!, new RegExp(`^${k} must be a DID`));
+    }
+  }
 });
 
 test("a page that is not the community's portal is refused before the agent is asked", async () => {

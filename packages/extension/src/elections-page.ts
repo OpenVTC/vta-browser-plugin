@@ -61,9 +61,9 @@
 // tested as they run.
 
 import {
-  MAX_DID_CHARS,
   ballotRefusal,
   castDelayMs,
+  hasDidCharacters,
   rollCredentialOf,
   shownText,
   type ElectionBallot,
@@ -265,10 +265,6 @@ export interface ElectionsPageDeps {
 
 const ELECTION_ID = /^[A-Za-z0-9._-]{1,128}$/;
 
-function isDid(v: unknown): v is string {
-  return typeof v === "string" && v.startsWith("did:") && v.length <= MAX_DID_CHARS;
-}
-
 /** Why `raw` is not a call this channel serves, or `null`. Members other than
  *  those named are refused, so nothing extra reaches the work. */
 export function electionsPageParamsRefusal(raw: unknown): string | null {
@@ -286,7 +282,7 @@ export function electionsPageParamsRefusal(raw: unknown): string | null {
   for (const k of Object.keys(p)) {
     if (!allowed.includes(k)) return `${String(p.op)} takes no \`${k}\``;
   }
-  if (!isDid(p.hostDid)) return "hostDid must be a DID";
+  if (!hasDidCharacters(p.hostDid)) return "hostDid must be a DID";
   if (p.op === "takeTickets") {
     const ids = p.electionIds;
     if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_BATCH_TICKETS) {
@@ -299,8 +295,8 @@ export function electionsPageParamsRefusal(raw: unknown): string | null {
   } else if (p.op !== "list" && (typeof p.electionId !== "string" || !ELECTION_ID.test(p.electionId))) {
     return "electionId must be an election identifier";
   }
-  if (p.member !== undefined && !isDid(p.member)) return "member must be a DID";
-  if (p.memberOf !== undefined && !isDid(p.memberOf)) return "memberOf must be a DID";
+  if (p.member !== undefined && !hasDidCharacters(p.member)) return "member must be a DID";
+  if (p.memberOf !== undefined && !hasDidCharacters(p.memberOf)) return "memberOf must be a DID";
   return null;
 }
 
