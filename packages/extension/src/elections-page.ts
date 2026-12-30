@@ -366,6 +366,12 @@ function named(title: unknown): title is string {
   return typeof title === "string" && shownText(title, 1) !== "";
 }
 
+/** What an election is called in the wallet's own windows: its title, or its id
+ *  said to be only that. */
+export function electionName(e: { electionId: string; title?: string }): string {
+  return named(e.title) ? e.title : `election ${e.electionId} (it has no title)`;
+}
+
 function pageElectionOf(e: Record<string, unknown>): PageElection {
   return {
     electionId: String(e.electionId),
@@ -836,7 +842,7 @@ export class ElectionsPageGates {
   private async checkVote(vta: ActiveVta, hostDid: string, who: Identity, electionId: string): Promise<PageCheckVoteView> {
     const disclosed = await this.deps.disclosedFor(ticketKey(hostDid, who.did, electionId));
     let outcome: VoteCheckOutcome;
-    let title = electionId;
+    let title = `election ${electionId}`;
     try {
       const kept = (await this.offscreen(vta, { op: "receiptsKept", hostDid, member: who.did, electionId })) as {
         count: number;
@@ -1014,7 +1020,7 @@ export class ElectionsPageGates {
         await this.deps.prompt({
           kind: "cast",
           communityName: who.communityName,
-          electionTitle: named(shown.manifest.title) ? shown.manifest.title : electionId,
+          electionTitle: electionName(shown.manifest),
           outcome: { ok: false, error },
         });
       }

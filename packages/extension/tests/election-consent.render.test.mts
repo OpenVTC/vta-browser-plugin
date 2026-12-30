@@ -439,3 +439,20 @@ test("vti_vot_053: no receipt, or a failure, is said in the window", async () =>
   assert.match(failed.rendered.text(), /Voting has not closed yet/);
   await failed.rendered.unmount();
 });
+
+test("an option, a question or an election with no words of its own is named by its key, said to be that", async () => {
+  const bare = [
+    { key: "approve", type: "choice", options: [{ key: "yes" }, { key: "no", label: " " }], minSelections: 1, maxSelections: 1, optional: false },
+  ];
+  const { title: _, ...untitled } = election;
+  const { rendered } = await mount(view({ election: { ...untitled, questions: bare }, manifest: { ...manifest, questions: bare } }));
+  const text = rendered.text();
+  assert.match(text, /election agm-2027 \(it has no title\)/);
+  assert.match(text, /“approve” \(its key: the election gives it no text\)/);
+  for (const key of ["yes", "no"]) assert.ok(text.includes(`“${key}” (its key: the election gives it no label)`), key);
+  // Words that show as nothing are none.
+  const blank = await mount(view({ election: { ...election, title: "\u200B\u2800" } }));
+  assert.match(blank.rendered.text(), /election agm-2027 \(it has no title\)/);
+  await blank.rendered.unmount();
+  await rendered.unmount();
+});

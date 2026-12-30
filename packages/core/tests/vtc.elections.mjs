@@ -100,6 +100,15 @@ test("an open election casts with vote/0.4; an encrypted one needs the trustees'
   assert.deepEqual(s.sent[1].envelope.payload.ceremony, { steps: [] });
 });
 
+test("a question is named in a refusal by its words, or by its key, said to be that", () => {
+  const q = { key: "chair", type: "choice", options: [{ key: "ana" }], minSelections: 1, maxSelections: 1, optional: false };
+  const refusal = (text) => ballotRefusal({ electionId: "e", questions: [{ ...q, ...(text === undefined ? {} : { text }) }] }, "zD", { electionId: "e", manifestDigest: "zD", answers: [] });
+  assert.equal(refusal("Who chairs?"), "“Who chairs?” is unanswered.");
+  for (const none of [undefined, " ", "\u200B"]) assert.equal(refusal(none), "The question with the key “chair” is unanswered.");
+  const few = ballotRefusal({ electionId: "e", questions: [q] }, "zD", { electionId: "e", manifestDigest: "zD", answers: [{ question: "chair", choice: [] }] });
+  assert.equal(few, "Choose 1 for the question with the key “chair”.");
+});
+
 test("an unanswered optional question is abstained, and a complete ballot passes", () => {
   const ballot = ballotOf(manifest, DIGEST, { chair: { choice: ["bo"] } });
   assert.deepEqual(ballot.answers.map((a) => Object.keys(a).sort().join()), [

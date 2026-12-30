@@ -49,6 +49,7 @@ import {
   portalUrlOf,
   presentWords,
 } from "../notification-words.js";
+import { electionName } from "../../elections-page.js";
 import { managerSender } from "../sender.js";
 import { Loading, LoadError } from "../table.js";
 import { useAsync } from "../use-async.js";
@@ -140,7 +141,7 @@ function ElectionOpened({
   return (
     <div style={{ display: "grid", gap: 6, fontSize: t.sm }}>
       <strong>
-        <bdi>{shownText(e.title ?? e.electionId, 200)}</bdi>
+        <bdi>{shownText(electionName(e), 200)}</bdi>
       </strong>
       {e.description && <bdi style={{ color: c.muted, whiteSpace: "pre-wrap" }}>{shownLines(e.description, 8192)}</bdi>}
       <span>
