@@ -7,7 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import qrcode from "qrcode-generator";
-import { qrModules, qrPath, QUIET_ZONE } from "../src/did-qr.ts";
+import { MAX_QR_BYTES, qrModules, qrPath, QUIET_ZONE } from "../src/did-qr.ts";
 
 const WEBVH = "did:webvh:QmXi1PZD4NEvcvjfErAzVoCGtBFEv7dhXZQJHvcFY4U83F:webvh.storm.ws:first-vtc";
 
@@ -68,4 +68,9 @@ test("the code holds the DID's UTF-8 bytes, not the low byte of each UTF-16 unit
     Array.from({ length: utf8.getModuleCount() }, (_, c) => utf8.isDark(r, c)),
   );
   assert.deepEqual(qrModules(text), want);
+});
+
+test("the largest code holds MAX_QR_BYTES, and no more", () => {
+  assert.equal(qrModules("d".repeat(MAX_QR_BYTES)).length, 177);
+  assert.throws(() => qrModules("d".repeat(MAX_QR_BYTES + 1)));
 });

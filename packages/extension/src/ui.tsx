@@ -6,6 +6,7 @@
 // and ~20 ad-hoc hex literals.
 
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { shownDid } from "@openvtc/pnm-core/vtc";
 import { splitDid, didHost, type DidPart } from "./did-display.js";
 import { displayAgentName, type AgentName } from "./agent-name.js";
 import { c, t, font, button, pill, type ButtonKind, type PillTone } from "./theme.js";
@@ -97,7 +98,7 @@ function DidText({
       }}
       // Screen readers get the same emphasis the visual treatment gives:
       // lead with the host rather than reading fifty opaque characters first.
-      aria-label={host ? `DID at ${host}: ${value}` : value}
+      aria-label={host ? `DID at ${host}: ${shownDid(value)}` : shownDid(value)}
     >
       {parts.map((p, i) => (
         <span
@@ -108,7 +109,7 @@ function DidText({
               : ROLE_STYLE[p.role]
           }
         >
-          {p.text}
+          {p.role === "host" ? p.text : shownDid(p.text)}
         </span>
       ))}
     </Tag>

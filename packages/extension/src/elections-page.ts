@@ -61,6 +61,7 @@
 // tested as they run.
 
 import {
+  MAX_DID_CHARS,
   ballotRefusal,
   castDelayMs,
   rollCredentialOf,
@@ -266,11 +267,10 @@ export interface ElectionsPageDeps {
   now(): number;
 }
 
-const MAX_DID = 2048;
 const ELECTION_ID = /^[A-Za-z0-9._-]{1,128}$/;
 
 function isDid(v: unknown): v is string {
-  return typeof v === "string" && v.startsWith("did:") && v.length <= MAX_DID;
+  return typeof v === "string" && v.startsWith("did:") && v.length <= MAX_DID_CHARS;
 }
 
 /** Why `raw` is not a call this channel serves, or `null`. Members other than

@@ -31,7 +31,7 @@ import type { TrustTaskSender } from "../vta/channel.js";
 import { isTrustTaskErrorType } from "../vta/protocol.js";
 import { buildTrustTask, verifyTrustTaskReply } from "../vta/trust-task.js";
 
-import { shownCode, shownName } from "./shown-text.js";
+import { shownCode, shownDid, shownName } from "./shown-text.js";
 
 import type { Answer, Ballot, Manifest, Question } from "../specs/_shared/components.js";
 import type { ElectionListItem } from "../specs/vtc/elections/list/0.5/payload.js";
@@ -453,10 +453,11 @@ export function membershipCredentialFor(held: readonly HeldCredential[], memberO
  *  names, whose credential is the one presented. What the community calls it is
  *  no part of the sentence: show {@link rollPartyName} apart from it. */
 export function rollPartyWords(rc: RollCredential): string {
-  if (rc.memberOfKind === "thisCommunity") return `this community (${rc.memberOf})`;
+  const party = shownDid(rc.memberOf);
+  if (rc.memberOfKind === "thisCommunity") return `this community (${party})`;
   const what =
     rc.memberOfKind === "communityGroup" ? "one of its groups" : rc.memberOfKind === "memberParty" ? "a member of it" : undefined;
-  return what ? `${rc.memberOf} (which this community says is ${what})` : rc.memberOf;
+  return what ? `${party} (which this community says is ${what})` : party;
 }
 
 /** What the community calls the party a roll names, fit to show on a line of its
@@ -483,7 +484,8 @@ export function rollCredentialWarning(rc: RollCredential): string {
  * member has seen what the election asks.
  */
 export function readPresentationWarning(memberOf: string): string {
-  return `The community shows this election only to members of ${memberOf}. To read it, your agent presents your membership credential issued by ${memberOf} to the community, which then learns that you are a member of that party — before you have seen what the election asks. No other credential is shown.`;
+  const party = shownDid(memberOf);
+  return `The community shows this election only to members of ${party}. To read it, your agent presents your membership credential issued by ${party} to the community, which then learns that you are a member of that party — before you have seen what the election asks. No other credential is shown.`;
 }
 
 // ── Written answers ──────────────────────────────────────────────────────────

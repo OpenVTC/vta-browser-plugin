@@ -57,8 +57,23 @@ export function shownCode(code: string): string {
   return /^[A-Za-z0-9._:/-]{1,200}$/.test(code) ? code : "it gave no readable code";
 }
 
+/** The longest DID the wallet takes: what the Trust Task specifications give a
+ *  DID member. A post-quantum `did:peer:2` carries its keys and services in
+ *  itself, and has about 5,100 to 7,740 characters. */
+export const MAX_DID_CHARS = 8192;
+
+/** What a DID, or one part of it, may take up in a window. */
+const SHOWN_DID_CHARS = 512;
+
+/** `did`, or a part of one, cut in the middle where it is too long to read,
+ *  with a mark that says so. Both ends stay. */
+export function shownDid(did: string): string {
+  if (did.length <= SHOWN_DID_CHARS) return did;
+  return `${did.slice(0, 160)}… [cut: ${did.length - 200} more characters] …${did.slice(-40)}`;
+}
+
 /** Whether `v` is `did:<method>:` and then only the characters a DID allows
- *  (W3C DID Core 3.1), and no more of them than the specification's schemas take. */
+ *  (W3C DID Core 3.1), and at most {@link MAX_DID_CHARS} of them. */
 export function hasDidCharacters(v: unknown): v is string {
-  return typeof v === "string" && v.length <= 2048 && /^did:[a-z0-9]+:(?:[A-Za-z0-9._:-]|%[0-9A-Fa-f]{2})+$/.test(v);
+  return typeof v === "string" && v.length <= MAX_DID_CHARS && /^did:[a-z0-9]+:(?:[A-Za-z0-9._:-]|%[0-9A-Fa-f]{2})+$/.test(v);
 }
