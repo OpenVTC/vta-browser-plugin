@@ -1,0 +1,89 @@
+// What this wallet keeps of a vote, and what it removes of an earlier version's.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { RememberedVotes, dayOf, rememberedVoteOf } from "../src/remembered-votes.ts";
+
+const AT = Date.parse("2026-11-02T10:15:42.123Z");
+const KEY = "did:webvh:QmHost:acme.example|did:key:zMember|agm-2027";
+const STORED = `election-vote:${KEY}`;
+
+/** `chrome.storage.local`, over a plain object. `before` runs ahead of each read of everything. */
+function area(held: Record<string, unknown>, before: () => Promise<void> = async () => {}) {
+  return {
+    held,
+    async get(key: string | null) {
+      if (key === null) {
+        const all = structuredClone(held);
+        await before();
+        return all;
+      }
+      return key in held ? { [key]: structuredClone(held[key]) } : {};
+    },
+    async set(items: Record<string, unknown>) {
+      Object.assign(held, structuredClone(items));
+    },
+    async remove(keys: string[]) {
+      for (const k of keys) delete held[k];
+    },
+  };
+}
+const over = (a: ReturnType<typeof area>) => new RememberedVotes(a as unknown as ConstructorParameters<typeof RememberedVotes>[0]);
+
+test("what an earlier version stored of a vote is cleaned when the worker starts, and the vote is still remembered", async () => {
+  const a = area({
+    [STORED]: { at: AT, status: "counted", leafIndex: 4 },
+    "election-vote:other": { at: AT, status: "replaced" },
+    "election-vote:broken": { leafIndex: 9 },
+    "election-ticket:x": 5,
+    "trusted-site:https://acme.example": { leafIndex: 1 },
+  });
+  const votes = over(a);
+  await votes.cleaned;
+  assert.deepEqual(a.held, {
+    [STORED]: { on: dayOf(AT), status: "counted" },
+    "election-vote:other": { on: dayOf(AT), status: "replaced" },
+    "election-ticket:x": 5,
+    "trusted-site:https://acme.example": { leafIndex: 1 },
+  });
+  assert.deepEqual(await votes.votedAt(KEY), { on: dayOf(AT), status: "counted" });
+  // Again changes nothing.
+  const before = structuredClone(a.held);
+  await over(a).cleaned;
+  assert.deepEqual(a.held, before);
+});
+
+test("only the day and the outcome are stored, whatever is handed over", async () => {
+  const a = area({});
+  await over(a).rememberVote(KEY, { on: "2026-11-02", status: "counted", leafIndex: 4, at: AT } as never);
+  assert.deepEqual(a.held, { [STORED]: { on: "2026-11-02", status: "counted" } });
+});
+
+test("a vote cast while the cleaning runs is not overwritten by it", async () => {
+  let go!: () => void;
+  const wait = new Promise<void>((r) => (go = r));
+  const a = area({ [STORED]: { at: AT, status: "counted", leafIndex: 4 } }, () => wait);
+  const votes = over(a);
+  const cast = votes.rememberVote(KEY, { on: "2026-11-05", status: "replaced" });
+  // Whatever it can do before the cleaning is over, it has done.
+  await new Promise((r) => setImmediate(r));
+  go();
+  await Promise.all([cast, votes.cleaned]);
+  assert.deepEqual(a.held[STORED], { on: "2026-11-05", status: "replaced" });
+});
+
+test("a cleaning that fails stops no vote, and a read still gives out nothing more", async (t) => {
+  const said = t.mock.method(console, "error", () => {});
+  const a = area({ [STORED]: { at: AT, status: "counted", leafIndex: 4 } }, () => Promise.reject(new Error("quota")));
+  const votes = over(a);
+  assert.deepEqual(await votes.votedAt(KEY), { on: dayOf(AT), status: "counted" });
+  assert.equal(said.mock.callCount(), 1);
+  assert.equal(JSON.stringify(said.mock.calls[0]!.arguments).includes("QmHost"), false);
+});
+
+test("what is not a vote is none", () => {
+  for (const v of [undefined, null, 4, {}, { status: "counted" }, { on: "today", status: "counted" }, { on: "2026-11-02" }]) {
+    assert.equal(rememberedVoteOf(v), undefined, JSON.stringify(v));
+  }
+});

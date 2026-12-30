@@ -92,6 +92,7 @@ import type {
   RuntimeNotifiedElectionResponse,
 } from "./bridge-protocol.js";
 import { PageRefusal, forwardedCode, pageErrorCode, pageFailure, type PageErrorCode } from "./page-error.js";
+import { dayOf, type RememberedVote } from "./remembered-votes.js";
 
 /** `chrome.storage.session` key prefix for an election window's view. */
 export const ELECTION_CONSENT_PREFIX = "election-consent:";
@@ -116,20 +117,12 @@ export const TICKET_SPACING_MS: readonly [number, number] = [1_000, 6_000];
 export const CAST_STEPS = ["check", "seal", "wait", "send", "receipt"] as const;
 export type CastStep = (typeof CAST_STEPS)[number];
 
-/** A vote this wallet cast: when, and how the ballot box answered. Never a choice. */
-export interface RememberedVote {
-  at: number;
-  /** The ballot box's outcome: `replaced` when it replaced an earlier vote. */
-  status: string;
-  leafIndex?: number;
-}
-
 /** How far a cast has got. `wait` carries the pause's end, so the window counts
  *  it down and moves on to `send` when it is over: the post follows the pause
  *  inside one offscreen call. */
 export type CastProgress =
   | { phase: "running"; step: CastStep; waitMs?: number; waitUntil?: number }
-  | ({ phase: "done"; receiptNotKept?: string } & RememberedVote)
+  | { phase: "done"; at: number; status: string; leafIndex?: number; receiptNotKept?: string }
   | { phase: "failed"; step: CastStep; error: string };
 
 /** What the person is shown in the wallet's window. */
@@ -1010,9 +1003,10 @@ export class ElectionsPageGates {
       } catch (e) {
         receiptNotKept = e instanceof Error ? e.message : String(e);
       }
-      const vote: RememberedVote = { at: this.deps.now(), status, ...(leafIndex !== undefined ? { leafIndex } : {}) };
-      await this.deps.rememberVote(ticketKey(hostDid, who.did, electionId), vote).catch(() => undefined);
-      await report({ phase: "done", ...vote, ...(receiptNotKept !== undefined ? { receiptNotKept } : {}) });
+      const at = this.deps.now();
+      // The board entry is told in this window; the wallet keeps the day and the outcome.
+      await this.deps.rememberVote(ticketKey(hostDid, who.did, electionId), { on: dayOf(at), status }).catch(() => undefined);
+      await report({ phase: "done", at, status, ...(leafIndex !== undefined ? { leafIndex } : {}), ...(receiptNotKept !== undefined ? { receiptNotKept } : {}) });
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);
       await report({ phase: "failed", step, error });

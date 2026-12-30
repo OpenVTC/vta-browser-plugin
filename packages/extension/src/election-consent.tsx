@@ -37,8 +37,8 @@ import {
   type CastProgress,
   type CastStep,
   type ElectionConsentView,
-  type RememberedVote,
 } from "./elections-page.js";
+import type { RememberedVote } from "./remembered-votes.js";
 import { requestOriginPermission } from "./host-permissions.js";
 import { Did } from "./ui.js";
 
@@ -463,6 +463,12 @@ function whenAt(at: number): string {
   return new Date(at).toLocaleString();
 }
 
+/** A remembered vote's day (`YYYY-MM-DD`), as the browser writes a date. */
+function dayWords(on: string): string {
+  const [y, m, d] = on.split("-").map(Number);
+  return new Date(y!, m! - 1, d!).toLocaleDateString();
+}
+
 /** "counted (board entry 4)" / "replaced your earlier vote (board entry 4)". */
 function outcomeWords(v: { status: string; leafIndex?: number }): string {
   const what = v.status === "replaced" ? "the ballot box replaced your earlier vote with it" : "the ballot box counted it";
@@ -485,7 +491,7 @@ function VotedView({
       <div style={{ ...card, display: "flex", gap: 10, alignItems: "flex-start" }} data-testid="election-voted">
         <Badge state="done" />
         <div style={{ display: "grid", gap: 4 }}>
-          <strong>You voted on {whenAt(voted.at)}</strong>
+          <strong>You voted on {dayWords(voted.on)}</strong>
           <span style={muted}>{outcomeWords(voted).replace(/^t/, "T")}.</span>
         </div>
       </div>
@@ -590,7 +596,7 @@ function BallotForm({
       </p>
       {view.voted && (
         <p style={muted} data-testid="election-replacing">
-          This vote replaces the one you cast on {whenAt(view.voted.at)}.
+          This vote replaces the one you cast on {dayWords(view.voted.on)}.
         </p>
       )}
       {minutesSinceTicket !== undefined && (

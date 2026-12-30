@@ -196,10 +196,11 @@ test("a failed cast says at which step, and what to do", async () => {
 });
 
 test("a remembered vote opens on it, and offers a change only where the election allows one", async () => {
-  const voted = { at: Date.parse("2026-11-02T09:00:00Z"), status: "counted", leafIndex: 3 };
+  const voted = { on: "2026-11-02", status: "counted" };
   const can = await mount(view({ voted }));
   assert.match(can.rendered.text(), /You voted on/);
-  assert.match(can.rendered.text(), /counted it \(board entry 3\)/);
+  assert.match(can.rendered.text(), /The ballot box counted it\./);
+  assert.doesNotMatch(can.rendered.text(), /board entry/);
   assert.match(can.rendered.text(), /what this browser.s wallet remembers/);
   assert.equal(can.rendered.all('[data-testid="ballot-cast"]').length, 0);
   await can.rendered.click(can.rendered.button("Change my vote"));

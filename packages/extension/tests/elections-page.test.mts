@@ -19,9 +19,9 @@ import {
   type CastProgress,
   type ElectionConsentView,
   type ElectionsPageDeps,
-  type RememberedVote,
 } from "../src/elections-page.ts";
 import type { OffscreenElectionsPageOp } from "../src/bridge-protocol.ts";
+import { dayOf, type RememberedVote } from "../src/remembered-votes.ts";
 import { pageTaskRefusal } from "../src/page-task-policy.ts";
 
 const HOST = "did:webvh:QmHost:acme.example";
@@ -363,11 +363,11 @@ test("the ballot window is shown each step of the cast, in order, with the pause
   );
 });
 
-test("a vote that went in is remembered by the wallet — when and how it counted, never a choice", async () => {
+test("a vote that went in is remembered by the wallet — the day and how it counted, never a choice or where it is on the board", async () => {
   const h = harness();
   await h.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
   await Promise.all([...h.gates.casting]);
-  assert.deepEqual(h.votes, [[KEY, { at: NOW, status: "counted", leafIndex: 4 }]]);
+  assert.deepEqual(h.votes, [[KEY, { on: dayOf(NOW), status: "counted" }]]);
   assert.equal(JSON.stringify(h.votes).includes("ana"), false);
 });
 
@@ -382,7 +382,7 @@ test("a vote is remembered only once the ballot box counted it", async () => {
   const h = harness({ keepFails: "Your agent is offline." });
   await h.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
   await Promise.all([...h.gates.casting]);
-  assert.deepEqual(h.votes, [[KEY, { at: NOW, status: "counted", leafIndex: 4 }]]);
+  assert.deepEqual(h.votes, [[KEY, { on: dayOf(NOW), status: "counted" }]]);
   assert.deepEqual(h.progress.at(-1)![1], { phase: "done", at: NOW, status: "counted", leafIndex: 4, receiptNotKept: "Your agent is offline." });
 });
 
@@ -393,7 +393,7 @@ test("a declined ballot and a cast one look the same to the page", async () => {
   const b = await cast.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
   const failed = harness({ postFails: "The ballot box did not answer in time." });
   const c = await failed.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
-  const voted = harness({ voted: { at: 5, status: "counted", leafIndex: 1 }, approve: false });
+  const voted = harness({ voted: { on: "2026-11-02", status: "counted" }, approve: false });
   const d = await voted.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
   const unreachable = harness({ reachBox: false });
   const e = await unreachable.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
@@ -460,7 +460,7 @@ test("a ballot box still out of reach at the cast sends nothing, and the window 
 });
 
 test("a remembered vote opens the window on it; a revote is offered only when the election allows it and voting is open", async () => {
-  const voted = { at: 1234, status: "counted", leafIndex: 2 };
+  const voted = { on: "2026-11-02", status: "counted" };
   const h = harness({ voted, approve: false });
   await h.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
   const w = h.prompts[0] as Extract<ElectionConsentView, { kind: "ballot" }>;
