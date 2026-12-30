@@ -186,7 +186,7 @@ async function openTarget(item: HeldNotification): Promise<string | null> {
   return null;
 }
 
-function NotificationCard({
+export function NotificationCard({
   parties,
   item,
   onDismissed,
@@ -265,11 +265,12 @@ function NotificationCard({
             </div>
           </Field>
         )}
+        {!kind.known && <Field label="Its kind, as received">{shownText(n.kind, 200)}</Field>}
         <Field label="Held by">
           <Party value={n.subject.heldBy} />
         </Field>
         <Field label="Its identifier">
-          <span style={{ fontFamily: font.mono, fontSize: t.xs }}>{n.subject.id}</span>
+          <span style={{ fontFamily: font.mono, fontSize: t.xs }}>{shownText(n.subject.id, 200)}</span>
         </Field>
         <Field label="It concerns">
           <Party value={n.audience} />

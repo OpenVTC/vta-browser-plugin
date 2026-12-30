@@ -20,7 +20,8 @@ import {
 
 test("vti_ntf_012: an election is a kind this wallet knows; anything else is shown by its own name only", () => {
   assert.deepEqual(kindWords("election"), { label: "Election", known: true });
-  assert.deepEqual(kindWords("org.example:meetingInvite"), { label: "org.example:meetingInvite", known: false });
+  assert.equal(kindWords("constructor").known, false);
+  assert.deepEqual(kindWords("org.example:meetingInvite"), { label: "Notification", known: false });
   assert.match(UNKNOWN_KIND_NOTE, /will not open it/);
 });
 
