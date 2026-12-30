@@ -395,7 +395,7 @@ export async function runElectionsPageOp(
             "manifestMismatch",
           );
         }
-        const { document: checkpoint, treeSize } = closingCheckpoint(heads, deleted);
+        const { document: checkpoint, treeSize } = closingCheckpoint(heads, deleted, now());
         const kept = await pcsVoterReceiptsList(sender, agent, target, op.electionId);
         const receipts = [];
         for (const receipt of kept.receipts as Record<string, unknown>[]) {

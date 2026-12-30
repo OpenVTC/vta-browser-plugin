@@ -713,6 +713,17 @@ test("vti_vot_053: before close nothing is asked of the ballot box", async () =>
   assert.equal(w.toBox.length, 0);
 });
 
+test("vti_vot_053: a vote is checked once the voting period is over, whatever state the community gives", async () => {
+  const still = (_: number, e: Record<string, unknown>) => ({ ...e, state: "voting" });
+  const over = world({ closedAt: { treeSize: 9 }, receipts: [receiptOf(7)], showsAs: still });
+  over.deps.now = () => Date.parse("2026-11-10T01:00:00Z");
+  assert.deepEqual(((await runElectionsPageOp(over.deps, VTA, CHECK)) as { receipts: unknown[] }).receipts, [{ leafIndex: 7, status: "included" }]);
+  const during = world({ closedAt: { treeSize: 9 }, receipts: [receiptOf(7)], showsAs: still });
+  during.deps.now = () => Date.parse("2026-11-09T01:00:00Z");
+  await assert.rejects(runElectionsPageOp(during.deps, VTA, CHECK), /not closed/);
+  assert.equal(during.toBox.length, 0);
+});
+
 // ── The manifest read is the one its digest names (VTI-VOT-012) ─────────────
 
 /** The background's gates over this module, the member deciding by `decide`. */

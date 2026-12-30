@@ -316,12 +316,21 @@ const cp = (at, size = 9) => ({ head: { treeSize: size, issuedAt: at }, document
 
 test("vti_vot_053: the head checked against is the newest, from the close on", () => {
   const kept = { state: "voting", manifest: { votingClosesAt: "2026-11-10T00:00:00Z" }, checkpoints: [cp("2026-11-09T00:00:00Z")] };
-  assert.throws(() => closingCheckpoint(kept, false), /not closed/);
+  const during = Date.parse("2026-11-09T12:00:00Z");
+  assert.throws(() => closingCheckpoint(kept, false, during), /not closed/);
   kept.state = "closed";
   assert.throws(() => closingCheckpoint(kept, false), /from the close/);
   kept.checkpoints.push(cp("2026-11-10T00:00:05Z", 12));
   assert.deepEqual(closingCheckpoint(kept, false), { document: { at: "2026-11-10T00:00:05Z" }, treeSize: 12 });
   assert.throws(() => closingCheckpoint({ ...kept, state: "cancelled" }, false), /cancelled/);
+  // Over once its period is, whatever state the community still gives; never without a head from then.
+  const after = Date.parse("2026-11-10T01:00:00Z");
+  for (const state of ["voting", undefined]) {
+    assert.equal(closingCheckpoint({ ...kept, state }, false, after).treeSize, 12);
+    assert.throws(() => closingCheckpoint({ ...kept, state }, false, during), /not closed/);
+    assert.throws(() => closingCheckpoint({ ...kept, state, checkpoints: kept.checkpoints.slice(0, 1) }, false, after), /from the close.*ask the community/);
+    assert.throws(() => closingCheckpoint({ ...kept, state, manifest: {} }, false, after), /not closed/);
+  }
   // A tombstone has no state or manifest: its newest head.
   assert.deepEqual(closingCheckpoint({ checkpoints: [cp("a", 3), cp("b", 4)] }, true), { document: { at: "b" }, treeSize: 4 });
   assert.throws(() => closingCheckpoint({ checkpoints: [] }, true), /not kept a head/);

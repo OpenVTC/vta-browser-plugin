@@ -59,7 +59,8 @@ community shows another digest than the remembered one, or a tombstone with
 another, the check is refused and the vote not sent, which only the window says.
 A vote remembered without a digest, or cast in another browser, is checked, and
 the window says that this was not (`notHeld`). The receipts themselves are the
-agent's to keep.
+agent's to keep. Voting is over once its period is, by the wallet's clock: the
+community's `state` is one sign of it, never the only one (`closingCheckpoint`).
 
 **A manifest is the one its digest names** (VTI-VOT-012). `requireElectionShown`
 (`vtc/election-shown.ts`) holds every `show` answer to what was asked, the

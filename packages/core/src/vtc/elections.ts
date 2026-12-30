@@ -287,13 +287,19 @@ export interface KeptHeads {
 
 /** The head to check receipts against: the newest the community kept, once
  *  voting has closed. From a `show`, only once the election is `closed` or
- *  `tallied` and the head is dated at or after the close; from a tombstone,
+ *  `tallied`, or its voting period is over by `now` whatever state the community
+ *  gives, and the head is dated at or after the close; from a tombstone,
  *  its newest — a board is deleted only after its elections ended
  *  (VTI-BRD-007). Throws, in the member's words, when there is none yet. */
-export function closingCheckpoint(kept: KeptHeads, fromTombstone: boolean): { document: Record<string, unknown>; treeSize: number } {
+export function closingCheckpoint(
+  kept: KeptHeads,
+  fromTombstone: boolean,
+  now: number = Date.now(),
+): { document: Record<string, unknown>; treeSize: number } {
   if (!fromTombstone) {
     if (kept.state === "cancelled") throw new Error("This election was cancelled: no vote in it is counted.");
-    if (kept.state !== "closed" && kept.state !== "tallied") {
+    const over = Date.parse(kept.manifest?.votingClosesAt ?? "") <= now;
+    if (kept.state !== "closed" && kept.state !== "tallied" && !over) {
       throw new Error("Voting has not closed yet. Check your vote once it has.");
     }
   }
@@ -301,7 +307,7 @@ export function closingCheckpoint(kept: KeptHeads, fromTombstone: boolean): { do
   if (!last) throw new Error("The community has not kept a head of this election's board yet. Try again later.");
   const closes = kept.manifest?.votingClosesAt;
   if (!fromTombstone && closes && last.head.issuedAt && Date.parse(last.head.issuedAt) < Date.parse(closes)) {
-    throw new Error("The community has not kept the board's head from the close yet. Try again in a little while.");
+    throw new Error("The community has not kept the board's head from the close yet. Try again in a little while. If that does not change, ask the community for it: your agent keeps your receipt until 30 days after voting closes.");
   }
   return { document: last.document, treeSize: last.head.treeSize };
 }
