@@ -306,13 +306,18 @@ export interface VerifyTrustTaskReplyOptions {
  * response too — SPEC §7.3 item 7: "where a specification declares no
  * requirement for the response, the request's applies to it". 265 of them do.
  *
- * ## Two checks, and the second is the one easy to omit
+ * ## Three checks, and the second is the one easy to omit
  *
  * The proof must verify, **and its proven signer must be the agent we
  * addressed**. `verifyTrustTaskProof` answers only the first — its own contract
  * says it "does NOT check framework-level bindings ... that's the caller's job".
  * A proof by somebody else's key verifies perfectly well, so skipping the
  * binding turns "signed by somebody" into "signed by our agent".
+ *
+ * Last, an `issuer` the reply names must be that agent too, in exactly the form
+ * it was addressed by: a reply is from one party, so one naming another issuer
+ * than its signer is refused. The member is optional, and a reply without it
+ * speaks for its signer.
  *
  * ## A `pq` signer's post-quantum proof cannot be stripped
  *
@@ -339,7 +344,7 @@ export interface VerifyTrustTaskReplyOptions {
  * that reads as a live constraint.
  */
 export async function verifyTrustTaskReply(
-  doc: { type?: string; proof?: unknown },
+  doc: { type?: string; issuer?: unknown; proof?: unknown },
   expectedSigner: string,
   opts: VerifyTrustTaskReplyOptions = {},
 ): Promise<void> {
@@ -369,6 +374,12 @@ export async function verifyTrustTaskReply(
       `the reply claiming to come from ${expectedSigner} is signed by ${result.signer}. ` +
         `The proof verifies, which means somebody really signed it — just not the agent ` +
         `this channel is talking to`,
+    );
+  }
+  if (doc.issuer !== undefined && doc.issuer !== expectedSigner) {
+    throw new VtaClientError(
+      "e.client.parse",
+      `the reply signed by ${expectedSigner} names another issuer (${JSON.stringify(doc.issuer)})`,
     );
   }
 }

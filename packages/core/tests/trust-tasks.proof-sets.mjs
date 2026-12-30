@@ -11,7 +11,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { verifyTrustTaskProof } from "../dist/trust-tasks/index.js";
+import { generateSigningIdentity } from "../dist/siop/index.js";
+import { signTrustTask, verifyTrustTaskProof } from "../dist/trust-tasks/index.js";
 import { verifyTrustTaskReply } from "../dist/vta/trust-task.js";
 import { ML_DSA_65, effectiveCryptoPosture, isMlDsa, selectKey } from "../dist/did/index.js";
 import { assertSignedByCommunity } from "../dist/vtc/index.js";
@@ -202,6 +203,25 @@ test("an ML-DSA member by a key not listed under authentication is refused", asy
   const { resolveDid } = resolverOf({ [VTA]: doc });
   const r = await verifyTrustTaskProof(reply("ed25519MlDsa65"), { expectedProofPurpose: "authentication", resolveDid });
   assert.match(r.reason, /proof 1: .*not listed under authentication/);
+});
+
+test("a reply names as its issuer the agent that was asked, or nobody", async () => {
+  // Signed here, since the issuer is under the proof: the signer is the agent
+  // every time, and only what the reply says of its issuer changes.
+  const agent = generateSigningIdentity();
+  const answered = async (issuer) => {
+    const doc = clone(reply("single"));
+    delete doc.proof;
+    delete doc.issuer;
+    if (issuer !== undefined) doc.issuer = issuer;
+    await signTrustTask({ envelope: doc, signing: agent, proofPurpose: "authentication" });
+    return verifyTrustTaskReply(doc, agent.did);
+  };
+  await answered(agent.did);
+  await answered(undefined);
+  for (const other of [generateSigningIdentity().did, `${agent.did}#key-0`, agent.did.toUpperCase(), "", null, 7, [agent.did]]) {
+    await assert.rejects(answered(other), /names another issuer/, JSON.stringify(other));
+  }
 });
 
 test("an empty proof array is refused", async () => {
