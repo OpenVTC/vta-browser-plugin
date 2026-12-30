@@ -363,11 +363,11 @@ test("the ballot window is shown each step of the cast, in order, with the pause
   );
 });
 
-test("a vote that went in is remembered by the wallet — the day and how it counted, never a choice or where it is on the board", async () => {
+test("a vote that went in is remembered by the wallet — the day and how it counted, never a choice", async () => {
   const h = harness();
   await h.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
   await Promise.all([...h.gates.casting]);
-  assert.deepEqual(h.votes, [[KEY, { on: dayOf(NOW), status: "counted" }]]);
+  assert.deepEqual(h.votes, [[KEY, { on: dayOf(NOW), status: "counted", manifestDigest: shown.manifestDigest }]]);
   assert.equal(JSON.stringify(h.votes).includes("ana"), false);
 });
 
@@ -382,7 +382,7 @@ test("a vote is remembered only once the ballot box counted it", async () => {
   const h = harness({ keepFails: "Your agent is offline." });
   await h.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
   await Promise.all([...h.gates.casting]);
-  assert.deepEqual(h.votes, [[KEY, { on: dayOf(NOW), status: "counted" }]]);
+  assert.deepEqual(h.votes, [[KEY, { on: dayOf(NOW), status: "counted", manifestDigest: shown.manifestDigest }]]);
   assert.deepEqual(h.progress.at(-1)![1], { phase: "done", at: NOW, status: "counted", leafIndex: 4, receiptNotKept: "Your agent is offline." });
 });
 
@@ -963,7 +963,41 @@ test("vti_vot_053: a vote is checked against the community's head, and the answe
   const view = h.prompts.at(-1) as Extract<ElectionConsentView, { kind: "check" }>;
   assert.equal(view.kind, "check");
   assert.equal(view.electionTitle, "AGM 2027");
-  assert.deepEqual(view.outcome, { ok: true, deleted: false, treeSize: 9, receipts: [{ leafIndex: 4, status: "included" }] });
+  assert.deepEqual(view.outcome, { ok: true, deleted: false, treeSize: 9, receipts: [{ leafIndex: 4, status: "included" }], notHeld: true });
+});
+
+test("a check carries the digest of the election this wallet remembers the vote in, and says where it remembers none", async () => {
+  const outcomeOf = (h: ReturnType<typeof harness>) => (h.prompts.at(-1) as { outcome: { notHeld?: true } }).outcome;
+  const knows = harness({ kept: 1, voted: { on: "2026-11-02", status: "counted", manifestDigest: "zVotedIn" } });
+  assert.deepEqual(await knows.gates.handle(PORTAL, CHECK), { ok: true, result: {} });
+  assert.equal((knows.asked.find((o) => o.op === "receiptsCheck") as { votedIn?: string }).votedIn, "zVotedIn");
+  assert.equal(outcomeOf(knows).notHeld, undefined);
+  // Remembered by an earlier version, and voted in another browser.
+  for (const voted of [{ on: "2026-11-02", status: "counted" }, undefined]) {
+    const h = harness({ kept: 1, ...(voted ? { voted } : {}) });
+    assert.deepEqual(await h.gates.handle(PORTAL, CHECK), { ok: true, result: {} });
+    assert.equal("votedIn" in h.asked.find((o) => o.op === "receiptsCheck")!, false);
+    assert.equal(outcomeOf(h).notHeld, true);
+  }
+});
+
+test("a second vote in an election changed since the first is not sent, and only the window says so", async () => {
+  const vote = { op: "vote", hostDid: HOST, electionId: "agm-2027" };
+  const changed = harness({ voted: { on: "2026-11-02", status: "counted", manifestDigest: "zBefore" } });
+  const answer = await changed.gates.handle(PORTAL, vote);
+  await Promise.all([...changed.gates.casting]);
+  assert.equal(changed.asked.some((o) => o.op.startsWith("cast")), false);
+  const last = changed.progress.at(-1)![1] as Extract<CastProgress, { phase: "failed" }>;
+  assert.equal(last.step, "check");
+  assert.match(last.error, /changed this election after you voted in it/);
+  assert.deepEqual(changed.votes, []);
+  // The same election, and one remembered without a digest, are gone on with.
+  for (const kept of [{ manifestDigest: shown.manifestDigest }, {}]) {
+    const h = harness({ voted: { on: "2026-11-02", status: "counted", ...kept } });
+    assert.deepEqual(await h.gates.handle(PORTAL, vote), answer);
+    await Promise.all([...h.gates.casting]);
+    assert.equal(h.votes.length, 1);
+  }
 });
 
 test("vti_vot_053: no receipt, a missing cast and a failure all answer the page the same", async () => {

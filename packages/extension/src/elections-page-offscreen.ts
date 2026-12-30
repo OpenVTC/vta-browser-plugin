@@ -381,12 +381,19 @@ export async function runElectionsPageOp(
           heads = (await show(op.electionId, op.readAs)) as unknown as KeptHeads;
         } catch (e) {
           if (!(e instanceof OobRefusedError) || !e.code.endsWith("electionUnknown")) throw e;
-          const tombstone = await read<KeptHeads & { electionId?: unknown }>("tombstone", { electionId: op.electionId });
+          const tombstone = await read<KeptHeads & { electionId?: unknown; manifestDigest?: unknown }>("tombstone", { electionId: op.electionId });
           if (tombstone.electionId !== op.electionId) {
             throw new ElectionInvalidError("it is about another election than the one asked for");
           }
           heads = tombstone;
           deleted = true;
+        }
+        // Either answer states the election's digest: the one the member voted in.
+        if (op.votedIn !== undefined && (heads as { manifestDigest?: unknown }).manifestDigest !== op.votedIn) {
+          throw new ElectionsWorkError(
+            "The community now shows another election than the one you voted in, so your vote was not checked. Your agent keeps its receipt until 30 days after voting closes: raise it with the community now.",
+            "manifestMismatch",
+          );
         }
         const { document: checkpoint, treeSize } = closingCheckpoint(heads, deleted);
         const kept = await pcsVoterReceiptsList(sender, agent, target, op.electionId);

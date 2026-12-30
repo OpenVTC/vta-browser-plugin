@@ -1048,6 +1048,12 @@ function CheckWindow({ view, done }: { view: Extract<ElectionConsentView, { kind
             {o.deleted ? ", from the record it keeps of an election whose board was deleted" : ""}. Where your vote sits came
             from the ballot box itself; the community was not told you checked.
           </p>
+          {o.notHeld && (
+            <p style={muted} data-testid="election-check-not-held">
+              This browser&rsquo;s wallet does not remember which election you voted in, so it cannot tell whether the
+              community still shows the same one. Look whether its title is the one you know.
+            </p>
+          )}
         </>
       )}
       <div style={{ display: "flex", justifyContent: "flex-end" }}>

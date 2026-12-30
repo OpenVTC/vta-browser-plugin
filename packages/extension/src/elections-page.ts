@@ -218,6 +218,9 @@ export type VoteCheckOutcome =
       deleted: boolean;
       treeSize: number;
       receipts: { leafIndex: number; status: string }[];
+      /** This wallet does not remember which election the vote was cast in, so
+       *  nothing says that the community still shows the same one. */
+      notHeld?: true;
     }
   | { ok: false; error: string };
 
@@ -833,7 +836,9 @@ export class ElectionsPageGates {
    * presented for a check.
    */
   private async checkVote(vta: ActiveVta, hostDid: string, who: Identity, electionId: string): Promise<PageCheckVoteView> {
-    const disclosed = await this.deps.disclosedFor(ticketKey(hostDid, who.did, electionId));
+    const key = ticketKey(hostDid, who.did, electionId);
+    const disclosed = await this.deps.disclosedFor(key);
+    const votedIn = (await this.deps.votedAt(key))?.manifestDigest;
     let outcome: VoteCheckOutcome;
     let title = `election ${electionId}`;
     try {
@@ -857,10 +862,17 @@ export class ElectionsPageGates {
           member: who.did,
           electionId,
           endpoint,
+          ...(votedIn !== undefined ? { votedIn } : {}),
           ...(disclosed !== undefined ? { readAs: { memberOf: disclosed } } : {}),
         })) as { deleted: boolean; treeSize: number; receipts: { leafIndex: number; status: string }[]; title?: string };
         if (checked.title) title = checked.title;
-        outcome = { ok: true, deleted: checked.deleted, treeSize: checked.treeSize, receipts: checked.receipts };
+        outcome = {
+          ok: true,
+          deleted: checked.deleted,
+          treeSize: checked.treeSize,
+          receipts: checked.receipts,
+          ...(votedIn === undefined ? { notHeld: true as const } : {}),
+        };
       }
     } catch (e) {
       outcome = { ok: false, error: e instanceof Error ? e.message : String(e) };
@@ -944,6 +956,14 @@ export class ElectionsPageGates {
       await report({ phase: "running", step });
       const refused = ballotRefusal(shown.manifest, shown.manifestDigest, ballot);
       if (refused) throw new ElectionsPageRefusal(refused, "invalidCall");
+      // Said in the window alone: the page would learn that the member voted.
+      const votedIn = (await this.deps.votedAt(ticketKey(hostDid, who.did, electionId)))?.manifestDigest;
+      if (votedIn !== undefined && votedIn !== shown.manifestDigest) {
+        throw new ElectionsPageRefusal(
+          "The community changed this election after you voted in it. This vote was not sent. Ask the community about it.",
+          "manifestMismatch",
+        );
+      }
       if (!(await this.deps.canReach(endpoint))) {
         throw new ElectionsPageRefusal(
           `The wallet may not reach the ballot box at ${host}, so nothing was sent. Vote again and allow it when asked.`,
@@ -1004,8 +1024,8 @@ export class ElectionsPageGates {
         receiptNotKept = e instanceof Error ? e.message : String(e);
       }
       const at = this.deps.now();
-      // The board entry is told in this window; the wallet keeps the day and the outcome.
-      await this.deps.rememberVote(ticketKey(hostDid, who.did, electionId), { on: dayOf(at), status }).catch(() => undefined);
+      // The board entry is told in this window; the wallet keeps the day, the outcome and the election.
+      await this.deps.rememberVote(ticketKey(hostDid, who.did, electionId), { on: dayOf(at), status, manifestDigest: shown.manifestDigest }).catch(() => undefined);
       await report({ phase: "done", at, status, ...(leafIndex !== undefined ? { leafIndex } : {}), ...(receiptNotKept !== undefined ? { receiptNotKept } : {}) });
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);

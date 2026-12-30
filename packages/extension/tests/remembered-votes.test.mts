@@ -54,10 +54,20 @@ test("what an earlier version stored of a vote is cleaned when the worker starts
   assert.deepEqual(a.held, before);
 });
 
-test("only the day and the outcome are stored, whatever is handed over", async () => {
+test("nothing but the day, the outcome and the election is stored, whatever is handed over", async () => {
   const a = area({});
   await over(a).rememberVote(KEY, { on: "2026-11-02", status: "counted", leafIndex: 4, at: AT } as never);
   assert.deepEqual(a.held, { [STORED]: { on: "2026-11-02", status: "counted" } });
+});
+
+test("the digest of the election voted in is kept", async () => {
+  const a = area({});
+  const votes = over(a);
+  const vote = { on: "2026-11-02", status: "counted", manifestDigest: "zDigest" };
+  await votes.rememberVote(KEY, vote);
+  assert.deepEqual(await votes.votedAt(KEY), vote);
+  await over(a).cleaned;
+  assert.deepEqual(a.held, { [STORED]: vote });
 });
 
 test("a vote cast while the cleaning runs is not overwritten by it", async () => {

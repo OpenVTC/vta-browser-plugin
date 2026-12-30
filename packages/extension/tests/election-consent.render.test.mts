@@ -414,8 +414,17 @@ test("vti_vot_053: a vote on the board is said so, with the head it was checked 
   assert.match(rendered.text(), /Board entry 4: in the board/);
   assert.match(rendered.text(), /12 entries/);
   assert.equal(rendered.all('[data-testid="election-check-missing"]').length, 0);
+  assert.equal(rendered.all('[data-testid="election-check-not-held"]').length, 0);
   await rendered.click(rendered.button("Done"));
   assert.deepEqual(decided, [{ approved: true }]);
+  await rendered.unmount();
+});
+
+test("a check by a wallet that does not remember which election the vote was in says so", async () => {
+  const { rendered } = await mount(
+    checkView({ ok: true, deleted: false, treeSize: 12, receipts: [{ leafIndex: 4, status: "included" }], notHeld: true }),
+  );
+  assert.match(rendered.text(), /does not remember which election you voted in/);
   await rendered.unmount();
 });
 

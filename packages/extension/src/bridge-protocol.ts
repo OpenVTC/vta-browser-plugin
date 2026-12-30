@@ -4174,8 +4174,9 @@ export type OffscreenElectionsPageOp =
   | { op: "receiptsKept"; hostDid: string; member: string; electionId: string }
   /** Then: the head the community kept at close — from `show`, or from the
    *  tombstone once the election's board is deleted — each receipt's inclusion
-   *  proof from the ballot box at `endpoint`, and the VTA's check of each. */
-  | { op: "receiptsCheck"; hostDid: string; member: string; electionId: string; endpoint: string; readAs?: ElectionReadAs }
+   *  proof from the ballot box at `endpoint`, and the VTA's check of each.
+   *  Refused where the election is not the one whose digest is `votedIn`. */
+  | { op: "receiptsCheck"; hostDid: string; member: string; electionId: string; endpoint: string; votedIn?: string; readAs?: ElectionReadAs }
   /** The notifications of the kind `election` the member's VTA holds for this
    *  community's elections, in the context of the identity `member` lives in
    *  (`vta/notifications/list`, VTI-NTF-063). */

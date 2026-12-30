@@ -2,20 +2,23 @@
 
 // The votes this wallet remembers casting, in `chrome.storage.local`.
 //
-// Only what the wallet's windows show is kept: the day and the outcome. Checking
-// a vote needs neither: the member's agent keeps the receipts.
+// Only what the wallet's windows show is kept: the day and the outcome, and
+// which election it was. The receipts are the member's agent's to keep.
 
 /** `chrome.storage.local` key prefix for a vote this wallet cast. Only the
  *  wallet's own windows are told of it; the page never is. */
 export const ELECTION_VOTE_PREFIX = "election-vote:";
 
-/** A vote this wallet cast: the day, and how the ballot box answered. Never a
- *  choice. */
+/** A vote this wallet cast: the day, how the ballot box answered, and in which
+ *  election. Never a choice. */
 export interface RememberedVote {
   /** The day in the browser's own time zone, `YYYY-MM-DD`. */
   on: string;
   /** The ballot box's outcome: `replaced` when it replaced an earlier vote. */
   status: string;
+  /** The digest of the election the member voted in, which a check and a later
+   *  vote are held to. Absent from a vote remembered by an earlier version. */
+  manifestDigest?: string;
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -30,10 +33,11 @@ export function dayOf(at: number): string {
 /** What may be kept of a stored vote, whatever wrote it, or `undefined` where
  *  it is not one. Earlier versions stored the time, as `at`. */
 export function rememberedVoteOf(stored: unknown): RememberedVote | undefined {
-  const v = stored as { on?: unknown; at?: unknown; status?: unknown } | null | undefined;
+  const v = stored as { on?: unknown; at?: unknown; status?: unknown; manifestDigest?: unknown } | null | undefined;
   if (typeof v?.status !== "string") return undefined;
   const on = typeof v.on === "string" ? v.on : typeof v.at === "number" ? dayOf(v.at) : "";
-  return DAY.test(on) ? { on, status: v.status } : undefined;
+  if (!DAY.test(on)) return undefined;
+  return { on, status: v.status, ...(typeof v.manifestDigest === "string" ? { manifestDigest: v.manifestDigest } : {}) };
 }
 
 type VoteStorage = Pick<chrome.storage.StorageArea, "get" | "set" | "remove">;

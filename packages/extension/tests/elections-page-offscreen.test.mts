@@ -691,6 +691,22 @@ test("vti_vot_053 / vti_brd_009: once the board is deleted, the head comes from 
   assert.equal(w.toBox.length, 0, "no inclusion is asked for a leaf past the head");
 });
 
+test("a vote is checked only in the election it was cast in, from the show and from the tombstone", async () => {
+  const receipts = [receiptOf(7)];
+  for (const kept of [{ closedAt: { treeSize: 9 } }, { tombstone: { treeSize: 9 } }]) {
+    const digest = "tombstone" in kept ? DIGEST : await documentDigest({ ...manifest, votingClosesAt: "2026-11-10T00:00:00Z" });
+    const same = world({ ...kept, receipts });
+    await runElectionsPageOp(same.deps, VTA, { ...CHECK, votedIn: digest });
+    assert.equal(same.toBox.length, 1);
+    const other = world({ ...kept, receipts });
+    const f = await failureOf(runElectionsPageOp(other.deps, VTA, { ...CHECK, votedIn: "zAnother" }));
+    assert.equal(f.code, "manifestMismatch");
+    assert.match(f.error, /another election than the one you voted in/);
+    assert.equal(other.toBox.length, 0);
+    assert.equal(other.vtaAsked.some((a) => /voter\/receipt/.test(a.type)), false);
+  }
+});
+
 test("vti_vot_053: before close nothing is asked of the ballot box", async () => {
   const w = world({ receipts: [receiptOf(7)] });
   await assert.rejects(runElectionsPageOp(w.deps, VTA, CHECK), /not closed/);

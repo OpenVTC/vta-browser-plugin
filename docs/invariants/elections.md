@@ -48,12 +48,18 @@ chose with `castDelayMs`, capped, then `postCast`) → `castKeep`
 the window follows with `storage.onChanged`. Closing the window early never
 stops the cast; a failure it can no longer show opens a `kind: "cast"` window.
 A vote the ballot box counted is remembered in `chrome.storage.local`
-(`remembered-votes.ts`, `election-vote:` + `ticketKey`: the day and the outcome,
-and nothing else). Records of another form are brought to this one when the
-worker starts, before any vote is read. A check needs none of it: the agent keeps
-the receipts. The next ballot window opens on "You voted…", offering a change
-only where `revote` is `replace` and voting is open. The page is told none of
-this.
+(`remembered-votes.ts`, `election-vote:` + `ticketKey`): the day, the outcome and
+the election's digest, and nothing else. Records of another form are brought to
+this one when the worker starts, before any vote is read. The next ballot window
+opens on "You voted…", offering a change only where `revote` is `replace` and
+voting is open. The page is told none of this.
+
+**A check and a second vote are held to the election voted in.** Where the
+community shows another digest than the remembered one, or a tombstone with
+another, the check is refused and the vote not sent, which only the window says.
+A vote remembered without a digest, or cast in another browser, is checked, and
+the window says that this was not (`notHeld`). The receipts themselves are the
+agent's to keep.
 
 **A manifest is the one its digest names** (VTI-VOT-012). `requireElectionShown`
 (`vtc/election-shown.ts`) holds every `show` answer to what was asked, the
