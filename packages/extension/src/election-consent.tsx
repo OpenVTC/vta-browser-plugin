@@ -37,6 +37,7 @@ import {
   type CastProgress,
   type CastStep,
   type ElectionConsentView,
+  type RefusedReceipt,
 } from "./elections-page.js";
 import type { RememberedVote } from "./remembered-votes.js";
 import { requestOriginPermission } from "./host-permissions.js";
@@ -471,7 +472,7 @@ function dayWords(on: string): string {
 
 const OUTCOME_WORDS: Record<string, string> = {
   replaced: "the ballot box replaced your earlier vote with it",
-  unreliable: "the ballot box answered with a receipt that cannot be relied on",
+  unreliable: "the ballot box took it, but your agent did not accept the receipt",
 };
 
 /** "counted (board entry 4)" / "replaced your earlier vote (board entry 4)". */
@@ -836,14 +837,7 @@ function CastProgressView({ consentId, boxHost }: { consentId: string; boxHost: 
         ))}
       </ol>
       {progress?.phase === "done" && progress.receiptRefused !== undefined && (
-        <div style={{ ...warn, display: "grid", gap: 6 }} role="alert" data-testid="election-receipt-refused">
-          <strong style={{ fontSize: 14 }}>Your vote was sent, but its receipt was not accepted</strong>
-          <span>
-            The ballot box answered that it took your vote. Your agent did not accept the receipt, so your wallet cannot show
-            that the vote counts. It does not send the vote again. Ask the community about it.
-          </span>
-          <Theirs what="What your agent said" text={shownText(progress.receiptRefused, 1000)} />
-        </div>
+        <RefusedReceiptNote refused={progress.receiptRefused} />
       )}
       {progress?.phase === "done" && progress.receiptRefused === undefined && (
         <div style={{ ...card, borderColor: "var(--w-ok)", background: "var(--w-ok-soft)", display: "grid", gap: 6 }} data-testid="election-cast-ok">
@@ -1041,8 +1035,8 @@ function UncheckedNote({ unchecked }: { unchecked: UncheckedReceipt[] }) {
       {later.length > 0 && (
         <div style={warn} data-testid="election-check-unchecked">
           Your agent keeps the ballot box&rsquo;s receipt for {votes(later)}, but could not check its signature.{" "}
-          {held(later)} You need not vote again. Check again once voting has closed. If this still stands then, raise it with
-          the community: your agent keeps the receipt until 30 days after voting closes.
+          {held(later)} Check again later; if voting was closed early, once its planned closing time has passed. If this still
+          stands then, raise it with the community: your agent keeps the receipt until 30 days after voting closes.
         </div>
       )}
       {final.length > 0 && (
@@ -1112,9 +1106,10 @@ function CheckWindow({ view, done }: { view: Extract<ElectionConsentView, { kind
             </ul>
           )}
           <p style={muted}>
-            {o.closedEarly ? "Voting was closed early. " : ""}Checked against the board&rsquo;s head{" "}
+            {o.closedEarly && !o.deleted ? "Voting was closed early. " : ""}Checked against the board&rsquo;s head{" "}
             {o.deleted ? "the community kept last, " : o.closedEarly ? "" : "from the close, "}of {whenAt(o.takenAt)} (
             {o.treeSize} entries){o.deleted ? ", from the record it keeps of an election whose board was deleted" : ""}.
+            {o.closedEarly && o.deleted ? " This head is from before the planned end of voting." : ""}
             {o.untold ? " Your wallet cannot tell whether that is the last head of the board." : ""}
             Where your vote sits came from the ballot box itself. The community saw your agent read the election, as
             whenever you open it, and was not told why.
@@ -1130,11 +1125,42 @@ function CheckWindow({ view, done }: { view: Extract<ElectionConsentView, { kind
   );
 }
 
+/** The ballot box answered, and the agent did not accept its receipt. */
+function RefusedReceiptNote({ refused }: { refused: RefusedReceipt }) {
+  const save = () => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(refused.receipt, null, 2)], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "vote-receipt.json";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  return (
+    <div style={{ ...warn, display: "grid", gap: 6 }} role="alert" data-testid="election-receipt-refused">
+      <strong style={{ fontSize: 14 }}>Your vote was sent, but its receipt was not accepted</strong>
+      <span>
+        The ballot box answered that it took your vote. Your agent did not accept the receipt, so your wallet cannot show
+        that the vote counts. It does not send the vote again. Ask the community about it.
+      </span>
+      <Theirs what="What your agent said" text={shownText(refused.said, 1000)} />
+      <span>
+        Neither your wallet nor your agent keeps this receipt. You can save it. Who reads the file learns where your vote
+        is on the board.
+      </span>
+      <div>
+        <button onClick={save} style={{ padding: "8px 16px", fontSize: 13 }}>
+          Save the receipt
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function CastWindow({ view, done }: { view: Extract<ElectionConsentView, { kind: "cast" }>; done: () => void }) {
   const o = view.outcome;
   return (
     <div style={{ padding: 20, fontSize: 13, display: "grid", gap: 14 }}>
-      <strong style={{ fontSize: 14 }}>{o.ok ? "You voted in this election" : "Your vote in this election was not cast"}</strong>
+      <strong style={{ fontSize: 14 }}>{o.ok || o.receiptRefused ? "You voted in this election" : "Your vote in this election was not cast"}</strong>
       <Named title={view.electionTitle} communityName={view.communityName} />
       {o.ok ? (
         <p style={muted} data-testid="election-cast-ok">
@@ -1142,6 +1168,8 @@ function CastWindow({ view, done }: { view: Extract<ElectionConsentView, { kind:
           {o.leafIndex !== undefined ? ` (board entry ${o.leafIndex})` : ""}, and your agent keeps its signed receipt.{" "}
           The community was not told.
         </p>
+      ) : o.receiptRefused ? (
+        <RefusedReceiptNote refused={o.receiptRefused} />
       ) : (
         <p style={muted} data-testid="election-cast-failed">
           {shownText(o.error, 1000)} If you are not sure whether it was counted, vote again from the community&rsquo;s portal:

@@ -448,7 +448,7 @@ export async function runElectionsPageOp(
         const listed = kept.receipts as Record<string, unknown>[];
         // Such a head may be from before a vote, which says nothing against the
         // ballot box. The community may still have to keep the last one.
-        if ((closedEarly || untold) && [...listed, ...beside.unchecked].some((r) => (receiptLeaf(r) ?? -1) >= treeSize)) {
+        if (untold && [...listed, ...beside.unchecked].some((r) => (receiptLeaf(r) ?? -1) >= treeSize)) {
           const date = new Date(takenAt).toLocaleString();
           throw new ElectionsWorkError(
             deleted

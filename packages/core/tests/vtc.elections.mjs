@@ -387,7 +387,7 @@ test("vti_vot_053: a deleted board's head is held to the closing time the VTA gi
     return { closedEarly, untold };
   };
   assert.deepEqual(got(after, { votingClosesAt }), { closedEarly: false, untold: undefined });
-  assert.deepEqual(got(before, { votingClosesAt, allowEarlyClose: true }), { closedEarly: true, untold: undefined });
+  assert.deepEqual(got(before, { votingClosesAt, allowEarlyClose: true }), { closedEarly: true, untold: true });
   assert.throws(() => got(before, { votingClosesAt, allowEarlyClose: false }), /from the close/);
   // Not settled: no closing time, or no word on an early close.
   assert.deepEqual(got(after, {}), { closedEarly: false, untold: true });

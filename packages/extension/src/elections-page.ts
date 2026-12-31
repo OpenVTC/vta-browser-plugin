@@ -123,8 +123,15 @@ export type CastStep = (typeof CAST_STEPS)[number];
  *  inside one offscreen call. */
 export type CastProgress =
   | { phase: "running"; step: CastStep; waitMs?: number; waitUntil?: number }
-  | { phase: "done"; at: number; status: string; leafIndex?: number; receiptNotChecked?: string; receiptRefused?: string }
+  | { phase: "done"; at: number; status: string; leafIndex?: number; receiptNotChecked?: string; receiptRefused?: RefusedReceipt }
   | { phase: "failed"; step: CastStep; error: string };
+
+/** A receipt the agent did not accept. Nobody else keeps it, so the window offers it for saving. */
+export interface RefusedReceipt {
+  /** The agent's words. */
+  said: string;
+  receipt: Record<string, unknown>;
+}
 
 /** What the person is shown in the wallet's window. */
 export type ElectionConsentView =
@@ -203,7 +210,7 @@ export type ElectionConsentView =
       kind: "cast";
       communityName: string;
       electionTitle: string;
-      outcome: { ok: true; status: string; leafIndex?: number } | { ok: false; error: string };
+      outcome: { ok: true; status: string; leafIndex?: number } | { ok: false; error: string; receiptRefused?: RefusedReceipt };
     };
 
 /** What checking a vote after close came to. `none`: the member's agent keeps
@@ -222,7 +229,7 @@ export type VoteCheckOutcome =
       takenAt: number;
       /** Voting was closed early, and the head is from before the manifest's time. */
       closedEarly?: true;
-      /** Nothing shows that this is the last head of a deleted board. */
+      /** Nothing shows that this is the last head of the board. */
       untold?: true;
       receipts: { leafIndex: number; status: string }[];
       unchecked?: UncheckedReceipt[];
@@ -1034,7 +1041,7 @@ export class ElectionsPageGates {
       let status = typeof said.outcome === "string" ? said.outcome : "counted";
       let leafIndex = typeof said.leafIndex === "number" ? said.leafIndex : undefined;
       let receiptNotChecked: string | undefined;
-      let receiptRefused: string | undefined;
+      let receiptRefused: RefusedReceipt | undefined;
       try {
         const kept = (await this.offscreen(vta, { op: "castKeep", hostDid, member: who.did, electionId, receipt })) as {
           status?: string;
@@ -1042,7 +1049,7 @@ export class ElectionsPageGates {
           refused?: string;
         };
         if (kept.refused !== undefined) {
-          receiptRefused = kept.refused;
+          receiptRefused = { said: kept.refused, receipt };
           status = "unreliable";
         }
         if (typeof said.outcome !== "string" && typeof kept.status === "string") status = kept.status;
@@ -1054,6 +1061,14 @@ export class ElectionsPageGates {
       // The board entry is told in this window; the wallet keeps the day, the outcome and the election.
       await this.deps.rememberVote(ticketKey(hostDid, who.did, electionId), { on: dayOf(at), status: outcomeToKeep(status), manifestDigest: shown.manifestDigest }).catch(() => undefined);
       await report({ phase: "done", at, status, ...(leafIndex !== undefined ? { leafIndex } : {}), ...(receiptNotChecked !== undefined ? { receiptNotChecked } : {}), ...(receiptRefused !== undefined ? { receiptRefused } : {}) });
+      if (receiptRefused !== undefined && !open) {
+        await this.deps.prompt({
+          kind: "cast",
+          communityName: who.communityName,
+          electionTitle: electionName(shown.manifest),
+          outcome: { ok: false, error: receiptRefused.said, receiptRefused },
+        });
+      }
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);
       await report({ phase: "failed", step, error });

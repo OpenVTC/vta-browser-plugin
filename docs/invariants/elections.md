@@ -70,14 +70,16 @@ its date and says that voting was closed early.
 **A receipt the agent has not checked says nothing against the vote.** Where the
 agent says that it stored one (`stored`), the vote is told as in, with the
 agent's words apart; where it refuses the receipt, the vote is told as sent, and
-neither as counted nor as failed. The agent's list names unchecked receipts beside
-the checked ones (`receiptsExtOf`). A check sends each with the same evidence, and
-the window says whether the board holds its entry, and whether checking again can
-change anything. An agent that names none is read as before.
+neither as counted nor as failed, and the window offers the receipt for saving.
+The agent's list names unchecked receipts beside the checked ones
+(`receiptsExtOf`). A check sends each with the same evidence, and the window
+says whether the board holds its entry, and whether checking again can change
+anything. An agent that names none is read as before.
 
 A deleted board's head is held to the closing time the agent gives for the
-ticket. Where that does not settle whether it is the last (`untold`), the window
-says so, and a head from before a vote does not make the vote missing.
+ticket. Where nothing settles whether a head is the last (`untold`), after an
+early close or for a deleted board, the window says so, and a head from before a
+vote does not make the vote missing.
 
 **The ballot box is asked after the pause.** `castPost` looks up its DID and
 posts, in that order, once the pause is over; `receiptsCheck` waits a pause of

@@ -331,9 +331,9 @@ export interface ClosingCheckpoint {
   /** Voting was closed before the manifest's time, as the manifest allows: the
    *  head is the newest kept, from before that time. */
   closedEarly: boolean;
-  /** Nothing shows that this is the last head: it is of a deleted board, and the
-   *  VTA does not say when voting closed, or the head is from before that and the
-   *  VTA does not say whether voting could be closed early. */
+  /** Nothing shows that this is the last head: it is from before the manifest's
+   *  time (`closedEarly`), or it is of a deleted board and the VTA does not say
+   *  when voting closed, or whether it could be closed early. */
   untold?: true;
 }
 
@@ -377,8 +377,9 @@ export function closingCheckpoint(
   const head = signedHeadOf(last);
   const beforeClose = fromTombstone ? head.takenAt < closes : !(head.takenAt >= closes);
   const closedEarly = beforeClose && (fromTombstone ? ticket : ended ? kept.manifest : undefined)?.allowEarlyClose === true;
-  const untold = fromTombstone && (Number.isNaN(closes) || (beforeClose && ticket.allowEarlyClose === undefined));
-  if (beforeClose && !closedEarly && !untold) {
+  const untold =
+    closedEarly || (fromTombstone && (Number.isNaN(closes) || (beforeClose && ticket.allowEarlyClose === undefined)));
+  if (beforeClose && !untold) {
     throw new Error("The community has not kept the board's head from the close yet. Try again in a little while. If that does not change, ask the community for it: your agent keeps your receipt until 30 days after voting closes.");
   }
   return { document: last.document, ...head, closedEarly, ...(untold ? { untold: true as const } : {}) };

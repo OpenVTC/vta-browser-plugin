@@ -1017,7 +1017,18 @@ test("a vote whose receipt the agent refuses is remembered and told as sent, nei
   await h.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
   await Promise.all([...h.gates.casting]);
   assert.equal(h.votes.at(-1)![1].status, "unreliable");
-  assert.deepEqual(h.progress.at(-1)![1], { phase: "done", at: NOW, status: "unreliable", leafIndex: 4, receiptRefused: "receiptInvalid" });
+  const done = h.progress.at(-1)![1] as { receiptRefused: { said: string; receipt: unknown } };
+  const { receiptRefused, ...rest } = done;
+  assert.deepEqual(rest, { phase: "done", at: NOW, status: "unreliable", leafIndex: 4 });
+  assert.equal(receiptRefused.said, "receiptInvalid");
+  assert.deepEqual(receiptRefused.receipt, (h.asked.find((o) => o.op === "castKeep") as unknown as { receipt: unknown }).receipt);
+  assert.equal(h.prompts.some((p) => p.kind === "cast"), false);
+
+  // With the window closed during the cast, it is told in one of its own.
+  const closed = harness({ keeps: { refused: "receiptInvalid" }, windowClosed: true });
+  await closed.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
+  await Promise.all([...closed.gates.casting]);
+  assert.deepEqual((closed.prompts.at(-1) as { outcome: unknown }).outcome, { ok: false, error: "receiptInvalid", receiptRefused });
 });
 
 test("a second vote in an election changed since the first is not sent, and only the window says so", async () => {

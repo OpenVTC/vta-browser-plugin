@@ -198,15 +198,35 @@ test("a vote whose receipt the agent has not checked is in, and the agent's word
   await rendered.unmount();
 });
 
+const REFUSED = { said: "receiptInvalid", receipt: { type: "receipt", payload: { leafIndex: 4 } } };
+
+test("a refused receipt is told and offered in a window of its own too", async () => {
+  const cast = { kind: "cast", communityName: "Acme Guild", electionTitle: "AGM 2027" };
+  const { rendered } = await mount({ ...cast, outcome: { ok: false, error: REFUSED.said, receiptRefused: REFUSED } } as never);
+  const text = rendered.text();
+  assert.match(text, /You voted in this election/);
+  assert.match(text, /its receipt was not accepted/);
+  assert.ok(rendered.button("Save the receipt"));
+  assert.doesNotMatch(text, /was not cast|vote again from/);
+  await rendered.unmount();
+});
+
 test("a vote whose receipt the agent refuses is told as sent, neither as counted nor as failed", async () => {
   const { rendered, report } = await mount(view());
   await rendered.click(rendered.all('input[type="radio"]')[0]!);
   await rendered.click(rendered.button("Cast my vote"));
-  await report({ phase: "done", at: HEAD_AT, status: "unreliable", receiptRefused: "receiptInvalid" });
+  await report({ phase: "done", at: HEAD_AT, status: "unreliable", receiptRefused: REFUSED });
   const text = rendered.text();
   assert.match(text, /Your vote was sent, but its receipt was not accepted/);
   assert.match(text, /cannot show that the vote counts\. It does not send the vote again/);
   assert.match(text, /What your agent saidreceiptInvalid/);
+  assert.match(text, /Neither your wallet nor your agent keeps this receipt/);
+  const saved: Blob[] = [];
+  const url = URL.createObjectURL;
+  URL.createObjectURL = (b) => (saved.push(b as Blob), "blob:receipt");
+  await rendered.click(rendered.button("Save the receipt"));
+  URL.createObjectURL = url;
+  assert.deepEqual(JSON.parse(await saved[0]!.text()), REFUSED.receipt);
   assert.doesNotMatch(text, /Your vote is in|was not cast|counted your vote/);
   await rendered.unmount();
 });
@@ -482,7 +502,12 @@ test("vti_vot_053: the window gives the date of the head, and says when voting w
   assert.ok(usual.includes(`head from the close, of ${at} (12 entries)`), usual);
   assert.match(usual, /The community saw your agent read the election/);
   assert.doesNotMatch(usual, /closed early|not told you checked/);
-  assert.ok((await said({ closedEarly: true })).includes(`Voting was closed early. Checked against the board’s head of ${at}`));
+  const early = await said({ closedEarly: true, untold: true });
+  assert.ok(early.includes(`Voting was closed early. Checked against the board’s head of ${at}`));
+  assert.match(early, /cannot tell whether that is the last head/);
+  const gone = await said({ closedEarly: true, untold: true, deleted: true });
+  assert.match(gone, /This head is from before the planned end of voting\. Your wallet cannot tell/);
+  assert.doesNotMatch(gone, /Voting was closed early/);
   assert.ok((await said({ deleted: true })).includes(`the community kept last, of ${at}`));
 });
 
@@ -495,7 +520,7 @@ test("receipts the agent has not checked are shown apart from what is on the boa
   };
   const only = await said([{ leafIndex: 4 }]);
   assert.match(only, /A receipt for your vote in this election could not be checked/);
-  assert.match(only, /receipt for one vote of yours \(board entry 4\), but could not check its signature\. This does not show whether the board holds it\. You need not vote again\. Check again once voting has closed/);
+  assert.match(only, /receipt for one vote of yours \(board entry 4\), but could not check its signature\. This does not show whether the board holds it\. Check again later; if voting was closed early, once its planned closing time has passed/);
   assert.doesNotMatch(only, /No vote of yours|keeps no receipt|missing/);
   assert.match(await said([{ leafIndex: 4, onBoard: true }, { leafIndex: null, onBoard: true }]), /2 votes of yours \(board entries 4, unknown\).*The board does hold what it names/);
   assert.match(await said([{ leafIndex: 4, final: true }]), /it is no evidence, and checking again will not change that.*Raise it with the community now/);
