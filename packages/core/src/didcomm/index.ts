@@ -447,6 +447,11 @@ export async function resolveKeyAgreement(did: string): Promise<ResolvedKeyAgree
   };
 }
 
+/** The public JWK of the first X25519 key `doc` lists for key agreement. */
+export function keyAgreementOf(doc: Record<string, unknown>, did: string): PublicJwk {
+  return x25519PublicJwk(x25519KeyAgreement(doc, did, { label: "didcomm" }).x25519Pub);
+}
+
 /**
  * The key agreement key `skid` that a DIDComm message names as its sender's,
  * from the DID document of `did`. Throws when `did` does not list it there.

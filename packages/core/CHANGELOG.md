@@ -34,6 +34,11 @@ For history before this file, see `git log` on `packages/core`.
 - **The same for the sender's key of a DIDComm message** (`resolveSenderKey`),
   where the host registers `resolveLocalDidDocumentAgain` with
   `setLocalResolveAgain`. Both share one limit.
+- **The same for a TSP frame whose signature does not verify**
+  (`resolveVtaTspEndpointAgain`): a reply of the agent asked
+  (`TspChannelOptions.resolveVtaAgain`), and an inbound frame of a sender the
+  wallet has a relation with (`resolveSenderAgain`). `inSenderOrder` keeps the
+  frames of such a sender in order. A fetch is waited for at most 10 seconds.
 - **Trust-Task proofs may be Data Integrity proof sets, with ML-DSA members
   (VTI-KEY-103, VTI-KEY-222; VTI #3508).** `verifyTrustTaskProof` takes
   `proof` as one object or an array, verifies **every** member, each over its

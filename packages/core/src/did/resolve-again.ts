@@ -21,6 +21,8 @@ import { resolvesAtAgent } from "./remote-resolver.js";
 
 /** At most one fetch per DID in this time (ms). */
 export const RESOLVE_AGAIN_INTERVAL_MS = 30_000;
+/** How long an answer is waited for (ms): a host may hang while a request runs. */
+export const RESOLVE_AGAIN_TIMEOUT_MS = 10_000;
 /** Upper bound on the DIDs remembered. */
 export const RESOLVE_AGAIN_MAX_DIDS = 100;
 
@@ -33,6 +35,7 @@ export interface ResolveAgainDeps {
   /** Drop the cached document of a DID, once a newer one is there. */
   forget?: (did: string) => void;
   now?: () => number;
+  timeoutMs?: number;
 }
 
 export interface ResolveAgain {
@@ -84,7 +87,11 @@ export function createResolveAgain(deps: ResolveAgainDeps): ResolveAgain {
       // Kept beside the new answer: a failed fetch takes no document away.
       const entry: Entry = { at: now(), answer: Promise.resolve(undefined), fetched: last?.fetched };
       entries.set(did, entry);
-      entry.answer = fetchAnew(did, entry);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const givenUp = new Promise<undefined>((done) => {
+        timer = setTimeout(() => done(undefined), deps.timeoutMs ?? RESOLVE_AGAIN_TIMEOUT_MS);
+      });
+      entry.answer = Promise.race([fetchAnew(did, entry), givenUp]).finally(() => clearTimeout(timer));
       return entry.answer;
     },
     known(did) {
