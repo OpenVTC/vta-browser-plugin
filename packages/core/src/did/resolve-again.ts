@@ -11,9 +11,10 @@
 //
 // The library's cache takes no document from outside, so the newer one is kept
 // here, for as long as that cache would keep it, and local resolutions use it
-// first ({@link newerLocalDocument}).
+// first ({@link newerLocalDocument}). The library drops its copy, for those who
+// ask it directly and for when this one has made room for others.
 
-import { createResolver, DEFAULT_DID_CACHE_TTL_MS } from "@openvtc/vti-didcomm-js";
+import { createResolver, DEFAULT_DID_CACHE_TTL_MS, invalidateDid } from "@openvtc/vti-didcomm-js";
 
 import { guardDidHost } from "./egress-guard.js";
 import { resolvesAtAgent } from "./remote-resolver.js";
@@ -29,6 +30,8 @@ type DidDocument = Record<string, unknown>;
 export interface ResolveAgainDeps {
   /** Resolve without a cache, after the host guard. */
   resolve: (did: string) => Promise<{ didDocument?: unknown; didResolutionMetadata?: { error?: unknown } }>;
+  /** Drop the cached document of a DID, once a newer one is there. */
+  forget?: (did: string) => void;
   now?: () => number;
 }
 
@@ -45,7 +48,7 @@ export interface ResolveAgain {
 }
 
 export function createResolveAgain(deps: ResolveAgainDeps): ResolveAgain {
-  const now = deps.now ?? Date.now;
+  const now = deps.now ?? (() => Date.now());
   interface Entry {
     at: number;
     answer: Promise<DidDocument | undefined>;
@@ -53,15 +56,18 @@ export function createResolveAgain(deps: ResolveAgainDeps): ResolveAgain {
   }
   const entries = new Map<string, Entry>();
   const isRecent = (e: Entry) => now() - e.at < RESOLVE_AGAIN_INTERVAL_MS;
-  const fetchAnew = async (did: string): Promise<DidDocument | undefined> => {
+  const fetchAnew = async (did: string, entry: Entry): Promise<DidDocument | undefined> => {
     try {
       const res = await deps.resolve(did);
       const doc = res.didDocument;
       if (res.didResolutionMetadata?.error || typeof doc !== "object" || doc === null || Array.isArray(doc)) {
         return undefined;
       }
-      const entry = entries.get(did);
-      if (entry) entry.fetched = { at: now(), doc: doc as DidDocument };
+      // Only the fetch started last: a slower one may bring an earlier answer.
+      if (entries.get(did) === entry) {
+        entry.fetched = { at: now(), doc: doc as DidDocument };
+        deps.forget?.(did);
+      }
       return doc as DidDocument;
     } catch {
       return undefined;
@@ -78,7 +84,7 @@ export function createResolveAgain(deps: ResolveAgainDeps): ResolveAgain {
       // Kept beside the new answer: a failed fetch takes no document away.
       const entry: Entry = { at: now(), answer: Promise.resolve(undefined), fetched: last?.fetched };
       entries.set(did, entry);
-      entry.answer = fetchAnew(did);
+      entry.answer = fetchAnew(did, entry);
       return entry.answer;
     },
     known(did) {
@@ -95,6 +101,7 @@ const local = createResolveAgain({
     await guardDidHost(did);
     return uncached.resolve(did, {});
   },
+  forget: invalidateDid,
 });
 
 /** The newer document {@link resolveLocalDidDocumentAgain} fetched for `did`, for a
