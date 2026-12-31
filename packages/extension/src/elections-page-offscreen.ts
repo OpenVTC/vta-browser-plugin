@@ -17,7 +17,8 @@
 //   community. The reference is `pnm elections`. It runs as three operations
 //   (`castPrepare`, `castPost`, `castKeep`) so the background can show the
 //   member each step as it happens; the pause is the background's to choose
-//   (`castDelayMs`), and is capped here.
+//   (`castDelayMs`), and is capped here. The ballot box is asked after that pause,
+//   in a cast and in a check.
 // - after close, a vote is checked (VTI-VOT-053): the VTA lists the receipts it
 //   keeps (`voter/receipts/list`), the community's head at close comes from
 //   `show` — or from the tombstone once the election's board is deleted
@@ -58,6 +59,8 @@ import {
   pcsVoterRead,
   pcsVoterReceipt,
   pcsVoterReceiptsList,
+  receiptLeaf,
+  receiptsExtOf,
   pcsVoterRegister,
   postCast,
   postCommunityTask,
@@ -72,7 +75,7 @@ import {
   type VoterTarget,
 } from "@openvtc/pnm-core/vtc";
 
-import type { ElectionReadAs, OffscreenElectionsPageOp } from "./bridge-protocol.js";
+import type { ElectionReadAs, OffscreenElectionsPageOp, UncheckedReceipt } from "./bridge-protocol.js";
 import {
   identitiesAt,
   resolveCommunity,
@@ -118,6 +121,15 @@ function vtaRefusalCode(e: unknown): string | undefined {
   return typeof code === "string" ? code.slice(code.lastIndexOf(":") + 1) : undefined;
 }
 
+/** What the VTA says of a receipt it answers `receiptInvalid` for: that it
+ *  keeps it, not checked yet, and whether the board holds its entry. */
+function receiptSaid(e: unknown): { stored: boolean; onBoard?: boolean } {
+  const details = (e as { details?: { details?: Record<string, unknown> } } | null)?.details?.details;
+  const said = (details?.["org.openvtc.elections"] ?? {}) as { stored?: unknown; onBoard?: unknown };
+  const stored = vtaRefusalCode(e) === "receiptInvalid" && said.stored === true;
+  return { stored, ...(stored && typeof said.onBoard === "boolean" ? { onBoard: said.onBoard } : {}) };
+}
+
 /** What the community or the VTA said, in the person's words. */
 function refusalWords(e: unknown, community: string): Error {
   if (e instanceof ElectionsWorkError) return e;
@@ -160,6 +172,12 @@ export async function ballotBoxEndpoint(
   const base = trustTaskBaseFromDocument(await resolve(ballotBox));
   if (!base) throw new Error(`The ballot box ${ballotBox} advertises no HTTPS door to cast on.`);
   return trustTaskUrl(base);
+}
+
+/** Wait `ms`, at most the longest pause before a cast. */
+async function pause(deps: ElectionsPageDeps, ms: number): Promise<void> {
+  const delay = Math.min(Math.max(0, Math.floor(Number(ms) || 0)), MAX_CAST_DELAY_MS);
+  await (deps.sleep ?? ((d) => new Promise<void>((r) => setTimeout(r, d))))(delay);
 }
 
 /** The member's voter reads and credentials at one community, as `target`. */
@@ -233,9 +251,12 @@ export async function runElectionsPageOp(
     return { endpoint: await ballotBoxEndpoint(op.ballotBox, deps.resolve) };
   }
   if (op.op === "castPost") {
-    // So the cast's arrival is not timed to anything the community saw.
-    const delay = Math.min(Math.max(0, Math.floor(Number(op.delayMs) || 0)), MAX_CAST_DELAY_MS);
-    await (deps.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))(delay);
+    // So the cast's arrival is not timed to anything the community saw. The
+    // ballot box's DID is looked up here too.
+    await pause(deps, op.delayMs);
+    if ((await ballotBoxEndpoint(op.ballotBox, deps.resolve)) !== op.endpoint) {
+      throw new ElectionsWorkError("The ballot box now names another door than the one you allowed. Your vote was not sent. Vote again.", "ballotBoxMoved");
+    }
     const receipt = await postCast(op.castDocument, {
       ballotBox: op.ballotBox,
       endpoint: op.endpoint,
@@ -355,12 +376,17 @@ export async function runElectionsPageOp(
         const ballot = op.ballot as ElectionBallot;
         const refused = ballotRefusal(shown.manifest, shown.manifestDigest, ballot);
         if (refused) throw new Error(`${refused} ${name} may have changed the election since you filled it in.`);
-        const endpoint = await ballotBoxEndpoint(shown.manifest.ballotBox, deps.resolve);
+        // The ballot box's door is looked up in `castPost`.
         const { castDocument } = await pcsCast(sender, agent, target, shown, ballot);
-        return { castDocument, endpoint, ballotBox: shown.manifest.ballotBox };
+        return { castDocument, ballotBox: shown.manifest.ballotBox };
       }
       case "castKeep": {
-        const kept = await pcsVoterReceipt(sender, agent, target, op.electionId, op.receipt);
+        const kept = await pcsVoterReceipt(sender, agent, target, op.electionId, op.receipt).catch((e: unknown) => {
+          // Refused, and not only not checked yet: the vote cannot be shown to count.
+          if (vtaRefusalCode(e) === "receiptInvalid" && !receiptSaid(e).stored) return { refused: refusalWords(e, name).message };
+          throw e;
+        });
+        if ("refused" in kept) return kept;
         return { status: kept.status, ...(kept.leafIndex !== undefined ? { leafIndex: kept.leafIndex } : {}) };
       }
       case "receiptsKept": {
@@ -370,38 +396,100 @@ export async function runElectionsPageOp(
           if (vtaRefusalCode(e) === "notFound") return null;
           throw e;
         });
-        return kept ? { count: kept.receipts.length, ballotBox: kept.ballotBox } : { count: 0 };
+        if (!kept) return { count: 0 };
+        const { manifestDigest, unchecked } = receiptsExtOf(kept);
+        return {
+          count: kept.receipts.length + unchecked.length,
+          ballotBox: kept.ballotBox,
+          ...(manifestDigest !== undefined ? { manifestDigest } : {}),
+        };
       }
       case "receiptsCheck": {
         // The heads the community kept: `show`, and once the board the election
         // was opened on is deleted, its tombstone (VTI-BRD-009).
-        let heads: KeptHeads;
-        let deleted = false;
-        try {
-          heads = (await show(op.electionId, op.readAs)) as unknown as KeptHeads;
-        } catch (e) {
-          if (!(e instanceof OobRefusedError) || !e.code.endsWith("electionUnknown")) throw e;
-          const tombstone = await read<KeptHeads & { electionId?: unknown }>("tombstone", { electionId: op.electionId });
-          if (tombstone.electionId !== op.electionId) {
-            throw new ElectionInvalidError("it is about another election than the one asked for");
+        const readHeads = async () => {
+          let heads: KeptHeads;
+          let deleted = false;
+          try {
+            heads = (await show(op.electionId, op.readAs)) as unknown as KeptHeads;
+          } catch (e) {
+            if (!(e instanceof OobRefusedError) || !e.code.endsWith("electionUnknown")) throw e;
+            const tombstone = await read<KeptHeads & { electionId?: unknown; manifestDigest?: unknown }>("tombstone", { electionId: op.electionId });
+            if (tombstone.electionId !== op.electionId) {
+              throw new ElectionInvalidError("it is about another election than the one asked for");
+            }
+            heads = tombstone;
+            deleted = true;
           }
-          heads = tombstone;
-          deleted = true;
-        }
-        const { document: checkpoint, treeSize } = closingCheckpoint(heads, deleted);
+          // Either answer states the election's digest: the one the member voted in.
+          if (op.votedIn !== undefined && (heads as { manifestDigest?: unknown }).manifestDigest !== op.votedIn) {
+            throw new ElectionsWorkError(
+              "The community now shows another election than the one you voted in, so your vote was not checked. Your agent keeps its receipt until 30 days after voting closes: raise it with the community now.",
+              "manifestMismatch",
+            );
+          }
+          // What a tombstone's head is held to comes with the receipts.
+          return { heads, deleted, ...(deleted ? {} : { closing: closingCheckpoint(heads, false, now()) }) };
+        };
+        // The pause follows whatever the read came to.
+        const found = await readHeads().then(
+          (value) => ({ value }),
+          (error: unknown) => ({ error }),
+        );
+        await pause(deps, op.delayMs);
+        const { endpoint } = op;
+        if (endpoint === undefined) return {};
+        if ("error" in found) throw found.error;
+        const { heads, deleted } = found.value;
         const kept = await pcsVoterReceiptsList(sender, agent, target, op.electionId);
-        const receipts = [];
-        for (const receipt of kept.receipts as Record<string, unknown>[]) {
+        const beside = receiptsExtOf(kept);
+        const { document: checkpoint, treeSize, takenAt, closedEarly, untold } =
+          found.value.closing ?? closingCheckpoint(heads, deleted, now(), beside);
+        const listed = kept.receipts as Record<string, unknown>[];
+        // Such a head may be from before a vote, which says nothing against the
+        // ballot box. The community may still have to keep the last one.
+        if (untold && [...listed, ...beside.unchecked].some((r) => (receiptLeaf(r) ?? -1) >= treeSize)) {
+          const date = new Date(takenAt).toLocaleString();
+          throw new ElectionsWorkError(
+            deleted
+              ? `The newest head in the community's record of this deleted election, of ${date}, is from before a vote of yours. This does not show that your vote was left out. Ask the community for the head from the close.`
+              : `Voting was closed early, and the newest head of the board the community keeps, of ${date}, is from before a vote of yours. Try again in a little while. If that does not change, ask the community for the head from the close.`,
+          );
+        }
+        const check = async (receipt: Record<string, unknown>) => {
           const inclusion = await fetchInclusion(receipt, target.community, treeSize, {
             ballotBox: kept.ballotBox,
-            endpoint: op.endpoint,
+            endpoint,
             ...(deps.fetch ? { fetch: deps.fetch } : {}),
           });
           const checked = await pcsVoterReceipt(sender, agent, target, op.electionId, receipt, { checkpoint, inclusion });
-          receipts.push({ leafIndex: checked.leafIndex, status: checked.status });
+          return { leafIndex: checked.leafIndex, status: checked.status };
+        };
+        const receipts = [];
+        for (const receipt of listed) receipts.push(await check(receipt));
+        // Of one it has not checked, the VTA still says whether the board holds its entry.
+        const unchecked: UncheckedReceipt[] = [];
+        for (const receipt of beside.unchecked) {
+          const leafIndex = receiptLeaf(receipt);
+          try {
+            if (leafIndex === null) throw new Error("no entry");
+            receipts.push(await check(receipt));
+          } catch (e) {
+            const { onBoard } = receiptSaid(e);
+            unchecked.push({ leafIndex, ...(onBoard !== undefined ? { onBoard } : {}), ...(beside.final ? { final: true as const } : {}) });
+          }
         }
         const title = deleted ? undefined : (heads as { manifest?: { title?: unknown } }).manifest?.title;
-        return { deleted, treeSize, receipts, ...(typeof title === "string" && title.trim() ? { title } : {}) };
+        return {
+          deleted,
+          treeSize,
+          takenAt,
+          closedEarly,
+          ...(untold ? { untold } : {}),
+          receipts,
+          ...(unchecked.length > 0 ? { unchecked } : {}),
+          ...(typeof title === "string" && title.trim() ? { title } : {}),
+        };
       }
     }
   } catch (e) {

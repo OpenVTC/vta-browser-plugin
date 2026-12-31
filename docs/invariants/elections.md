@@ -42,15 +42,52 @@ After *Cast my vote* the window sends its decision with `keepOpen`
 (`consent-result.ts` — it stays only once the background took the decision)
 and shows the cast as the gates drive it: offscreen `castPrepare` (fresh
 `show`, `ballotRefusal`, the VTA's `pcsCast`) → `castPost` (the pause the gates
-chose with `castDelayMs`, capped, then `postCast`) → `castKeep`
+chose with `castDelayMs`, capped, then the ballot box's door and `postCast`) → `castKeep`
 (`pcsVoterReceipt`), each step reported as a `CastProgress` in
 `chrome.storage.session` under `ELECTION_PROGRESS_PREFIX + consentId`, which
 the window follows with `storage.onChanged`. Closing the window early never
 stops the cast; a failure it can no longer show opens a `kind: "cast"` window.
 A vote the ballot box counted is remembered in `chrome.storage.local`
-(`election-vote:` + `ticketKey`: when, outcome, board entry — never a choice),
-and the next ballot window opens on "You voted…", offering a change only where
-`revote` is `replace` and voting is open. The page is told none of this.
+(`remembered-votes.ts`, `election-vote:` + `ticketKey`): the day, the outcome and
+the election's digest, and nothing else. Records of another form are brought to
+this one when the worker starts, before any vote is read. The next ballot window
+opens on "You voted…", offering a change only where `revote` is `replace` and
+voting is open. The page is told none of this.
+
+**A check and a second vote are held to the election voted in.** Where the
+community shows another digest than the remembered one, or a tombstone with
+another, the check is refused and the vote not sent, which only the window says.
+Where the wallet remembers no digest, a check takes the one the agent gives for
+the ticket; where that is missing too, the window says that this was not checked
+(`notHeld`). The receipts themselves are the
+agent's to keep. Voting is over once its period is, by the wallet's clock: the
+community's `state` is one sign of it, never the only one (`closingCheckpoint`).
+A head's size and date are read from the document the ballot box signed, and the
+community's copy beside it must say the same. Where the manifest allows an early
+close and the election is closed, the newest head is taken, and the window gives
+its date and says that voting was closed early.
+
+**A receipt the agent has not checked says nothing against the vote.** Where the
+agent says that it stored one (`stored`), the vote is told as in, with the
+agent's words apart; where it refuses the receipt, the vote is told as sent, and
+neither as counted nor as failed, and the window offers the receipt for saving.
+The agent's list names unchecked receipts beside the checked ones
+(`receiptsExtOf`). A check sends each with the same evidence, and the window
+says whether the board holds its entry, and whether checking again can change
+anything. An agent that names none is read as before.
+
+A deleted board's head is held to the closing time the agent gives for the
+ticket. Where nothing settles whether a head is the last (`untold`), after an
+early close or for a deleted board, the window says so, and a head from before a
+vote does not make the vote missing.
+
+**The ballot box is asked after the pause.** `castPost` looks up its DID and
+posts, in that order, once the pause is over; `receiptsCheck` waits a pause of
+the same kind before its first request, and reads and waits in the same way where
+there is no receipt to check (no `endpoint`). The cast goes only to the door the ballot
+window named. The ballot box's DID is also looked up when the ballot window opens
+and when a check starts: the wallet must know the door to ask whether it may
+reach it.
 
 **A manifest is the one its digest names** (VTI-VOT-012). `requireElectionShown`
 (`vtc/election-shown.ts`) holds every `show` answer to what was asked, the

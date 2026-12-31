@@ -61,9 +61,9 @@
 // tested as they run.
 
 import {
-  MAX_DID_CHARS,
   ballotRefusal,
   castDelayMs,
+  hasDidCharacters,
   rollCredentialOf,
   shownText,
   type ElectionBallot,
@@ -90,8 +90,10 @@ import type {
   PageCheckVoteView,
   RuntimeElectionsPageResponse,
   RuntimeNotifiedElectionResponse,
+  UncheckedReceipt,
 } from "./bridge-protocol.js";
 import { PageRefusal, forwardedCode, pageErrorCode, pageFailure, type PageErrorCode } from "./page-error.js";
+import { dayOf, outcomeToKeep, type RememberedVote } from "./remembered-votes.js";
 
 /** `chrome.storage.session` key prefix for an election window's view. */
 export const ELECTION_CONSENT_PREFIX = "election-consent:";
@@ -116,21 +118,20 @@ export const TICKET_SPACING_MS: readonly [number, number] = [1_000, 6_000];
 export const CAST_STEPS = ["check", "seal", "wait", "send", "receipt"] as const;
 export type CastStep = (typeof CAST_STEPS)[number];
 
-/** A vote this wallet cast: when, and how the ballot box answered. Never a choice. */
-export interface RememberedVote {
-  at: number;
-  /** The ballot box's outcome: `replaced` when it replaced an earlier vote. */
-  status: string;
-  leafIndex?: number;
-}
-
 /** How far a cast has got. `wait` carries the pause's end, so the window counts
  *  it down and moves on to `send` when it is over: the post follows the pause
  *  inside one offscreen call. */
 export type CastProgress =
   | { phase: "running"; step: CastStep; waitMs?: number; waitUntil?: number }
-  | ({ phase: "done"; receiptNotKept?: string } & RememberedVote)
+  | { phase: "done"; at: number; status: string; leafIndex?: number; receiptNotChecked?: string; receiptRefused?: RefusedReceipt }
   | { phase: "failed"; step: CastStep; error: string };
+
+/** A receipt the agent did not accept. Nobody else keeps it, so the window offers it for saving. */
+export interface RefusedReceipt {
+  /** The agent's words. */
+  said: string;
+  receipt: Record<string, unknown>;
+}
 
 /** What the person is shown in the wallet's window. */
 export type ElectionConsentView =
@@ -209,7 +210,7 @@ export type ElectionConsentView =
       kind: "cast";
       communityName: string;
       electionTitle: string;
-      outcome: { ok: true; status: string; leafIndex?: number } | { ok: false; error: string };
+      outcome: { ok: true; status: string; leafIndex?: number } | { ok: false; error: string; receiptRefused?: RefusedReceipt };
     };
 
 /** What checking a vote after close came to. `none`: the member's agent keeps
@@ -224,7 +225,17 @@ export type VoteCheckOutcome =
       none?: false;
       deleted: boolean;
       treeSize: number;
+      /** When the ballot box dated the head, in milliseconds. */
+      takenAt: number;
+      /** Voting was closed early, and the head is from before the manifest's time. */
+      closedEarly?: true;
+      /** Nothing shows that this is the last head of the board. */
+      untold?: true;
       receipts: { leafIndex: number; status: string }[];
+      unchecked?: UncheckedReceipt[];
+      /** Neither this wallet nor the agent says which election the vote was cast
+       *  in, so nothing says that the community still shows the same one. */
+      notHeld?: true;
     }
   | { ok: false; error: string };
 
@@ -262,16 +273,12 @@ export interface ElectionsPageDeps {
   ticketSpacingMs?(): number;
   /** Wait `ms`; defaults to a timer. Tests pass one that returns at once. */
   sleep?(ms: number): Promise<void>;
-  /** The pause before a cast is posted; defaults to `castDelayMs()`. */
+  /** The pause before a cast is posted, or a check asks the ballot box; defaults to `castDelayMs()`. */
   castDelayMs?(): number;
   now(): number;
 }
 
 const ELECTION_ID = /^[A-Za-z0-9._-]{1,128}$/;
-
-function isDid(v: unknown): v is string {
-  return typeof v === "string" && v.startsWith("did:") && v.length <= MAX_DID_CHARS;
-}
 
 /** Why `raw` is not a call this channel serves, or `null`. Members other than
  *  those named are refused, so nothing extra reaches the work. */
@@ -290,7 +297,7 @@ export function electionsPageParamsRefusal(raw: unknown): string | null {
   for (const k of Object.keys(p)) {
     if (!allowed.includes(k)) return `${String(p.op)} takes no \`${k}\``;
   }
-  if (!isDid(p.hostDid)) return "hostDid must be a DID";
+  if (!hasDidCharacters(p.hostDid)) return "hostDid must be a DID";
   if (p.op === "takeTickets") {
     const ids = p.electionIds;
     if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_BATCH_TICKETS) {
@@ -303,8 +310,8 @@ export function electionsPageParamsRefusal(raw: unknown): string | null {
   } else if (p.op !== "list" && (typeof p.electionId !== "string" || !ELECTION_ID.test(p.electionId))) {
     return "electionId must be an election identifier";
   }
-  if (p.member !== undefined && !isDid(p.member)) return "member must be a DID";
-  if (p.memberOf !== undefined && !isDid(p.memberOf)) return "memberOf must be a DID";
+  if (p.member !== undefined && !hasDidCharacters(p.member)) return "member must be a DID";
+  if (p.memberOf !== undefined && !hasDidCharacters(p.memberOf)) return "memberOf must be a DID";
   return null;
 }
 
@@ -840,34 +847,67 @@ export class ElectionsPageGates {
    * presented for a check.
    */
   private async checkVote(vta: ActiveVta, hostDid: string, who: Identity, electionId: string): Promise<PageCheckVoteView> {
-    const disclosed = await this.deps.disclosedFor(ticketKey(hostDid, who.did, electionId));
+    const key = ticketKey(hostDid, who.did, electionId);
+    const disclosed = await this.deps.disclosedFor(key);
+    const remembered = (await this.deps.votedAt(key))?.manifestDigest;
     let outcome: VoteCheckOutcome;
     let title = `election ${electionId}`;
     try {
       const kept = (await this.offscreen(vta, { op: "receiptsKept", hostDid, member: who.did, electionId })) as {
         count: number;
         ballotBox?: string;
+        manifestDigest?: string;
       };
+      const votedIn = remembered ?? kept.manifestDigest;
+      // The election is read, and the pause waited, whether or not there is a receipt to check.
+      const check = (endpoint?: string) =>
+        this.offscreen(vta, {
+          op: "receiptsCheck",
+          hostDid,
+          member: who.did,
+          electionId,
+          ...(endpoint !== undefined ? { endpoint } : {}),
+          delayMs: (this.deps.castDelayMs ?? castDelayMs)(),
+          ...(votedIn !== undefined ? { votedIn } : {}),
+          ...(disclosed !== undefined ? { readAs: { memberOf: disclosed } } : {}),
+        });
       if (kept.count === 0 || !kept.ballotBox) {
+        await check().catch(() => undefined);
         outcome = { ok: true, none: true };
       } else {
-        const { endpoint } = (await this.offscreen(vta, { op: "ballotBox", ballotBox: kept.ballotBox })) as { endpoint: string };
+        const { endpoint } = (await this.offscreen(vta, { op: "ballotBox", ballotBox: kept.ballotBox }).catch(async (e: unknown) => {
+          await check().catch(() => undefined);
+          throw e;
+        })) as { endpoint: string };
         if (!(await this.deps.canReach(endpoint))) {
+          await check().catch(() => undefined);
           throw new ElectionsPageRefusal(
             `The wallet may not reach the ballot box at ${new URL(endpoint).host}, so it cannot ask where your vote is on its board. Allow it from the wallet's popup, then check again.`,
             "hostPermissionRequired",
           );
         }
-        const checked = (await this.offscreen(vta, {
-          op: "receiptsCheck",
-          hostDid,
-          member: who.did,
-          electionId,
-          endpoint,
-          ...(disclosed !== undefined ? { readAs: { memberOf: disclosed } } : {}),
-        })) as { deleted: boolean; treeSize: number; receipts: { leafIndex: number; status: string }[]; title?: string };
+        const checked = (await check(endpoint)) as {
+          deleted: boolean;
+          treeSize: number;
+          takenAt: number;
+          closedEarly: boolean;
+          receipts: { leafIndex: number; status: string }[];
+          untold?: true;
+          unchecked?: UncheckedReceipt[];
+          title?: string;
+        };
         if (checked.title) title = checked.title;
-        outcome = { ok: true, deleted: checked.deleted, treeSize: checked.treeSize, receipts: checked.receipts };
+        outcome = {
+          ok: true,
+          deleted: checked.deleted,
+          treeSize: checked.treeSize,
+          takenAt: checked.takenAt,
+          ...(checked.closedEarly ? { closedEarly: true as const } : {}),
+          ...(checked.untold ? { untold: true as const } : {}),
+          receipts: checked.receipts,
+          ...(checked.unchecked ? { unchecked: checked.unchecked } : {}),
+          ...(votedIn === undefined ? { notHeld: true as const } : {}),
+        };
       }
     } catch (e) {
       outcome = { ok: false, error: e instanceof Error ? e.message : String(e) };
@@ -951,6 +991,14 @@ export class ElectionsPageGates {
       await report({ phase: "running", step });
       const refused = ballotRefusal(shown.manifest, shown.manifestDigest, ballot);
       if (refused) throw new ElectionsPageRefusal(refused, "invalidCall");
+      // Said in the window alone: the page would learn that the member voted.
+      const votedIn = (await this.deps.votedAt(ticketKey(hostDid, who.did, electionId)))?.manifestDigest;
+      if (votedIn !== undefined && votedIn !== shown.manifestDigest) {
+        throw new ElectionsPageRefusal(
+          "The community changed this election after you voted in it. This vote was not sent. Ask the community about it.",
+          "manifestMismatch",
+        );
+      }
       if (!(await this.deps.canReach(endpoint))) {
         throw new ElectionsPageRefusal(
           `The wallet may not reach the ballot box at ${host}, so nothing was sent. Vote again and allow it when asked.`,
@@ -969,15 +1017,8 @@ export class ElectionsPageGates {
         ...(readAs ? { readAs } : {}),
       })) as {
         castDocument: Record<string, unknown>;
-        endpoint: string;
         ballotBox: string;
       };
-      if (prepared.endpoint !== endpoint && !(await this.deps.canReach(prepared.endpoint))) {
-        throw new ElectionsPageRefusal(
-          `The ballot box now names another door (${new URL(prepared.endpoint).host}), which the wallet may not reach. Vote again.`,
-          "hostPermissionRequired",
-        );
-      }
 
       step = "wait";
       const delayMs = (this.deps.castDelayMs ?? castDelayMs)();
@@ -986,7 +1027,7 @@ export class ElectionsPageGates {
         op: "castPost",
         castDocument: prepared.castDocument,
         ballotBox: prepared.ballotBox,
-        endpoint: prepared.endpoint,
+        endpoint,
         delayMs,
       }).catch((e: unknown) => {
         step = "send";
@@ -999,20 +1040,35 @@ export class ElectionsPageGates {
       const said = (receipt.payload ?? {}) as { outcome?: unknown; leafIndex?: unknown };
       let status = typeof said.outcome === "string" ? said.outcome : "counted";
       let leafIndex = typeof said.leafIndex === "number" ? said.leafIndex : undefined;
-      let receiptNotKept: string | undefined;
+      let receiptNotChecked: string | undefined;
+      let receiptRefused: RefusedReceipt | undefined;
       try {
         const kept = (await this.offscreen(vta, { op: "castKeep", hostDid, member: who.did, electionId, receipt })) as {
           status?: string;
           leafIndex?: number;
+          refused?: string;
         };
+        if (kept.refused !== undefined) {
+          receiptRefused = { said: kept.refused, receipt };
+          status = "unreliable";
+        }
         if (typeof said.outcome !== "string" && typeof kept.status === "string") status = kept.status;
         if (typeof kept.leafIndex === "number") leafIndex = kept.leafIndex;
       } catch (e) {
-        receiptNotKept = e instanceof Error ? e.message : String(e);
+        receiptNotChecked = e instanceof Error ? e.message : String(e);
       }
-      const vote: RememberedVote = { at: this.deps.now(), status, ...(leafIndex !== undefined ? { leafIndex } : {}) };
-      await this.deps.rememberVote(ticketKey(hostDid, who.did, electionId), vote).catch(() => undefined);
-      await report({ phase: "done", ...vote, ...(receiptNotKept !== undefined ? { receiptNotKept } : {}) });
+      const at = this.deps.now();
+      // The board entry is told in this window; the wallet keeps the day, the outcome and the election.
+      await this.deps.rememberVote(ticketKey(hostDid, who.did, electionId), { on: dayOf(at), status: outcomeToKeep(status), manifestDigest: shown.manifestDigest }).catch(() => undefined);
+      await report({ phase: "done", at, status, ...(leafIndex !== undefined ? { leafIndex } : {}), ...(receiptNotChecked !== undefined ? { receiptNotChecked } : {}), ...(receiptRefused !== undefined ? { receiptRefused } : {}) });
+      if (receiptRefused !== undefined && !open) {
+        await this.deps.prompt({
+          kind: "cast",
+          communityName: who.communityName,
+          electionTitle: electionName(shown.manifest),
+          outcome: { ok: false, error: receiptRefused.said, receiptRefused },
+        });
+      }
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);
       await report({ phase: "failed", step, error });

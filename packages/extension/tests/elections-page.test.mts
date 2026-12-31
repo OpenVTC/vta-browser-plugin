@@ -19,9 +19,9 @@ import {
   type CastProgress,
   type ElectionConsentView,
   type ElectionsPageDeps,
-  type RememberedVote,
 } from "../src/elections-page.ts";
 import type { OffscreenElectionsPageOp } from "../src/bridge-protocol.ts";
+import { dayOf, type RememberedVote } from "../src/remembered-votes.ts";
 import { pageTaskRefusal } from "../src/page-task-policy.ts";
 
 const HOST = "did:webvh:QmHost:acme.example";
@@ -118,7 +118,11 @@ function harness(
     /** How many receipts the member's agent keeps for the election. */
     kept?: number;
     /** What checking them against the community's head came to. */
-    checked?: { deleted: boolean; treeSize: number; receipts: { leafIndex: number; status: string }[]; title?: string };
+    checked?: Record<string, unknown>;
+    /** What keeping the receipt came to, in place of `included`. */
+    keeps?: Record<string, unknown>;
+    /** What the agent says beside its checked receipts. */
+    keptBeside?: Record<string, unknown>;
   } = {},
 ) {
   const asked: OffscreenElectionsPageOp[] = [];
@@ -182,13 +186,13 @@ function harness(
         case "castPrepare":
           return opts.castFails
             ? { ok: false, error: opts.castFails }
-            : { ok: true, result: { castDocument: { id: "cast-1", recipient: BOX }, endpoint: BOX_DOOR, ballotBox: BOX } };
+            : { ok: true, result: { castDocument: { id: "cast-1", recipient: BOX }, ballotBox: BOX } };
         case "castPost":
           return opts.postFails
             ? { ok: false, error: opts.postFails }
             : { ok: true, result: { receipt: { issuer: BOX, payload: { outcome: "counted", leafIndex: 4 } } } };
         case "castKeep":
-          return opts.keepFails ? { ok: false, error: opts.keepFails } : { ok: true, result: { status: "included", leafIndex: 4 } };
+          return opts.keepFails ? { ok: false, error: opts.keepFails } : { ok: true, result: opts.keeps ?? { status: "included", leafIndex: 4 } };
         case "notified":
           return { ok: true, result: opts.notified ?? [] };
         case "notifiedTarget":
@@ -201,11 +205,11 @@ function harness(
         case "notifiedMembership":
           return { ok: true, result: { held: opts.held ?? true } };
         case "receiptsKept":
-          return { ok: true, result: opts.kept ? { count: opts.kept, ballotBox: BOX } : { count: 0 } };
+          return { ok: true, result: { ...(opts.kept ? { count: opts.kept, ballotBox: BOX } : { count: 0 }), ...opts.keptBeside } };
         case "receiptsCheck":
           return {
             ok: true,
-            result: opts.checked ?? { deleted: false, treeSize: 9, receipts: [{ leafIndex: 4, status: "included" }], title: "AGM 2027" },
+            result: opts.checked ?? { deleted: false, treeSize: 9, takenAt: 5, closedEarly: false, receipts: [{ leafIndex: 4, status: "included" }], title: "AGM 2027" },
           };
       }
     },
@@ -262,6 +266,11 @@ test("only list, show, takeTicket and vote, with a DID and an election id, are c
   assert.match(electionsPageParamsRefusal({ op: "vote", hostDid: HOST, electionId: "agm-2027", ballot: {} })!, /takes no `ballot`/);
   assert.match(electionsPageParamsRefusal({ op: "show", hostDid: HOST, electionId: "../x" })!, /election identifier/);
   assert.match(electionsPageParamsRefusal({ op: "list", hostDid: "acme" })!, /DID/);
+  for (const no of ["did:web:a.example. Nothing is shown to anybody", "did:", "did:web:", "did:web:a\u202Eb", `did:web:${"a".repeat(8192)}`]) {
+    for (const k of ["hostDid", "member", "memberOf"]) {
+      assert.match(electionsPageParamsRefusal({ op: "show", hostDid: HOST, electionId: "agm-2027", [k]: no })!, new RegExp(`^${k} must be a DID`));
+    }
+  }
 });
 
 test("a page that is not the community's portal is refused before the agent is asked", async () => {
@@ -363,11 +372,11 @@ test("the ballot window is shown each step of the cast, in order, with the pause
   );
 });
 
-test("a vote that went in is remembered by the wallet — when and how it counted, never a choice", async () => {
+test("a vote that went in is remembered by the wallet — the day and how it counted, never a choice", async () => {
   const h = harness();
   await h.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
   await Promise.all([...h.gates.casting]);
-  assert.deepEqual(h.votes, [[KEY, { at: NOW, status: "counted", leafIndex: 4 }]]);
+  assert.deepEqual(h.votes, [[KEY, { on: dayOf(NOW), status: "counted", manifestDigest: shown.manifestDigest }]]);
   assert.equal(JSON.stringify(h.votes).includes("ana"), false);
 });
 
@@ -378,12 +387,12 @@ test("a vote is remembered only once the ballot box counted it", async () => {
     await Promise.all([...h.gates.casting]);
     assert.deepEqual(h.votes, []);
   }
-  // The ballot box counted it, but the agent could not keep the receipt: it is in.
+  // The ballot box counted it, but the agent has not checked the receipt: it is in.
   const h = harness({ keepFails: "Your agent is offline." });
   await h.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
   await Promise.all([...h.gates.casting]);
-  assert.deepEqual(h.votes, [[KEY, { at: NOW, status: "counted", leafIndex: 4 }]]);
-  assert.deepEqual(h.progress.at(-1)![1], { phase: "done", at: NOW, status: "counted", leafIndex: 4, receiptNotKept: "Your agent is offline." });
+  assert.deepEqual(h.votes, [[KEY, { on: dayOf(NOW), status: "counted", manifestDigest: shown.manifestDigest }]]);
+  assert.deepEqual(h.progress.at(-1)![1], { phase: "done", at: NOW, status: "counted", leafIndex: 4, receiptNotChecked: "Your agent is offline." });
 });
 
 test("a declined ballot and a cast one look the same to the page", async () => {
@@ -393,7 +402,7 @@ test("a declined ballot and a cast one look the same to the page", async () => {
   const b = await cast.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
   const failed = harness({ postFails: "The ballot box did not answer in time." });
   const c = await failed.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
-  const voted = harness({ voted: { at: 5, status: "counted", leafIndex: 1 }, approve: false });
+  const voted = harness({ voted: { on: "2026-11-02", status: "counted" }, approve: false });
   const d = await voted.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
   const unreachable = harness({ reachBox: false });
   const e = await unreachable.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
@@ -460,7 +469,7 @@ test("a ballot box still out of reach at the cast sends nothing, and the window 
 });
 
 test("a remembered vote opens the window on it; a revote is offered only when the election allows it and voting is open", async () => {
-  const voted = { at: 1234, status: "counted", leafIndex: 2 };
+  const voted = { on: "2026-11-02", status: "counted" };
   const h = harness({ voted, approve: false });
   await h.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
   const w = h.prompts[0] as Extract<ElectionConsentView, { kind: "ballot" }>;
@@ -959,20 +968,97 @@ test("vti_vot_053: a vote is checked against the community's head, and the answe
   const res = await h.gates.handle(PORTAL, CHECK);
   assert.deepEqual(res, { ok: true, result: {} });
   const check = h.asked.find((o) => o.op === "receiptsCheck");
-  assert.deepEqual(check, { op: "receiptsCheck", hostDid: HOST, member: MEMBER, electionId: "agm-2027", endpoint: BOX_DOOR });
+  assert.deepEqual(check, { op: "receiptsCheck", hostDid: HOST, member: MEMBER, electionId: "agm-2027", endpoint: BOX_DOOR, delayMs: 7_000 });
   const view = h.prompts.at(-1) as Extract<ElectionConsentView, { kind: "check" }>;
   assert.equal(view.kind, "check");
   assert.equal(view.electionTitle, "AGM 2027");
-  assert.deepEqual(view.outcome, { ok: true, deleted: false, treeSize: 9, receipts: [{ leafIndex: 4, status: "included" }] });
+  assert.deepEqual(view.outcome, { ok: true, deleted: false, treeSize: 9, takenAt: 5, receipts: [{ leafIndex: 4, status: "included" }], notHeld: true });
+});
+
+test("a check carries the digest of the election this wallet remembers the vote in, and says where it remembers none", async () => {
+  const outcomeOf = (h: ReturnType<typeof harness>) => (h.prompts.at(-1) as { outcome: { notHeld?: true } }).outcome;
+  const knows = harness({ kept: 1, voted: { on: "2026-11-02", status: "counted", manifestDigest: "zVotedIn" } });
+  assert.deepEqual(await knows.gates.handle(PORTAL, CHECK), { ok: true, result: {} });
+  assert.equal((knows.asked.find((o) => o.op === "receiptsCheck") as { votedIn?: string }).votedIn, "zVotedIn");
+  assert.equal(outcomeOf(knows).notHeld, undefined);
+  // Remembered by an earlier version, and voted in another browser.
+  for (const voted of [{ on: "2026-11-02", status: "counted" }, undefined]) {
+    const h = harness({ kept: 1, ...(voted ? { voted } : {}) });
+    assert.deepEqual(await h.gates.handle(PORTAL, CHECK), { ok: true, result: {} });
+    assert.equal("votedIn" in h.asked.find((o) => o.op === "receiptsCheck")!, false);
+    assert.equal(outcomeOf(h).notHeld, true);
+  }
+});
+
+test("a check takes the digest the agent gives for the ticket where this wallet remembers none", async () => {
+  const outcomeOf = (h: ReturnType<typeof harness>) => (h.prompts.at(-1) as { outcome: { notHeld?: true } }).outcome;
+  const votedIn = (h: ReturnType<typeof harness>) => (h.asked.find((o) => o.op === "receiptsCheck") as { votedIn?: string }).votedIn;
+  const h = harness({ kept: 1, keptBeside: { manifestDigest: "zTicket" } });
+  await h.gates.handle(PORTAL, CHECK);
+  assert.equal(votedIn(h), "zTicket");
+  assert.equal(outcomeOf(h).notHeld, undefined);
+  // What this wallet remembers comes first.
+  const both = harness({ kept: 1, keptBeside: { manifestDigest: "zTicket" }, voted: { on: "2026-11-02", status: "counted", manifestDigest: "zVotedIn" } });
+  await both.gates.handle(PORTAL, CHECK);
+  assert.equal(votedIn(both), "zVotedIn");
+});
+
+test("what a check says of receipts and of the head reaches the window", async () => {
+  const unchecked = [{ leafIndex: 8, onBoard: true }];
+  const h = harness({ kept: 1, checked: { deleted: true, treeSize: 9, takenAt: 5, closedEarly: true, untold: true, receipts: [], unchecked } });
+  assert.deepEqual(await h.gates.handle(PORTAL, CHECK), { ok: true, result: {} });
+  assert.deepEqual((h.prompts.at(-1) as { outcome: unknown }).outcome, {
+    ok: true, deleted: true, treeSize: 9, takenAt: 5, closedEarly: true, untold: true, receipts: [], unchecked, notHeld: true,
+  });
+});
+
+test("a vote whose receipt the agent refuses is remembered and told as sent, neither counted nor failed", async () => {
+  const h = harness({ keeps: { refused: "receiptInvalid" } });
+  await h.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
+  await Promise.all([...h.gates.casting]);
+  assert.equal(h.votes.at(-1)![1].status, "unreliable");
+  const done = h.progress.at(-1)![1] as { receiptRefused: { said: string; receipt: unknown } };
+  const { receiptRefused, ...rest } = done;
+  assert.deepEqual(rest, { phase: "done", at: NOW, status: "unreliable", leafIndex: 4 });
+  assert.equal(receiptRefused.said, "receiptInvalid");
+  assert.deepEqual(receiptRefused.receipt, (h.asked.find((o) => o.op === "castKeep") as unknown as { receipt: unknown }).receipt);
+  assert.equal(h.prompts.some((p) => p.kind === "cast"), false);
+
+  // With the window closed during the cast, it is told in one of its own.
+  const closed = harness({ keeps: { refused: "receiptInvalid" }, windowClosed: true });
+  await closed.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
+  await Promise.all([...closed.gates.casting]);
+  assert.deepEqual((closed.prompts.at(-1) as { outcome: unknown }).outcome, { ok: false, error: "receiptInvalid", receiptRefused });
+});
+
+test("a second vote in an election changed since the first is not sent, and only the window says so", async () => {
+  const vote = { op: "vote", hostDid: HOST, electionId: "agm-2027" };
+  const changed = harness({ voted: { on: "2026-11-02", status: "counted", manifestDigest: "zBefore" } });
+  const answer = await changed.gates.handle(PORTAL, vote);
+  await Promise.all([...changed.gates.casting]);
+  assert.equal(changed.asked.some((o) => o.op.startsWith("cast")), false);
+  const last = changed.progress.at(-1)![1] as Extract<CastProgress, { phase: "failed" }>;
+  assert.equal(last.step, "check");
+  assert.match(last.error, /changed this election after you voted in it/);
+  assert.deepEqual(changed.votes, []);
+  // The same election, and one remembered without a digest, are gone on with.
+  for (const kept of [{ manifestDigest: shown.manifestDigest }, {}]) {
+    const h = harness({ voted: { on: "2026-11-02", status: "counted", ...kept } });
+    assert.deepEqual(await h.gates.handle(PORTAL, vote), answer);
+    await Promise.all([...h.gates.casting]);
+    assert.equal(h.votes.length, 1);
+  }
 });
 
 test("vti_vot_053: no receipt, a missing cast and a failure all answer the page the same", async () => {
   const none = harness({ kept: 0 });
   assert.deepEqual(await none.gates.handle(PORTAL, CHECK), { ok: true, result: {} });
   assert.deepEqual((none.prompts.at(-1) as { outcome: unknown }).outcome, { ok: true, none: true });
-  assert.ok(!none.asked.some((o) => o.op === "receiptsCheck"), "nothing is asked of the ballot box");
+  const read = none.asked.find((o) => o.op === "receiptsCheck") as Record<string, unknown>;
+  assert.equal(read.delayMs, 7_000, "the election is read, and the pause waited");
+  assert.equal("endpoint" in read, false, "nothing is asked of the ballot box");
 
-  const missing = harness({ kept: 1, checked: { deleted: true, treeSize: 3, receipts: [{ leafIndex: 4, status: "notIncluded" }] } });
+  const missing = harness({ kept: 1, checked: { deleted: true, treeSize: 3, takenAt: 5, closedEarly: false, receipts: [{ leafIndex: 4, status: "notIncluded" }] } });
   assert.deepEqual(await missing.gates.handle(PORTAL, CHECK), { ok: true, result: {} });
   const o = (missing.prompts.at(-1) as { outcome: { receipts: { status: string }[]; deleted: boolean } }).outcome;
   assert.equal(o.receipts[0]!.status, "notIncluded");
@@ -986,8 +1072,13 @@ test("vti_vot_053: no receipt, a missing cast and a failure all answer the page 
 test("vti_vot_053: a ballot box out of reach is asked nothing, and the window says to allow it", async () => {
   const h = harness({ kept: 1, reachBox: false });
   assert.deepEqual(await h.gates.handle(PORTAL, CHECK), { ok: true, result: {} });
-  assert.ok(!h.asked.some((o) => o.op === "receiptsCheck"));
+  assert.ok(h.asked.every((o) => o.op !== "receiptsCheck" || !("endpoint" in o)));
   assert.match((h.prompts.at(-1) as { outcome: { error: string } }).outcome.error, /may not reach the ballot box/);
+  // The election is read as well where the ballot box's DID cannot be looked up.
+  const lost = harness({ kept: 1, refuse: { ballotBox: { ok: false, error: "not resolved" } } });
+  await lost.gates.handle(PORTAL, CHECK);
+  assert.deepEqual((lost.prompts.at(-1) as { outcome: unknown }).outcome, { ok: false, error: "not resolved" });
+  assert.ok(lost.asked.some((o) => o.op === "receiptsCheck" && !("endpoint" in o)));
 });
 
 test("vti_vot_053: a membership already presented for the election is presented again to read it; none newly", async () => {

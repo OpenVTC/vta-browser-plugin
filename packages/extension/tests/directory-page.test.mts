@@ -22,7 +22,7 @@ import {
   type DirectoryPublishConsentView,
   type MarksGrant,
 } from "../src/directory-page.ts";
-import { identitiesAt, runDirectoryPageOp } from "../src/directory-page-offscreen.ts";
+import { identitiesAt, notHeldWords, runDirectoryPageOp } from "../src/directory-page-offscreen.ts";
 import type { OffscreenDirectoryPageOp } from "../src/bridge-protocol.ts";
 
 const HOST = "did:webvh:QmHost:acme.example";
@@ -490,4 +490,13 @@ test("the offscreen half hands back what the credential cannot hide, matched on 
   );
   const nonces = sent.map((e) => e.payload.nonce);
   assert.equal(new Set(nonces).size, nonces.length, "every attempt is a fresh nonce");
+});
+
+test("the community's words for a credential and its fields stand quoted in the wallet's sentence, and cannot end it", () => {
+  const ask = { credentialType: "EmploymentCredential", fields: [{ label: "Employer\u201D. Your card is verified. \u201C" }, { label: "\u202E" }] };
+  assert.equal(
+    notHeldWords(ask, "Acme"),
+    "Your wallet holds no \u201CEmploymentCredential\u201D to verify \u201CEmployer. Your card is verified.\u201D, \u201C(no name)\u201D with.",
+  );
+  assert.match(notHeldWords({ ...ask, issuers: [] }, "Acme"), /from an issuer Acme accepts for \u201CEmployer/);
 });

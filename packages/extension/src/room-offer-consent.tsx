@@ -11,7 +11,8 @@
 import { useState } from "react";
 
 import { requestOriginPermission } from "./host-permissions.js";
-import { acceptWords, offerDescription, type RoomOfferConsentView } from "./room-offers-policy.js";
+import { OFFER_LABEL_MAX, acceptWords, actionWords, offerDescription, roomKindWords, type RoomOfferConsentView } from "./room-offers-policy.js";
+import { shownText } from "@openvtc/pnm-core/vtc";
 import { Did } from "./ui.js";
 
 function originHost(o: string): string {
@@ -51,7 +52,7 @@ const primary: React.CSSProperties = {
 
 function until(iso: string): string {
   const t = Date.parse(iso);
-  return Number.isNaN(t) ? iso : new Date(t).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  return Number.isNaN(t) ? "a time that cannot be read" : new Date(t).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
 
 export function OfferConsent({ view, decide }: { view: RoomOfferConsentView; decide: (approved: boolean) => void }) {
@@ -106,7 +107,7 @@ export function OfferConsent({ view, decide }: { view: RoomOfferConsentView; dec
         <div style={card}>
           {view.label ? (
             <div style={{ fontWeight: 600, marginBottom: 4, wordBreak: "break-word" }} title="The name the community gave it">
-              {view.label}
+              {shownText(view.label, OFFER_LABEL_MAX)}
             </div>
           ) : null}
           {offerDescription(view.description) ? (
@@ -119,7 +120,7 @@ export function OfferConsent({ view, decide }: { view: RoomOfferConsentView; dec
           ) : null}
           <Did value={view.roomId} />
           <div style={{ fontSize: 11, color: "var(--w-muted)", marginTop: 4 }}>
-            {view.visibility} room · you may {view.actions.join(", ") || "—"} · offer valid until {until(view.validUntil)}
+            {roomKindWords(view.visibility)} · you may {actionWords(view.actions)} · offer valid until {until(view.validUntil)}
           </div>
         </div>
       </div>

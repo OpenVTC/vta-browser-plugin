@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { h, render } from "./harness/dom.mjs";
-import { Party } from "../src/manager/panes/notifications.js";
+import { NotificationCard, Party } from "../src/manager/panes/notifications.js";
 
 test("a party is shown where it is named by a DID", async () => {
   const did = "did:web:party.example";
@@ -23,4 +23,30 @@ test("a party named by anything else is not shown", async () => {
     assert.equal(text, "not named by a DID");
     assert.doesNotMatch(html, /example/);
   }
+});
+
+test("a notification of an unknown kind has the wallet's heading, with the received words in their own fields", async () => {
+  const party = "did:web:party.example";
+  const item = {
+    contextId: "ctx",
+    recordId: "r1",
+    addressee: party,
+    originator: party,
+    relayedBy: [],
+    receivedAt: "2026-11-02T10:00:00Z",
+    state: "held",
+    notification: {
+      kind: "org.example:You\u202E won",
+      status: "available",
+      audience: party,
+      subject: { id: "agm\u202E-2027" + "x".repeat(500), heldBy: party, openWith: "" },
+    },
+  };
+  const screen = await render(h(NotificationCard, { parties: new Map(), item, onDismissed() {} } as never));
+  const text = screen.container.textContent!;
+  const heading = screen.container.querySelector("strong")!.textContent;
+  await screen.unmount();
+  assert.equal(heading, "Notification");
+  assert.match(text, /Its kind, as receivedorg\.example:You won/);
+  assert.match(text, /Its identifieragm-2027x+… \[cut: \d+ more characters\]/);
 });

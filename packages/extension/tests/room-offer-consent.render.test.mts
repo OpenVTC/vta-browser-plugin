@@ -48,3 +48,21 @@ test("a description longer than the schema allows is cut, and none is shown when
   assert.equal(none.all("div").some((d) => d.getAttribute("title") === "What the community says the room is for"), false);
   await none.unmount();
 });
+
+test("a room's kind, rights and time are said in the wallet's words, whatever the community sent", async () => {
+  const known = await render(h(OfferConsent, { view: view(), decide: () => {} }));
+  await known.settle();
+  assert.match(known.text(), /private room · you may read, write · offer valid until /);
+  await known.unmount();
+
+  const odd = await render(
+    h(OfferConsent, {
+      view: view({ visibility: "Checked by your bank: safe", actions: ["read", "keep this for free"], validUntil: "you press Join", label: "Bo\u202Eard" }),
+      decide: () => {},
+    }),
+  );
+  await odd.settle();
+  assert.match(odd.text(), /a kind of room your wallet does not know · you may read, something your wallet does not know · offer valid until a time that cannot be read/);
+  assert.doesNotMatch(odd.text(), /your bank|for free|you press Join|\u202E/);
+  await odd.unmount();
+});

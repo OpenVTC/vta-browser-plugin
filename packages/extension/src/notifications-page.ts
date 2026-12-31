@@ -30,8 +30,8 @@
 // Written against injected dependencies, not `chrome.*`, so the gates are
 // tested as they run.
 
-import { MAX_DID_CHARS } from "@openvtc/pnm-core/vtc";
 import type { NotifiedReference } from "@openvtc/pnm-core/notifications";
+import { hasDidCharacters } from "@openvtc/pnm-core/vtc";
 
 import type {
   NotificationsPageOp,
@@ -91,10 +91,6 @@ export interface NotificationsPageDeps {
 /** A record id the agent mints: short, URL-safe. */
 const RECORD_ID = /^[A-Za-z0-9_:.-]{1,128}$/;
 
-function isDid(v: unknown): v is string {
-  return typeof v === "string" && v.startsWith("did:") && v.length <= MAX_DID_CHARS;
-}
-
 const MEMBERS: Record<NotificationsPageOp["op"], string[]> = {
   list: ["op", "hostDid", "member", "kinds"],
   answer: ["op", "hostDid", "member", "recordId", "accept"],
@@ -110,8 +106,8 @@ export function notificationsPageParamsRefusal(raw: unknown): string | null {
   for (const k of Object.keys(p)) {
     if (!allowed.includes(k)) return `${p.op} takes no \`${k}\``;
   }
-  if (!isDid(p.hostDid)) return "hostDid must be a DID";
-  if (p.member !== undefined && !isDid(p.member)) return "member must be a DID";
+  if (!hasDidCharacters(p.hostDid)) return "hostDid must be a DID";
+  if (p.member !== undefined && !hasDidCharacters(p.member)) return "member must be a DID";
   if (p.op === "list") {
     if (
       p.kinds !== undefined &&
