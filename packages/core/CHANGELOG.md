@@ -8,6 +8,13 @@ For history before this file, see `git log` on `packages/core`.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A TSP reply settles the request it answers when several wait.** While one
+  frame was being opened, another could settle a request or a request could run
+  out of time; the first frame then took the wrong request off the list, or was
+  never offered to the one it answers. That request ended in a timeout.
+
 ### Changed
 
 - **`KeyCurve` includes the ML-DSA parameter sets** (`"ML-DSA-44"`,
