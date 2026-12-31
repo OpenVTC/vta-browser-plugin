@@ -91,6 +91,7 @@ import {
   setRemoteDidResolver,
   setLocalDidGuard,
   setLocalResolveAgain,
+  newerLocalDocument,
   resolveLocalDidDocumentAgain,
   guardDidHost,
   vtaDidResolver,
@@ -2738,7 +2739,7 @@ function didsResolvedLocally(): string[] {
 if (!isDevBuild()) setLocalDidGuard(guardDidHost);
 // The sender of a DIDComm message may have changed its keys since its document
 // was resolved: asked for once more, within the limit the proofs share.
-setLocalResolveAgain(resolveLocalDidDocumentAgain);
+setLocalResolveAgain(resolveLocalDidDocumentAgain, newerLocalDocument);
 
 setRemoteDidResolver(
   vtaDidResolver(async () => {
