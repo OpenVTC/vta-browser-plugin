@@ -503,7 +503,8 @@ function VotedView({
         <Badge state="done" />
         <div style={{ display: "grid", gap: 4 }}>
           <strong>You voted on {dayWords(voted.on)}</strong>
-          <span style={muted}>{outcomeWords(voted).replace(/^t/, "T")}.</span>
+          {/* The wallet does not remember whether the receipt was checked. */}
+          <span style={muted}>The ballot box said that {answered(voted)}.</span>
         </div>
       </div>
       {view.canRevote ? (
@@ -729,12 +730,13 @@ function stepWords(step: CastStep, boxHost: string): string {
     case "send":
       return `Sending it straight to the ballot box at ${boxHost}`;
     case "receipt":
-      return "The ballot box counted it — checking its signed receipt";
+      return "The ballot box answered — your agent checks its signed receipt";
   }
 }
 
 /** Each step's state, from the background's last report. A `wait` past its end
- *  is the post under way: the two run in one offscreen call. */
+ *  is the post under way: the two run in one offscreen call. A receipt the
+ *  agent has not checked is still to do when the rest is done. */
 export function castStepStates(p: CastProgress | null, now: number): Record<CastStep, StepState> {
   const out = Object.fromEntries(CAST_STEPS.map((s) => [s, "pending"])) as Record<CastStep, StepState>;
   if (!p) {
@@ -743,6 +745,7 @@ export function castStepStates(p: CastProgress | null, now: number): Record<Cast
   }
   if (p.phase === "done") {
     for (const s of CAST_STEPS) out[s] = "done";
+    if (p.receiptNotChecked !== undefined) out.receipt = "pending";
     return out;
   }
   let at: CastStep = p.step;

@@ -193,8 +193,10 @@ test("a vote whose receipt the agent has not checked was sent, and the rest is w
   const text = rendered.text();
   assert.match(text, /Your vote was sent/);
   assert.match(text, /, the ballot box answered that it counted it \(board entry 9\)\. The community was not told\./);
-  assert.doesNotMatch(text, /Your vote is in|, the ballot box counted it/);
+  assert.doesNotMatch(text, /Your vote is in|, the ballot box counted it|The ballot box counted it/);
   assert.doesNotMatch(rendered.all('[data-testid="election-cast-ok"]')[0]!.getAttribute("style")!, /w-ok/);
+  const step = (name: string) => rendered.all(`[data-step="${name}"]`)[0]!.getAttribute("data-state");
+  assert.deepEqual([step("send"), step("receipt")], ["done", "pending"]);
   assert.match(text, /has not checked the ballot box’s receipt\. The ballot box says that it counted your vote: you need not vote again\./);
   assert.match(text, /What your agent saidreceiptInvalid\. Your vote was lost/);
   assert.doesNotMatch(text, /was not cast|keeps its signed receipt|could not keep/);
@@ -251,7 +253,7 @@ test("a remembered vote opens on it, and offers a change only where the election
   const voted = { on: "2026-11-02", status: "counted" };
   const can = await mount(view({ voted }));
   assert.match(can.rendered.text(), /You voted on/);
-  assert.match(can.rendered.text(), /The ballot box counted it\./);
+  assert.match(can.rendered.text(), /The ballot box said that it counted it\./);
   assert.doesNotMatch(can.rendered.text(), /board entry/);
   assert.match(can.rendered.text(), /what this browser.s wallet remembers/);
   assert.equal(can.rendered.all('[data-testid="ballot-cast"]').length, 0);
