@@ -2823,13 +2823,13 @@ async function maybeRelayConsentLocally(
   // no prompt and no error, while the same message sent by hand from this
   // console (worker already awake) prompted correctly.
   //
-  // `connect` does start the worker, and an open port keeps it alive — which
-  // also covers the decision itself: the prompt awaits a human, far past the
-  // ~30s idle teardown that would otherwise discard the resolver held in the
-  // worker's memory.
+  // `connect` does start the worker. The open port does not keep it alive
+  // (since Chrome 114): the background does that itself while the prompt awaits
+  // a human (`keep-awake.ts`), far past the ~30s idle teardown that would
+  // otherwise discard the resolver held in the worker's memory.
   //
-  // Disconnected in `finally` so an answered, denied or failed prompt does not
-  // leave the worker pinned awake.
+  // Disconnected in `finally`: that an answered, denied or failed prompt is over
+  // changes the count on the badge.
   const keepAlive = chrome.runtime.connect({ name: CONSENT_KEEPALIVE_PORT });
   try {
     const result = (await chrome.runtime.sendMessage({
@@ -5119,13 +5119,13 @@ async function handleTaskConsent(
   // no prompt and no error, while the same message sent by hand from this
   // console (worker already awake) prompted correctly.
   //
-  // `connect` does start the worker, and an open port keeps it alive — which
-  // also covers the decision itself: the prompt awaits a human, far past the
-  // ~30s idle teardown that would otherwise discard the resolver held in the
-  // worker's memory.
+  // `connect` does start the worker. The open port does not keep it alive
+  // (since Chrome 114): the background does that itself while the prompt awaits
+  // a human (`keep-awake.ts`), far past the ~30s idle teardown that would
+  // otherwise discard the resolver held in the worker's memory.
   //
-  // Disconnected in `finally` so an answered, denied or failed prompt does not
-  // leave the worker pinned awake.
+  // Disconnected in `finally`: that an answered, denied or failed prompt is over
+  // changes the count on the badge.
   const keepAlive = chrome.runtime.connect({ name: CONSENT_KEEPALIVE_PORT });
   try {
     const result = (await chrome.runtime.sendMessage({

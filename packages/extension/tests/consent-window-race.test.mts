@@ -31,6 +31,7 @@ function fakeChrome(opts: { createFails?: boolean } = {}) {
   const listeners = new Set<(id: number) => void>();
   const timers: Array<() => void> = [];
   let nextId = 100;
+  let held = 0;
   const opened: number[] = [];
   const deps: ConsentWindowDeps = {
     windows: {
@@ -51,11 +52,16 @@ function fakeChrome(opts: { createFails?: boolean } = {}) {
       timers.push(fn);
     },
     graceMs: CLOSE_GRACE_MS,
+    hold: () => {
+      held++;
+      return () => void held--;
+    },
   };
   return {
     deps,
     opened,
     listenerCount: () => listeners.size,
+    held: () => held,
     /** The browser reports a window gone. */
     remove(id: number) {
       for (const l of [...listeners]) l(id);
@@ -353,4 +359,29 @@ test("a window that asks to stay open stays only once the background took its de
   });
   assert.equal(await failed({ approved: true }, { keepOpen: true }), false);
   assert.deepEqual(events, ["close", "close"], "a decision nobody took closes the window as before");
+});
+
+test("the worker is kept awake from the call until the window is gone", () => {
+  const speak = quiet();
+  try {
+    const c = fakeChrome();
+    const pending = new Map<string, ConsentDecision>();
+    const { consentId, outcome, winId } = raiseConsent(c, pending);
+    assert.equal(c.held(), 1);
+    c.remove(winId + 1);
+    c.elapse();
+    assert.equal(c.held(), 1, "another window is not this one");
+    deliverConsentResult(pending, { consentId, approved: true });
+    c.remove(winId);
+    assert.equal(c.held(), 1, "a decision may still be on its way");
+    c.elapse();
+    assert.equal(c.held(), 0);
+    assert.equal(outcome.approved, true);
+
+    const failing = fakeChrome({ createFails: true });
+    raiseConsent(failing, new Map());
+    assert.equal(failing.held(), 0, "a window that could not be opened");
+  } finally {
+    speak();
+  }
 });
