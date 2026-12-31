@@ -503,8 +503,8 @@ export const RUNTIME_TASK_CONSENT = "vta-wallet/task-consent" as const;
  *
  *  `chrome.runtime.sendMessage` from an offscreen document does not dependably
  *  START a terminated MV3 service worker, so the ask can resolve nowhere and
- *  hang with nothing thrown. `connect` does start it, and holding the port open
- *  keeps it alive across a decision that waits on a human. */
+ *  hang with nothing thrown. `connect` does start it. The open port does not
+ *  keep it alive; `keep-awake.ts` does. */
 export const CONSENT_KEEPALIVE_PORT = "pnm/consent-keepalive" as const;
 /** offscreen → background: a step-up approve-request has VERIFIED and the
  *  human must now decide. Fired mid-flow — after `verifyStepUpApproveRequest`

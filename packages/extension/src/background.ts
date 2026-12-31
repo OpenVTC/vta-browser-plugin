@@ -346,6 +346,7 @@ import {
 import { proxyTargetRefusal, vetEgressUrl } from "./proxy-url.js";
 import { displayText } from "./prompt-text.js";
 import { ConsentReplayLedger, replayKey } from "./consent-replay.js";
+import { backgroundAwake } from "./keep-awake.js";
 import { deliverConsentResult, openConsentWindow, type ConsentDecision } from "./consent-window.js";
 import { parseTriggerLink, outcomeOf, triggerLinkMessage } from "@openvtc/pnm-core/links";
 import { isTriggerLinkShaped } from "./trigger-link-click.js";
@@ -888,10 +889,10 @@ async function ensureOffscreenDocument(): Promise<void> {
 // the identical message dispatched by hand from the console (with the worker
 // already awake) prompted correctly.
 //
-// `chrome.runtime.connect` does start the worker, and an open port keeps it
-// alive for the connection's lifetime — which also covers the second half of
-// the problem: `requestTaskConsent` awaits a human decision that can take
-// minutes, far past the ~30s idle teardown, with the resolver held in memory.
+// `chrome.runtime.connect` does start the worker. It does not keep it alive
+// (since Chrome 114), and `requestTaskConsent` awaits a human decision that can
+// take minutes, far past the ~30s idle teardown, with the resolver held in
+// memory. `keep-awake.ts` is for that.
 //
 // The listener body is deliberately empty. Accepting the connection is the
 // entire purpose; there is no protocol here.
@@ -1491,7 +1492,7 @@ chrome.runtime.onConnect.addListener((port) => {
   void refreshPendingBadge();
   port.onDisconnect.addListener(() => {
     void refreshPendingBadge();
-    // Nothing to clean up — the port exists only to hold the worker awake.
+    // Nothing to clean up — the port exists only to start the worker.
   });
 });
 
@@ -4745,7 +4746,15 @@ async function pinSignInOrigin(record: SignInFlowRecord, agentDid: string | unde
 }
 
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) =>
+  backgroundAwake.whileAnswering(onBackgroundMessage)(message, sender, sendResponse),
+);
+
+function onBackgroundMessage(
+  message: unknown,
+  sender: chrome.runtime.MessageSender,
+  sendResponse: (response?: unknown) => void,
+): boolean {
   // Defence-in-depth: only accept messages from this extension's
   // own scripts (content scripts, offscreen document, popup,
   // confirm pages). MV3 isolation already prevents external
@@ -4854,7 +4863,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   return routeRuntimeMessage(message, sender, sendResponse, msgType);
-});
+}
 
 /** Every runtime message past the sender and origin checks above. Returns
  *  `true` when it will answer asynchronously, as a listener does. */
