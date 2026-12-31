@@ -132,3 +132,20 @@ test("vti_cal_080_083: the agenda adds, lists and removes sessions; a seat only 
   await calendarAgendaRemove(s, AGENT, "c", COMMUNITY, "evt_aaaaaaaaaaaaaaaa", "ses_aaaaaaaaaaaaaaaa");
   assert.equal("keepSeat" in s.sent[2].envelope.payload, false);
 });
+
+test("calls for which the agent contacts other people's agents are waited for longer, and the others are not", async () => {
+  const s = recordingSender({});
+  await findTimeCreate(s, AGENT, { contextId: "personal" });
+  await findTimeClose(s, AGENT, "personal", "req_1");
+  await findTimeDelete(s, AGENT, "personal", "req_1");
+  await findTimeInvitedShow(s, AGENT, "personal", HOST, "req_1");
+  await findTimeInvitedAnswer(s, AGENT, "personal", HOST, "req_1", []);
+  assert.deepEqual(s.sent.map((c) => c.opts.timeoutMs), Array(5).fill(80_000));
+  s.sent.length = 0;
+  await findTimeShow(s, AGENT, "personal", "req_1");
+  await findTimeList(s, AGENT, "personal");
+  await findTimeInvitedList(s, AGENT, "personal");
+  await findTimeSettingsSet(s, AGENT, "personal", HOST, true);
+  await findTimeSettingsShow(s, AGENT, "personal");
+  assert.deepEqual(s.sent.map((c) => c.opts.timeoutMs), Array(5).fill(undefined));
+});

@@ -17,7 +17,8 @@
 // The reference client is `pnm findtime` (verifiable-trust-infrastructure
 // `vta-cli-common/src/commands/findtime.rs`).
 
-import type { TrustTaskSender } from "../vta/channel.js";
+import { minRelayBudgetMs } from "../vta/budget.js";
+import type { SendOpts, TrustTaskSender } from "../vta/channel.js";
 import { buildTrustTask } from "../vta/trust-task.js";
 
 import {
@@ -112,15 +113,22 @@ export interface FindTimeAgent {
   service: { did: string };
 }
 
+/** For the calls the agent answers only after it has contacted other people's
+ *  agents, one after another when it notifies invitees. The channels' own 20 to
+ *  30 seconds are too short for that, and repeating a call that seemed to fail
+ *  can do it twice. */
+const CONTACTS_OTHERS: Pick<SendOpts, "timeoutMs"> = { timeoutMs: minRelayBudgetMs() };
+
 function ask<R>(
   sender: TrustTaskSender,
   agent: FindTimeAgent,
   type: string,
   responseType: string,
   payload: Record<string, unknown>,
+  opts: Pick<SendOpts, "timeoutMs"> = {},
 ): Promise<R> {
   const envelope = buildTrustTask(type, payload, { issuer: agent.holder.did, recipient: agent.service.did });
-  return sender.send<R>(envelope, { expectedResponseType: responseType, operationLabel: type.slice(type.indexOf("/spec/") + 6) });
+  return sender.send<R>(envelope, { expectedResponseType: responseType, operationLabel: type.slice(type.indexOf("/spec/") + 6), ...opts });
 }
 
 function given(o: Record<string, unknown>): Record<string, unknown> {
@@ -139,7 +147,7 @@ export function findTimeCreate(
   agent: FindTimeAgent,
   draft: FindTimeRequestDraft,
 ): Promise<VTAFindTimeCreateResponsePayload> {
-  return ask(sender, agent, CREATE, CREATE_RESPONSE, given({ ...draft }));
+  return ask(sender, agent, CREATE, CREATE_RESPONSE, given({ ...draft }), CONTACTS_OTHERS);
 }
 
 export function findTimeShow(
@@ -169,7 +177,7 @@ export function findTimeClose(
   requestId: string,
   chosenSlotId?: string,
 ): Promise<VTAFindTimeCloseResponsePayload> {
-  return ask(sender, agent, CLOSE, CLOSE_RESPONSE, given({ contextId, requestId, chosenSlotId }));
+  return ask(sender, agent, CLOSE, CLOSE_RESPONSE, given({ contextId, requestId, chosenSlotId }), CONTACTS_OTHERS);
 }
 
 export function findTimeDelete(
@@ -178,7 +186,7 @@ export function findTimeDelete(
   contextId: string,
   requestId: string,
 ): Promise<VTAFindTimeDeleteResponsePayload> {
-  return ask(sender, agent, DELETE, DELETE_RESPONSE, { contextId, requestId });
+  return ask(sender, agent, DELETE, DELETE_RESPONSE, { contextId, requestId }, CONTACTS_OTHERS);
 }
 
 // ------------------------------------------------------------- invitee side
@@ -201,7 +209,7 @@ export function findTimeInvitedShow(
   host: string,
   requestId: string,
 ): Promise<VTAFindTimeInvitedShowResponsePayload> {
-  return ask(sender, agent, INVITED_SHOW, INVITED_SHOW_RESPONSE, { contextId, host, requestId });
+  return ask(sender, agent, INVITED_SHOW, INVITED_SHOW_RESPONSE, { contextId, host, requestId }, CONTACTS_OTHERS);
 }
 
 /** The member's own answers — one per time — sent to the host. Once given,
@@ -215,7 +223,7 @@ export function findTimeInvitedAnswer(
   answers: { slotId: string; choice: FindTimeChoice }[],
   displayName?: string,
 ): Promise<VTAFindTimeInvitedAnswerResponsePayload> {
-  return ask(sender, agent, INVITED_ANSWER, INVITED_ANSWER_RESPONSE, given({ contextId, host, requestId, answers, displayName }));
+  return ask(sender, agent, INVITED_ANSWER, INVITED_ANSWER_RESPONSE, given({ contextId, host, requestId, answers, displayName }), CONTACTS_OTHERS);
 }
 
 /** Whether the agent may answer a host's requests from the calendar. */

@@ -12,7 +12,8 @@
 // The reference client is `pnm events` (verifiable-trust-infrastructure
 // `vta-cli-common/src/commands/events.rs`).
 
-import type { TrustTaskSender } from "../vta/channel.js";
+import { minRelayBudgetMs } from "../vta/budget.js";
+import type { SendOpts, TrustTaskSender } from "../vta/channel.js";
 import { buildTrustTask } from "../vta/trust-task.js";
 
 import {
@@ -124,15 +125,22 @@ export interface EventsAgent {
   service: { did: string };
 }
 
+/** For the calls the agent answers only after it has contacted other people's
+ *  agents, one after another when it notifies invitees. The channels' own 20 to
+ *  30 seconds are too short for that, and repeating a call that seemed to fail
+ *  can do it twice. */
+const CONTACTS_OTHERS: Pick<SendOpts, "timeoutMs"> = { timeoutMs: minRelayBudgetMs() };
+
 function ask<R>(
   sender: TrustTaskSender,
   agent: EventsAgent,
   type: string,
   responseType: string,
   payload: Record<string, unknown>,
+  opts: Pick<SendOpts, "timeoutMs"> = {},
 ): Promise<R> {
   const envelope = buildTrustTask(type, payload, { issuer: agent.holder.did, recipient: agent.service.did });
-  return sender.send<R>(envelope, { expectedResponseType: responseType, operationLabel: type.slice(type.indexOf("/spec/") + 6) });
+  return sender.send<R>(envelope, { expectedResponseType: responseType, operationLabel: type.slice(type.indexOf("/spec/") + 6), ...opts });
 }
 
 function given(o: Record<string, unknown>): Record<string, unknown> {
@@ -157,11 +165,11 @@ export function hostedEventUpdate(
   eventId: string,
   change: HostedEventChange,
 ): Promise<VTAEventsUpdateResponsePayload> {
-  return ask(sender, agent, UPDATE, UPDATE_RESPONSE, given({ eventId, ...change }));
+  return ask(sender, agent, UPDATE, UPDATE_RESPONSE, given({ eventId, ...change }), CONTACTS_OTHERS);
 }
 
 export function hostedEventPublish(sender: TrustTaskSender, agent: EventsAgent, eventId: string): Promise<VTAEventsPublishResponsePayload> {
-  return ask(sender, agent, PUBLISH, PUBLISH_RESPONSE, { eventId });
+  return ask(sender, agent, PUBLISH, PUBLISH_RESPONSE, { eventId }, CONTACTS_OTHERS);
 }
 
 /** Cancel a published event: every invitation is withdrawn. */
@@ -171,7 +179,7 @@ export function hostedEventCancel(
   eventId: string,
   reason?: string,
 ): Promise<VTAEventsCancelResponsePayload> {
-  return ask(sender, agent, CANCEL, CANCEL_RESPONSE, given({ eventId, reason }));
+  return ask(sender, agent, CANCEL, CANCEL_RESPONSE, given({ eventId, reason }), CONTACTS_OTHERS);
 }
 
 /** Delete a draft or a cancelled event from the agent. */
@@ -198,7 +206,7 @@ export function hostedEventInvite(
   eventId: string,
   invitees: [string, ...string[]],
 ): Promise<VTAEventsInvitationsSendResponsePayload> {
-  return ask(sender, agent, INVITATIONS_SEND, INVITATIONS_SEND_RESPONSE, { eventId, invitees });
+  return ask(sender, agent, INVITATIONS_SEND, INVITATIONS_SEND_RESPONSE, { eventId, invitees }, CONTACTS_OTHERS);
 }
 
 /** Revoke one invitation: its notification is withdrawn. */
@@ -208,7 +216,7 @@ export function hostedEventRevokeInvitation(
   eventId: string,
   invitationId: string,
 ): Promise<VTAEventsInvitationsRevokeResponsePayload> {
-  return ask(sender, agent, INVITATIONS_REVOKE, INVITATIONS_REVOKE_RESPONSE, { eventId, invitationId });
+  return ask(sender, agent, INVITATIONS_REVOKE, INVITATIONS_REVOKE_RESPONSE, { eventId, invitationId }, CONTACTS_OTHERS);
 }
 
 export function hostedEventRegistrations(
@@ -240,7 +248,7 @@ export function invitedEventShow(
   host: string,
   eventId: string,
 ): Promise<VTAEventsInvitedShowResponsePayload> {
-  return ask(sender, agent, INVITED_SHOW, INVITED_SHOW_RESPONSE, { contextId, host, eventId });
+  return ask(sender, agent, INVITED_SHOW, INVITED_SHOW_RESPONSE, { contextId, host, eventId }, CONTACTS_OTHERS);
 }
 
 /** What an answer may carry beside going / maybe / withdraw. */
@@ -257,5 +265,5 @@ export function invitedEventRespond(
   answer: "going" | "maybe" | "withdraw",
   extras: InvitedAnswerExtras = {},
 ): Promise<VTAEventsInvitedRespondResponsePayload> {
-  return ask(sender, agent, INVITED_RESPOND, INVITED_RESPOND_RESPONSE, given({ contextId, host, eventId, answer, ...extras }));
+  return ask(sender, agent, INVITED_RESPOND, INVITED_RESPOND_RESPONSE, given({ contextId, host, eventId, answer, ...extras }), CONTACTS_OTHERS);
 }

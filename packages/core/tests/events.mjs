@@ -89,3 +89,23 @@ test("vti_pev_032_036: invitations from people are listed, read and answered as 
   await invitedEventRespond(s, AGENT, "personal", HOST, EVT, "withdraw");
   assert.deepEqual(s.sent[4].envelope.payload, { contextId: "personal", host: HOST, eventId: EVT, answer: "withdraw" });
 });
+
+test("calls for which the agent contacts other people's agents are waited for longer, and the others are not", async () => {
+  const s = recordingSender({});
+  await hostedEventUpdate(s, AGENT, EVT, { title: "Lunch" });
+  await hostedEventPublish(s, AGENT, EVT);
+  await hostedEventCancel(s, AGENT, EVT);
+  await hostedEventInvite(s, AGENT, EVT, ["did:key:zCarol"]);
+  await hostedEventRevokeInvitation(s, AGENT, EVT, "inv_1");
+  await invitedEventShow(s, AGENT, "personal", HOST, EVT);
+  await invitedEventRespond(s, AGENT, "personal", HOST, EVT, "going");
+  assert.deepEqual(s.sent.map((c) => c.opts.timeoutMs), Array(7).fill(80_000));
+  s.sent.length = 0;
+  await hostedEventCreate(s, AGENT, { contextId: "personal" });
+  await hostedEventDelete(s, AGENT, EVT);
+  await hostedEventList(s, AGENT);
+  await hostedEventShow(s, AGENT, EVT);
+  await hostedEventRegistrations(s, AGENT, EVT);
+  await invitedEventsList(s, AGENT, "personal");
+  assert.deepEqual(s.sent.map((c) => c.opts.timeoutMs), Array(6).fill(undefined));
+});
