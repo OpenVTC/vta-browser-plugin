@@ -4203,7 +4203,7 @@ async function handleTriggerLink(msg: RuntimeTriggerLinkRequest, tabId: number |
   // A step-up handed to the person (VTI-LNK-125 – 131) is not a sign-in: no
   // window of its own, the approver prompt, and the outcome as a notice.
   if (parsed.ok && parsed.link.flow?.spec.name === "step-up") {
-    void runStepUpLink(link).then(notifyStepUpOutcome);
+    openStepUpLink(link);
     return;
   }
   await openSignInWindow({
@@ -4299,6 +4299,18 @@ async function requestStepUpIdentityChoice(view: StepUpIdentityChoiceView): Prom
       what: "step-up identity window",
     });
   });
+}
+
+/** Run a step-up link whose sender has had its answer, or gets none: the outcome
+ *  is a notice. Nothing else keeps the worker awake until the prompt opens. */
+function openStepUpLink(link: string): void {
+  void backgroundAwake
+    .during(runStepUpLink(link))
+    .catch((e: unknown): RuntimeStepUpLinkResponse => ({
+      ok: false,
+      error: e instanceof Error ? e.message : String(e),
+    }))
+    .then(notifyStepUpOutcome);
 }
 
 async function runStepUpLink(link: string): Promise<RuntimeStepUpLinkResponse> {
@@ -4842,22 +4854,28 @@ function onBackgroundMessage(
     // injected keeps running in every open tab of that site until it reloads.
     // So the grant is checked here, per call, not trusted from registration.
     if (!isExtensionPageSender(sender)) {
-      void hasOriginPermission(attested).then(
-        (granted) => {
-          if (!granted) {
-            sendResponse({
-              ok: false,
-              error: `${attested} is no longer connected to this wallet`,
-              code: "originNotPermitted",
-            });
-            return;
-          }
-          // A route that answered synchronously, or not at all, returns false;
-          // close the channel for it (a second sendResponse is ignored).
-          if (!routeRuntimeMessage(message, sender, sendResponse, msgType)) sendResponse(undefined);
-        },
-        () => sendResponse({ ok: false, error: "permission check failed", code: "originNotPermitted" }),
-      );
+      void hasOriginPermission(attested)
+        .then(
+          (granted) => {
+            if (!granted) {
+              sendResponse({
+                ok: false,
+                error: `${attested} is no longer connected to this wallet`,
+                code: "originNotPermitted",
+              });
+              return;
+            }
+            // A route that answered synchronously, or not at all, returns false;
+            // close the channel for it (a second sendResponse is ignored).
+            if (!routeRuntimeMessage(message, sender, sendResponse, msgType)) sendResponse(undefined);
+          },
+          () => sendResponse({ ok: false, error: "permission check failed", code: "originNotPermitted" }),
+        )
+        // The route failed before it could answer. The page is not told why.
+        .catch((e: unknown) => {
+          console.error(`[background] ${msgType} failed`, e);
+          sendResponse({ ok: false, error: "the wallet could not handle this request" });
+        });
       return true;
     }
   }
@@ -5384,14 +5402,18 @@ function routeRuntimeMessage(
       return false;
     }
     if (parsed.link.flow?.spec.name === "sign-in") {
-      void readActiveConnection().then(async (active) => {
-        if (!active.ok) {
-          sendResponse({ ok: false, error: active.error } satisfies RuntimeStepUpLinkResponse);
-          return;
-        }
-        sendResponse({ ok: true, result: { outcome: "opened" } } satisfies RuntimeStepUpLinkResponse);
-        await openPastedSignIn(link);
-      });
+      readActiveConnection()
+        .then(async (active) => {
+          if (!active.ok) {
+            sendResponse({ ok: false, error: active.error } satisfies RuntimeStepUpLinkResponse);
+            return;
+          }
+          sendResponse({ ok: true, result: { outcome: "opened" } } satisfies RuntimeStepUpLinkResponse);
+          await openPastedSignIn(link);
+        })
+        .catch((e: unknown) =>
+          sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) } satisfies RuntimeStepUpLinkResponse),
+        );
       return true; // async sendResponse
     }
     if (parsed.link.flow?.spec.name !== "step-up") {
@@ -5399,12 +5421,7 @@ function routeRuntimeMessage(
       return false;
     }
     sendResponse({ ok: true, result: { outcome: "opened" } } satisfies RuntimeStepUpLinkResponse);
-    void runStepUpLink(link)
-      .catch((e: unknown): RuntimeStepUpLinkResponse => ({
-        ok: false,
-        error: e instanceof Error ? e.message : String(e),
-      }))
-      .then(notifyStepUpOutcome);
+    openStepUpLink(link);
     return false;
   }
 

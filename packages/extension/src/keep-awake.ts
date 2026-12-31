@@ -23,6 +23,9 @@ type MessageListener<S> = (message: unknown, sender: S, sendResponse: (response?
 export interface KeepAwake {
   /** Keep the worker awake until the returned function is called. */
   hold: () => () => void;
+  /** Keep it awake until `work` has ended, well or not: for work that goes on
+   *  after the message that asked for it was answered. */
+  during: <T>(work: Promise<T>) => Promise<T>;
   /** Wrap a message listener: awake from a message until its answer. */
   whileAnswering: <S>(listener: MessageListener<S>) => MessageListener<S>;
 }
@@ -49,6 +52,7 @@ export function createKeepAwake(deps: KeepAwakeDeps): KeepAwake {
 
   return {
     hold,
+    during: (work) => work.finally(hold()),
     whileAnswering: (listener) => (message, sender, sendResponse) => {
       const release = hold();
       let answersLater = false;

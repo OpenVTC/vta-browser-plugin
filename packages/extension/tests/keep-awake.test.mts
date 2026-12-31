@@ -87,12 +87,44 @@ test("nothing stays open where no answer will come", () => {
   assert.equal(timers.size, 0);
 });
 
+test("work that goes on after its answer is covered until it ends, well or not", async () => {
+  const { awake, pass, pings, timers } = setup();
+  let end: (v: string) => void = () => {};
+  const work = awake.during(new Promise<string>((done) => (end = done)));
+  pass(45);
+  assert.deepEqual(pings, [20, 40]);
+  end("done");
+  assert.equal(await work, "done");
+  assert.equal(timers.size, 0);
+  await assert.rejects(awake.during(Promise.reject(new Error("failed"))), /failed/);
+  assert.equal(timers.size, 0);
+});
+
 test("a call that fails does not stop the next", async () => {
   const { awake, pass, pings } = setup(() => Promise.reject(new Error("not now")));
   awake.hold();
   pass(40);
   await new Promise((done) => setImmediate(done));
   assert.equal(pings.length, 2);
+});
+
+test("every message gets an answer, and a page is not told why its request failed", () => {
+  const background = readFileSync(new URL("../src/background.ts", import.meta.url), "utf8");
+  const after = (from: string, to: string) => {
+    const at = background.indexOf(from);
+    assert.ok(at > 0, from);
+    return background.slice(at, background.indexOf(to, at));
+  };
+  const page = after("void hasOriginPermission(attested)", "return true;");
+  assert.match(page, /\)\s*(\/\/[^\n]*\s*)*\.catch\(/);
+  assert.match(page.slice(page.indexOf(".catch(")), /sendResponse\(\{ ok: false, error: "the wallet could not handle this request" \}\)/);
+  const pasted = after('if (parsed.link.flow?.spec.name === "sign-in") {', "return true;");
+  assert.match(pasted, /\.catch\(\(e: unknown\) =>\s*sendResponse\(/);
+  // Both ways a step-up link comes in, a click and the popup, use the one that
+  // stays awake.
+  assert.equal(background.match(/^\s+openStepUpLink\(link\);$/gm)?.length, 2);
+  assert.equal(background.match(/runStepUpLink\(link\)/g)?.length, 1);
+  assert.match(background, /\.during\(runStepUpLink\(link\)\)/);
 });
 
 test("the background holds itself awake while it answers", () => {
