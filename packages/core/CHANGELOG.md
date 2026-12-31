@@ -14,9 +14,10 @@ For history before this file, see `git log` on `packages/core`.
   frame was being opened, another could settle a request or a request could run
   out of time; the first frame then took the wrong request off the list, or was
   never offered to the one it answers. That request ended in a timeout.
-- **Each listed key is read once.** Of a signer that declares the `pq` posture,
-  a signer that lists more than 64 keys under a relationship, or more than 8 of
-  over 200 characters, is refused before any is read. A key has up to 4,096.
+- **The listed keys are counted first.** A signer that declares the `pq` posture
+  and lists more than 64 keys under a relationship, or more than 8 of over 200
+  characters, is refused before any is read. One listed twice counts twice. A
+  key has up to 4,096 characters.
 - **A request for consent or step-up by a signer the wallet is not enrolled with
   is refused before its DID is resolved.** `verifyTrustTaskProof` takes
   `refuseSigner` for this. A `proofValue` longer than its suite's signature is

@@ -85,7 +85,7 @@ export function base58btcEncode(bytes: Uint8Array): string {
   return out;
 }
 
-/** Longest text {@link base58btcDecode} reads, as in `@openvtc/vti-didcomm-js`. Reading takes quadratic time. */
+/** Longest text {@link base58btcDecode} reads, as in `@openvtc/vti-didcomm-js`. */
 export const MAX_BASE58_LEN = 8192;
 
 /** The wallet's one base58btc decoder. Throws for more than {@link MAX_BASE58_LEN} characters. */

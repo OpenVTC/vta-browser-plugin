@@ -87,16 +87,13 @@ export function effectiveCryptoPosture(doc: unknown): CryptoPosture {
   return declared;
 }
 
-/**
- * What `doc` lists under `relationship`. The same reference written more than
- * once is one entry.
- */
+/** What `doc` lists under `relationship`. */
 export function listedEntries(doc: Record<string, unknown>, relationship: string): unknown[] {
   const entries = doc[relationship];
-  return Array.isArray(entries) ? [...new Set<unknown>(entries)] : [];
+  return Array.isArray(entries) ? entries : [];
 }
 
-/** Most keys read from one relationship of a DID document. */
+/** Most entries of one relationship of a DID document, as in Rust (`affinidi-did-common`): one listed twice counts twice. */
 const MAX_LISTED_KEYS = 64;
 /** Most of them that may be long, as post-quantum keys are. */
 const MAX_LONG_KEYS = 8;
@@ -170,7 +167,12 @@ function decodePublicKey(vm: unknown): ListedKey | undefined {
   }
 }
 
-/** The longest multikey read. An ML-DSA-87 key, the longest in use, has 3,544 characters. */
+/**
+ * The longest multikey read, as in `@openvtc/vti-didcomm-js`. Rust
+ * (`affinidi-encoding`) reads 8,192. The posture is the same either way: an
+ * ML-DSA-87 key, the longest in use, has 3,544 characters, and a longer text
+ * is no key that a rule asks for.
+ */
 export const MAX_MULTIKEY_LEN = 4096;
 
 /**

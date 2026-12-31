@@ -137,7 +137,6 @@ export function proofValueBaseOf(cryptosuite: unknown): "z" | "u" | undefined {
 /** The most proofs read on a document many people read: `RoomProof`'s bound (`rooms/_shared/0.6`). */
 export const MAX_PROOFS = 8;
 
-
 /** One verified member of a proof set. */
 export interface VerifiedProofMember {
   cryptosuite: string;

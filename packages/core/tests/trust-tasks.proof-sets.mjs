@@ -159,20 +159,18 @@ test("a pq signer's reply without its ML-DSA proof is refused (VTI-KEY-222)", as
   await assert.rejects(verifyTrustTaskReply(pqOnly, VTA, res()), /Ed25519 authentication key/);
 });
 
-test("each listed key of a pq signer is read once, up to 64 keys", async () => {
+test("up to 64 listed keys of a pq signer are read, repeated ones included", async () => {
   const check = (change) => {
     const doc = declaring("pq");
     change(doc);
     return verifyTrustTaskProof(reply("ed25519MlDsa65"), { expectedProofPurpose: "authentication", ...resolverOf({ [VTA]: doc }) });
   };
-  const start = performance.now();
-  for (const relationship of ["authentication", "assertionMethod", "keyAgreement"]) {
-    const repeated = Array(20_000).fill(`${VTA}#key-87`);
-    const r = await check((d) => (d[relationship] = [...(d[relationship] ?? []), ...repeated]));
-    // The set has no proof by key-87, which counts under `authentication`.
-    assert.equal(r.verified, relationship !== "authentication", r.reason);
-  }
-  assert.ok(performance.now() - start < 3_000);
+  const again = (n, id) => (d) => d.authentication.push(...Array(n).fill(`${VTA}${id}`));
+  const [short, long] = [declaring("pq").authentication.length, 1];
+  assert.equal((await check(again(64 - short, "#key-0"))).verified, true);
+  assert.match((await check(again(65 - short, "#key-0"))).reason, /lists more than 64 authentication keys/);
+  assert.equal((await check(again(8 - long, "#key-65"))).verified, true);
+  assert.match((await check(again(9 - long, "#key-65"))).reason, /more than 8 authentication keys of over 200/);
 
   const others = (n) => Array.from({ length: n }, (_, i) => ({ id: `${VTA}#x${i}`, type: "Multikey", controller: "did:web:other.example" }));
   assert.equal((await check((d) => d.authentication.push(...others(62)))).verified, true);
