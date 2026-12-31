@@ -22,7 +22,7 @@
 // earlier) is refused by `unpack` as `E_TSP_REVISION`, and that VTA refuses
 // ours. The VTA and this wallet cut over together.
 
-import { pack, unpack } from "@openvtc/vti-tsp-js";
+import { decodeEnvelope, pack, unpack } from "@openvtc/vti-tsp-js";
 
 import { openTspEnvelope, wrapTspEnvelope } from "./tsp-binding.js";
 import { ed25519, x25519 } from "@noble/curves/ed25519.js";
@@ -65,11 +65,20 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 
 type OpenedReply =
   | { ok: true; sender: string; doc: { type?: string; id?: unknown; payload?: unknown; threadId?: unknown } }
-  | { ok: false; decline: string };
+  | { ok: false; decline: string; unverified?: boolean };
 
 const openedFrames = new WeakMap<Uint8Array, Map<string, Promise<OpenedReply>>>();
 
 const hexOf = (b: Uint8Array): string => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+
+/** The sender a frame names in cleartext, unproven. */
+export function claimedSenderOf(bytes: Uint8Array): string | undefined {
+  try {
+    return decodeEnvelope(bytes).envelope.sender;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Unpack and open `bytes` as a reply from `vta` to `holder`, at most once per
  *  frame for any given pair of keys. Never rejects: a frame that does not open
@@ -95,7 +104,7 @@ export function openReplyOnce(
         senderSigningKey: vta.signingPublicKey,
       });
     } catch (err) {
-      return { ok: false, decline: `unpack failed: ${(err as Error).message}` };
+      return { ok: false, decline: `unpack failed: ${(err as Error).message}`, unverified: true };
     }
     try {
       // The reply comes back in the same binding envelope it was sent in. A
@@ -230,6 +239,10 @@ export interface TspChannelOptions {
   relationships?: RelationshipStore;
   /** How long to wait for an accept before sending anyway (default 5s). */
   handshakeTimeoutMs?: number;
+  /** The VTA's endpoint fetched anew, `undefined` for nothing newer
+   *  (`resolveVtaTspEndpointAgain`). Asked when a frame that names the VTA as
+   *  its sender does not open under the keys in hand. */
+  resolveVtaAgain?: () => Promise<TspRemoteEndpoint | undefined>;
   /** Reports each handshake outcome, for diagnostics. */
   onRelationship?: (outcome: RelationshipOutcome) => void;
 }
@@ -246,7 +259,8 @@ export class TspChannel implements TrustTaskChannel {
   readonly kind = "tsp" as const;
   private readonly transport: TspTransport;
   private readonly holder: TspHolderIdentity;
-  private readonly vta: TspRemoteEndpoint;
+  private vta: TspRemoteEndpoint;
+  private readonly resolveVtaAgain: TspChannelOptions["resolveVtaAgain"];
   private readonly signer: TaskSigner;
   private readonly timeoutMs: number;
   private readonly relationships: RelationshipStore;
@@ -262,6 +276,7 @@ export class TspChannel implements TrustTaskChannel {
     this.transport = opts.transport;
     this.holder = opts.holder;
     this.vta = opts.vta;
+    this.resolveVtaAgain = opts.resolveVtaAgain;
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.relationships = opts.relationships ?? new MemoryRelationshipStore();
     this.handshakeTimeoutMs = opts.handshakeTimeoutMs;
@@ -293,6 +308,19 @@ export class TspChannel implements TrustTaskChannel {
       });
     }
     await this.handshake;
+  }
+
+  /** Open `bytes` as the VTA's reply, and once more under newer keys where the
+   *  VTA has them. The sender a frame names is a claim: it decides whether to
+   *  look, and the signature decides whether to believe. */
+  private async openReply(bytes: Uint8Array): Promise<OpenedReply> {
+    const opened = await openReplyOnce(bytes, this.holder, this.vta);
+    if (opened.ok || !opened.unverified || claimedSenderOf(bytes) !== this.vta.vid) return opened;
+    const newer = await this.resolveVtaAgain?.();
+    if (!newer) return opened;
+    const reopened = await openReplyOnce(bytes, this.holder, newer);
+    if (reopened.ok) this.vta = newer;
+    return reopened;
   }
 
   /** Drop the cached relationship after a failed send.
@@ -389,7 +417,7 @@ export class TspChannel implements TrustTaskChannel {
       // expected on a shared socket (another peer's), but the reason is kept,
       // because "nothing I can read arrived" and "the VTA answered something I
       // did not expect" look identical from the timeout.
-      const opened = await openReplyOnce(bytes, this.holder, this.vta);
+      const opened = await this.openReply(bytes);
       if (!opened.ok) {
         lastDecline = opened.decline;
         return false;

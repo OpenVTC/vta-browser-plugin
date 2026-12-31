@@ -33,7 +33,7 @@ import { openTspEnvelope } from "./tsp-binding.js";
 
 import { VtaClientError } from "./errors.js";
 import { TRUST_TASK_ENVELOPE_TYPE } from "./protocol.js";
-import type { TspHolderIdentity, TspRemoteEndpoint } from "./tsp-channel.js";
+import { claimedSenderOf, type TspHolderIdentity, type TspRemoteEndpoint } from "./tsp-channel.js";
 
 const fromUtf8 = new TextDecoder();
 
@@ -43,6 +43,49 @@ export interface UnpackInboundTspOptions {
   /** Resolve a sender VID to its TSP keys. Called with the VID the frame names
    *  in cleartext, whose authenticity `unpack` then decides. */
   resolveSender: (vid: string) => Promise<TspRemoteEndpoint>;
+  /** The sender's endpoint fetched anew, after its signature did not verify;
+   *  `undefined` for nothing newer. Give it only for a sender the wallet has a
+   *  relation with ({@link inSenderOrder}): anybody can send a frame. */
+  resolveSenderAgain?: ((vid: string) => Promise<TspRemoteEndpoint | undefined>) | undefined;
+}
+
+/** Most frames of one sender that wait for their turn, and most senders. */
+export const MAX_FRAMES_IN_LINE = 64;
+export const MAX_SENDER_LINES = 32;
+const lines = new Map<string, { last: Promise<unknown>; length: number }>();
+
+/**
+ * Run `task` for an inbound frame after those for the earlier frames of the
+ * same sender to `inbox`. The transport starts a frame without waiting for the
+ * one before, so a frame that waits for its sender's new keys would be
+ * overtaken, and a cancellation applied before the accept it follows.
+ *
+ * Only a sender that `isRelated` has a line. Anybody else's frame never waits
+ * for keys, so it runs at once and takes no place; `task` is told which. A frame
+ * with no place left is refused: it is not acknowledged, and is delivered again.
+ */
+export async function inSenderOrder<T>(
+  inbox: string,
+  bytes: Uint8Array,
+  isRelated: (vid: string) => Promise<boolean>,
+  task: (related: boolean) => Promise<T>,
+): Promise<T> {
+  const sender = claimedSenderOf(bytes);
+  if (sender === undefined || !(await isRelated(sender))) return task(false);
+  const key = JSON.stringify([inbox, sender]);
+  const line = lines.get(key) ?? { last: Promise.resolve(), length: 0 };
+  if (line.length >= MAX_FRAMES_IN_LINE || (line.length === 0 && lines.size >= MAX_SENDER_LINES)) {
+    throw new VtaClientError("e.client.parse", "tsp inbound: too many frames are waiting");
+  }
+  line.length++;
+  lines.set(key, line);
+  const run = line.last.then(() => task(true));
+  line.last = run.catch(() => undefined);
+  try {
+    return await run;
+  } finally {
+    if (--line.length === 0) lines.delete(key);
+  }
 }
 
 /**
@@ -113,11 +156,17 @@ export async function unpackInboundTsp(
     );
   }
 
+  const openFrom = (endpoint: TspRemoteEndpoint) =>
+    unpack(bytes, {
+      receiverDecryptionKey: opts.holder.encryptionPrivateKey,
+      senderSigningKey: endpoint.signingPublicKey,
+    });
   let opened;
   try {
-    opened = await unpack(bytes, {
-      receiverDecryptionKey: opts.holder.encryptionPrivateKey,
-      senderSigningKey: sender.signingPublicKey,
+    opened = await openFrom(sender).catch(async (err: unknown) => {
+      const newer = await opts.resolveSenderAgain?.(claimedSender);
+      if (!newer) throw err;
+      return openFrom(newer);
     });
   } catch (err) {
     // Signature or sender-auth failure: the cleartext VID was a claim this
