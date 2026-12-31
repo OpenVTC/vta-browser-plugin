@@ -113,6 +113,13 @@ export async function contextPreviewDelete(
   };
 }
 
+/**
+ * How long a deletion is waited for (ms). The agent asks the hosts of the
+ * context's DIDs to take them down before it answers, and allows them 20
+ * seconds: as long as a REST call has, and most of what TSP and DIDComm have.
+ */
+export const CONTEXT_DELETE_TIMEOUT_MS = 60_000;
+
 /** Delete a context. Irreversible; see {@link contextPreviewDelete} first. */
 export async function contextDelete(
   sender: TrustTaskSender,
@@ -130,6 +137,7 @@ export async function contextDelete(
   const payload = await sender.send<VTAContextsDeleteResponsePayload>(envelope, {
     expectedResponseType: TASK_CONTEXTS_DELETE_RESPONSE,
     operationLabel: "vta/contexts/delete/1.2",
+    timeoutMs: CONTEXT_DELETE_TIMEOUT_MS,
   });
   return {
     id: payload.id,

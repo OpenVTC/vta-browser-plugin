@@ -8,6 +8,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { contextDelete, contextPreviewDelete } from "../dist/admin/index.js";
+import { DidcommVtaTransport, Identity, RestChannel, TspChannel, generateSigningIdentity } from "../dist/index.js";
+import { MemoryRelationshipStore } from "../dist/vta/tsp-relationship.js";
 
 const HOLDER = { did: "did:key:zAdmin" };
 const SERVICE = { did: "did:webvh:QmAgent:agent.example" };
@@ -127,4 +129,60 @@ test("a delete that left host copies behind says so, rather than reporting done"
   assert.deepEqual(result.daemonCleanupErrors, [
     "did:webvh:QmX:h: daemon `h` rejected delete: 503",
   ]);
+});
+
+// ── how long each call is waited for ────────────────────────────────────────
+
+const signing = generateSigningIdentity();
+const raw = (n) => new Uint8Array(32).fill(n);
+
+/** The time each real channel allows for what `call` sends, in ms. */
+async function waitsOf(call) {
+  const seen = {};
+  const stop = new Error("recorded");
+  const holder = Identity.generate(signing.did);
+  const peer = Identity.generate(SERVICE.did);
+  const relationships = new MemoryRelationshipStore();
+  await relationships.set(signing.did, SERVICE.did, { state: "bidirectional" });
+
+  const rest = new RestChannel({ baseUrl: "https://agent.example", holder: { did: signing.did }, signing, service: SERVICE });
+  rest.post = async (_envelope, _label, ms) => {
+    seen.rest = ms;
+    throw stop;
+  };
+  const channels = [
+    rest,
+    new DidcommVtaTransport({
+      bridge: {
+        sendAndAwaitReply: async (_outer, _requestId, opts) => {
+          seen.didcomm = opts.timeoutMs;
+          throw stop;
+        },
+      },
+      holder,
+      signing,
+      vta: { did: SERVICE.did, keyAgreementKid: peer.publicJwk().kid, keyAgreementPublicJwk: peer.publicJwk().jwk },
+    }),
+    new TspChannel({
+      transport: {
+        sendAndAwaitReply: async (_bytes, opts) => {
+          seen.tsp = opts.timeoutMs;
+          throw stop;
+        },
+      },
+      holder: { vid: signing.did, signingPrivateKey: raw(1), encryptionPrivateKey: raw(2), encryptionPublicKey: raw(3) },
+      signing,
+      vta: { vid: SERVICE.did, encryptionPublicKey: raw(4), signingPublicKey: raw(5) },
+      relationships,
+    }),
+  ];
+  for (const channel of channels) await call(channel, { holder: signing, service: SERVICE, id: "demo" }).catch(() => {});
+  holder.dispose();
+  peer.dispose();
+  return seen;
+}
+
+test("a deletion gets a minute on every transport, and the preview keeps the defaults", async () => {
+  assert.deepEqual(await waitsOf(contextDelete), { rest: 60_000, didcomm: 60_000, tsp: 60_000 });
+  assert.deepEqual(await waitsOf(contextPreviewDelete), { rest: 20_000, didcomm: 30_000, tsp: 30_000 });
 });

@@ -65,6 +65,9 @@ export interface RequestTaskArgs {
    * than omitting it.
    */
   origin?: string;
+  /** How long to wait for the reply (ms), where the caller knows that the task
+   *  takes longer than the channel's default. */
+  timeoutMs?: number;
 }
 
 /**
@@ -139,7 +142,7 @@ export async function requestTask<Res>(
   });
 
   try {
-    return { kind: "accepted", result: await session.send<Res>(envelope) };
+    return { kind: "accepted", result: await session.send<Res>(envelope, args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {}) };
   } catch (e) {
     const consent = consentRequiredFrom(e);
     if (consent) return consent;

@@ -30,6 +30,7 @@ export class ManagerTaskSender implements TrustTaskSender {
       type: RUNTIME_MANAGER_TASK,
       // The carrier is unpacked here and nowhere else.
       params: carrierParams(envelope),
+      ...(opts?.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
     });
     return interpretOutcome<Res>(
       envelope.type,

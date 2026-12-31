@@ -2316,6 +2316,8 @@ export interface OffscreenRequestTaskRequest {
    */
   origin?: string;
   params: RequestTaskParams;
+  /** From the console only: how long to wait for the reply (ms). */
+  timeoutMs?: number;
 }
 
 /**
@@ -2347,7 +2349,7 @@ export type OffscreenRequestTaskResponse =
  *  `chrome.runtime.getURL("")`, a content script's is the page it was injected
  *  into. `background.ts` gates on exactly that.
  *
- *  Carries `params` and nothing else. The console composes a typed envelope
+ *  Carries `params` and how long to wait, and nothing else. The console composes a typed envelope
  *  with the `@openvtc/pnm-core/admin` helpers, but only its `type` and
  *  `payload` cross this boundary — the device mints `id`, `issuedAt`, `issuer`
  *  and `recipient` inside its own trust boundary and the channel signs the
@@ -2358,6 +2360,8 @@ export const RUNTIME_MANAGER_TASK = "vta-wallet/manager-task" as const;
 export interface RuntimeManagerTaskRequest {
   type: typeof RUNTIME_MANAGER_TASK;
   params: RequestTaskParams;
+  /** `SendOpts.timeoutMs` of the admin helper, where it sets one. */
+  timeoutMs?: number;
 }
 
 /** What the console is told. A failure keeps its code and details — the console
