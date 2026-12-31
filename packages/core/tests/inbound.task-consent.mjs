@@ -123,6 +123,18 @@ test("a request signed by an executor this device is NOT enrolled with is refuse
   assert.match(res.detail, /not an executor this device is enrolled with/);
 });
 
+test("a request with a long proofValue is refused at once, whoever it names", async () => {
+  for (const as of [IMPOSTOR, VTA]) {
+    const msg = await inbound({ as });
+    msg.body.proof.proofValue = "z".repeat(100_000);
+    const start = performance.now();
+    const res = await parseTaskConsentRequest(msg, opts);
+    assert.ok(performance.now() - start < 200);
+    assert.equal(res.ok, false);
+    assert.equal(res.reason, "untrusted_issuer");
+  }
+});
+
 test("a tampered request is refused — the effects are inside the signature", async () => {
   const msg = await inbound();
   // Rewrite the one thing a human actually reads.

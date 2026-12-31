@@ -464,15 +464,13 @@ export async function parseTaskConsentRequest(
   // the approver's answer is an `assertionMethod` attestation.
   const verification = await verifyTrustTaskProof(doc as Record<string, unknown>, {
     expectedProofPurpose: "authentication",
+    refuseSigner: (did) =>
+      opts.enrolledExecutorDids.includes(did)
+        ? undefined
+        : `signed by ${did}, not an executor this device is enrolled with`,
   });
-  if (!verification.verified) {
+  if (!verification.verified || !verification.signer) {
     return reject("untrusted_issuer", verification.reason ?? "proof did not verify");
-  }
-  if (!verification.signer || !opts.enrolledExecutorDids.includes(verification.signer)) {
-    return reject(
-      "untrusted_issuer",
-      `signed by ${verification.signer ?? "an unknown key"}, not an executor this device is enrolled with`,
-    );
   }
   // The in-band issuer must agree with the proven signer (SPEC §4.8.1).
   if (typeof doc.issuer === "string" && doc.issuer !== verification.signer) {

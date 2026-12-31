@@ -102,17 +102,16 @@ export async function verifyStepUpApproveRequest(
 
   const verification = await verifyTrustTaskProof(doc, {
     expectedProofPurpose: "authentication",
+    refuseSigner: (did) =>
+      opts.enrolledExecutorDids.includes(did)
+        ? undefined
+        : `signed by ${did}, not an executor this wallet is enrolled with`,
   });
   if (!verification.verified || !verification.signer) {
     return refuse(verification.reason ?? "proof did not verify");
   }
   if (typeof doc.issuer !== "string" || doc.issuer !== verification.signer) {
     return refuse("issuer does not match the proven signer");
-  }
-  if (!opts.enrolledExecutorDids.includes(verification.signer)) {
-    return refuse(
-      `signed by ${verification.signer}, not an executor this wallet is enrolled with`,
-    );
   }
 
   const payload = (doc.payload ?? {}) as {

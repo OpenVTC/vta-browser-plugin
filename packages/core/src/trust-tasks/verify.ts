@@ -138,7 +138,7 @@ export function proofValueBaseOf(cryptosuite: unknown): "z" | "u" | undefined {
 export const MAX_PROOFS = 8;
 
 /** Most entries read from one relationship of a `pq` signer's DID document. */
-const MAX_LISTED_KEYS = 32;
+const MAX_LISTED_KEYS = 64;
 
 /** One verified member of a proof set. */
 export interface VerifiedProofMember {
@@ -162,6 +162,11 @@ export interface VerifyTrustTaskProofResult {
 }
 
 export interface VerifyTrustTaskProofOptions {
+  /**
+   * Why the DID the proofs name as their signer is refused, or `undefined` to
+   * go on. Asked before that DID is resolved and any signature is checked.
+   */
+  refuseSigner?: (signer: string) => string | undefined;
   /** The proof purpose the caller requires (e.g. `"assertionMethod"`). When
    *  set, a proof with a different `proofPurpose` fails verification.
    *
@@ -243,6 +248,10 @@ export async function verifyTrustTaskProof(
         reason: `${at(i)}missing/invalid proofValue (expected multibase '${suite.base}' for ${proof.cryptosuite})`,
       };
     }
+    // Base58 has at most 1.366 characters a byte, base64url fewer.
+    if (proof.proofValue.length > 1 + Math.ceil(suite.signatureLength * 1.366)) {
+      return { verified: false, reason: `${at(i)}proofValue is too long for ${proof.cryptosuite}` };
+    }
     // The relationship the key must be listed under: the purpose the caller
     // requires, or failing that the one the proof claims (Data Integrity: a
     // verification method is used only for a purpose its controller authorised).
@@ -272,6 +281,8 @@ export async function verifyTrustTaskProof(
 
   const first = parsed[0];
   if (signer === undefined || first === undefined) return { verified: false, reason: "no proof" };
+  const refused = opts.refuseSigner?.(signer);
+  if (refused !== undefined) return { verified: false, signer, reason: refused };
 
   const unsecured: Record<string, unknown> = { ...document };
   delete unsecured.proof;

@@ -141,8 +141,8 @@ function decodePublicKey(vm: unknown): ListedKey | undefined {
   }
 }
 
-/** The longest multikey `affinidi-encoding` decodes (`MAX_MULTIKEY_LEN`). */
-export const MAX_MULTIKEY_LEN = 8192;
+/** The longest multikey read. An ML-DSA-87 key, the longest in use, has 3,544 characters. */
+export const MAX_MULTIKEY_LEN = 4096;
 
 /**
  * `affinidi-encoding` 0.2.5 `decode_multikey_with_codec`: base58btc (`z`) for

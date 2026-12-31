@@ -15,7 +15,11 @@ For history before this file, see `git log` on `packages/core`.
   out of time; the first frame then took the wrong request off the list, or was
   never offered to the one it answers. That request ended in a timeout.
 - **Each listed key is read once.** Of a signer that declares the `pq` posture,
-  at most 32 keys per relationship are read, each up to 8,192 characters long.
+  at most 64 keys per relationship are read, each up to 4,096 characters long.
+- **A request for consent or step-up by a signer the wallet is not enrolled with
+  is refused before its DID is resolved.** `verifyTrustTaskProof` takes
+  `refuseSigner` for this. A `proofValue` longer than its suite's signature is
+  refused before it is read, and `base58btcDecode` reads up to 8,192 characters.
 - **Deleting a context is waited for up to 60 seconds** (`contextDelete`,
   `CONTEXT_DELETE_TIMEOUT_MS`). The agent first asks the hosts of the context's
   DIDs to take them down, which alone may take 20 seconds; the wallet then

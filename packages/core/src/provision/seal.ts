@@ -21,6 +21,7 @@
 
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { base58, base64 } from "@scure/base";
+import { base58btcDecode } from "../trust-tasks/canonical.js";
 import { sealBase } from "@openvtc/vti-tsp-js/hpke";
 import { Encoder } from "cbor-x";
 
@@ -41,7 +42,7 @@ const cbor = new Encoder({ useRecords: false, mapsAsObjects: true, variableMapSi
 export function x25519FromEd25519DidKey(didKey: string): Uint8Array {
   const prefix = "did:key:z";
   if (!didKey.startsWith(prefix)) throw new Error("seal: the wrapping key is not a did:key");
-  const raw = base58.decode(didKey.slice(prefix.length));
+  const raw = base58btcDecode(didKey.slice(prefix.length));
   if (raw.length !== 34 || raw[0] !== 0xed || raw[1] !== 0x01) {
     throw new Error("seal: the wrapping key is not an Ed25519 did:key");
   }
