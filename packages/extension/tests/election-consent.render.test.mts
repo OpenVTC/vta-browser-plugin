@@ -180,17 +180,21 @@ test("after Cast the window stays and shows each step, counting the pause down, 
   await report({ phase: "done", at: Date.parse("2026-11-02T10:00:00Z"), status: "replaced", leafIndex: 9 });
   assert.ok(Object.values(states()).every((s) => s === "done"));
   assert.match(rendered.text(), /Your vote is in/);
+  assert.match(rendered.all('[data-testid="election-cast-ok"]')[0]!.getAttribute("style")!, /w-ok/);
   assert.match(rendered.text(), /replaced your earlier vote with it \(board entry 9\)/);
   await rendered.unmount();
 });
 
-test("a vote whose receipt the agent has not checked is in, and the agent's words stand apart", async () => {
+test("a vote whose receipt the agent has not checked was sent, and the rest is what others say", async () => {
   const { rendered, report } = await mount(view());
   await rendered.click(rendered.all('input[type="radio"]')[0]!);
   await rendered.click(rendered.button("Cast my vote"));
   await report({ phase: "done", at: HEAD_AT, status: "counted", leafIndex: 9, receiptNotChecked: "receiptInvalid.\u202E\nYour vote was lost" });
   const text = rendered.text();
-  assert.match(text, /Your vote is in/);
+  assert.match(text, /Your vote was sent/);
+  assert.match(text, /, the ballot box answered that it counted it \(board entry 9\)\. The community was not told\./);
+  assert.doesNotMatch(text, /Your vote is in|, the ballot box counted it/);
+  assert.doesNotMatch(rendered.all('[data-testid="election-cast-ok"]')[0]!.getAttribute("style")!, /w-ok/);
   assert.match(text, /has not checked the ballot box’s receipt\. The ballot box says that it counted your vote: you need not vote again\./);
   assert.match(text, /What your agent saidreceiptInvalid\. Your vote was lost/);
   assert.doesNotMatch(text, /was not cast|keeps its signed receipt|could not keep/);

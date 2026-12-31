@@ -481,6 +481,11 @@ function outcomeWords(v: { status: string; leafIndex?: number }): string {
   return `${what}${v.leafIndex !== undefined ? ` (board entry ${v.leafIndex})` : ""}`;
 }
 
+/** {@link outcomeWords} as the ballot box's own answer: "it counted it (board entry 4)". */
+function answered(v: { status: string; leafIndex?: number }): string {
+  return outcomeWords(v).replace(/^the ballot box/, "it");
+}
+
 function VotedView({
   view,
   voted,
@@ -841,12 +846,26 @@ function CastProgressView({ consentId, boxHost }: { consentId: string; boxHost: 
         <RefusedReceiptNote refused={progress.receiptRefused} />
       )}
       {progress?.phase === "done" && progress.receiptRefused === undefined && (
-        <div style={{ ...card, borderColor: "var(--w-ok)", background: "var(--w-ok-soft)", display: "grid", gap: 6 }} data-testid="election-cast-ok">
-          <strong style={{ fontSize: 14 }}>Your vote is in</strong>
+        <div
+          style={{
+            ...(progress.receiptNotChecked === undefined
+              ? { ...card, borderColor: "var(--w-ok)", background: "var(--w-ok-soft)" }
+              : warn),
+            display: "grid",
+            gap: 6,
+          }}
+          data-testid="election-cast-ok"
+        >
+          <strong style={{ fontSize: 14 }}>
+            {progress.receiptNotChecked === undefined ? "Your vote is in" : "Your vote was sent"}
+          </strong>
           <span>
-            At {whenAt(progress.at)}, {outcomeWords(progress)}.{" "}
-            {progress.receiptNotChecked === undefined ? "Your agent keeps its signed receipt. " : ""}The community was not
-            told.
+            {/* Without a checked receipt, what became of the vote is only what the ballot box says. */}
+            At {whenAt(progress.at)},{" "}
+            {progress.receiptNotChecked === undefined
+              ? `${outcomeWords(progress)}. Your agent keeps its signed receipt.`
+              : `the ballot box answered that ${answered(progress)}.`}{" "}
+            The community was not told.
           </span>
           {progress.receiptNotChecked !== undefined && (
             <>
