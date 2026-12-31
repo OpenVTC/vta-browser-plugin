@@ -69,6 +69,7 @@ import {
   type VerificationRelationship,
 } from "../did/vm-key.js";
 import { CRYPTO_POSTURE_MEMBER, effectiveCryptoPosture } from "../did/posture.js";
+import { resolveDidDocumentAgain } from "../did/resolve-again.js";
 import { resolveDidDocumentPreferRemote } from "../did/verify.js";
 import { base64urlToBytes } from "../util/base64url.js";
 import { base58btcDecode, jcsCanonicalize } from "./canonical.js";
@@ -176,6 +177,11 @@ export interface VerifyTrustTaskProofOptions {
    *  not verified against a document the agent supplied.
    *  `did:key` is always resolved locally regardless of this. */
   resolveDid?: (did: string) => Promise<Record<string, unknown>>;
+  /** Resolve a DID once more when its document does not list the key a proof
+   *  names, before the proof is refused; `undefined` for "nothing newer".
+   *  Defaults to {@link resolveDidDocumentAgain}, or to not asking again where
+   *  `resolveDid` is given. */
+  resolveDidAgain?: (did: string) => Promise<Record<string, unknown> | undefined>;
 }
 
 /**
@@ -279,6 +285,19 @@ export async function verifyTrustTaskProof(
     }
     return pending;
   };
+
+  // A key the document does not list may be newer than the document. Done for
+  // every member before any is checked, so that all of them, and the posture
+  // below, are held to the same document.
+  const resolveAgain = opts.resolveDidAgain ?? (opts.resolveDid ? undefined : resolveDidDocumentAgain);
+  if (resolveAgain) {
+    for (const { vm, controller, relationship } of parsed) {
+      const known = await resolve(controller).catch(() => undefined);
+      if (known === undefined || listsMethodUnder(known, vm, relationship)) continue;
+      const newer = await resolveAgain(controller);
+      if (newer) documents.set(controller, Promise.resolve(newer));
+    }
+  }
 
   for (const [i, { proof, suite, vm, controller, relationship }] of parsed.entries()) {
     let didDocument: Record<string, unknown>;

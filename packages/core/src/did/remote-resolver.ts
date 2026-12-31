@@ -192,6 +192,16 @@ export function isRemoteResolvable(did: string): boolean {
   return /^did:(webvh|webs|web):/.test(did) && !/[/?#]/.test(did);
 }
 
+/**
+ * Whether {@link resolveDidPreferRemote} asks the user's VTA for `did`: a
+ * resolver is registered, it takes the method, and `did` is not the agent's
+ * own DID or the mediator it is reached through
+ * ({@link RemoteDidResolverOptions.localOnly}).
+ */
+export function resolvesAtAgent(did: string): boolean {
+  return remote !== null && isRemoteResolvable(did) && !isLocalOnlyDid(did, localOnly());
+}
+
 /** Retry policy for the retryable answers. Exported for tests. */
 export interface RemoteRetryPolicy {
   /** Retries after the first attempt. */
@@ -254,10 +264,7 @@ export async function resolveDidPreferRemote<T>(
   local: () => Promise<T>,
 ): Promise<T | DidResolutionResult> {
   const resolver = remote;
-  if (!resolver || !isRemoteResolvable(did)) return local();
-  // The agent's own DID and the mediator it is reached through: never asked
-  // of the agent (see RemoteDidResolverOptions.localOnly).
-  if (isLocalOnlyDid(did, localOnly())) return local();
+  if (!resolver || !resolvesAtAgent(did)) return local();
   const p = policy;
   for (let attempt = 0; ; attempt++) {
     try {

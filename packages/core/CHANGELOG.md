@@ -17,6 +17,13 @@ For history before this file, see `git log` on `packages/core`.
 
 ### Added
 
+- **A proof by a key the kept DID document does not list is checked against
+  the current one before it is refused.** The local resolver keeps a document
+  for five minutes, so after its agent changed keys the wallet refused the
+  agent's replies for that long. `verifyTrustTaskProof` now resolves the DID
+  once more (`resolveDidDocumentAgain`, at most once in 30 seconds per DID;
+  `resolveDidAgain` to replace it). The newer document is used from then on. A DID the user's VTA resolves is not asked
+  for again: the wallet keeps no copy of that answer.
 - **Trust-Task proofs may be Data Integrity proof sets, with ML-DSA members
   (VTI-KEY-103, VTI-KEY-222; VTI #3508).** `verifyTrustTaskProof` takes
   `proof` as one object or an array, verifies **every** member, each over its
