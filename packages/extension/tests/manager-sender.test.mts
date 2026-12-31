@@ -16,6 +16,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   ConsentRequiredError,
   carrierParams,
@@ -146,4 +147,17 @@ test("an unrecognised outcome is reported, not returned as a result", () => {
 
 test("a reply with no result at all is reported rather than unwrapped", () => {
   assert.throws(() => interpretOutcome("t", "l", { ok: true }), /does not understand/);
+});
+
+test("the wait an admin helper asks for reaches the agent's session, and a page's request has none", () => {
+  // `sender.ts`, `background.ts` and `offscreen.ts` need a browser, so the four
+  // places that hand it on are read as text.
+  const src = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
+  assert.match(src("manager/sender.ts"), /\.\.\.\(opts\?\.timeoutMs !== undefined \? \{ timeoutMs: opts\.timeoutMs \} : \{\}\),/);
+  const passedOn = /\.\.\.\(req\.timeoutMs !== undefined \? \{ timeoutMs: req\.timeoutMs \} : \{\}\),/g;
+  const background = src("background.ts");
+  assert.equal(background.match(passedOn)?.length, 1);
+  const manager = background.slice(background.indexOf("async function handleManagerTask("));
+  assert.ok(manager.slice(0, manager.indexOf("\n}\n")).match(passedOn), "in the console's handler");
+  assert.equal(src("offscreen.ts").match(passedOn)?.length, 1);
 });

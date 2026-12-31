@@ -2527,6 +2527,7 @@ async function doRequestTask(req: OffscreenRequestTaskRequest) {
     // `payload.ext` only when an origin is present, and the management console
     // deliberately supplies none. See `OffscreenRequestTaskRequest.origin`.
     ...(req.origin ? { origin: req.origin } : {}),
+    ...(req.timeoutMs !== undefined ? { timeoutMs: req.timeoutMs } : {}),
   });
   // Same-browser approver: if this VTA has a local approver identity, surface
   // the ceremony right here on the rejection and relay the signed decision over

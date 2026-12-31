@@ -287,3 +287,11 @@ test("any other rejection still throws — we only special-case consent", async 
     requestTask(rejecting({ code: "permissionDenied", retryable: false }), base),
   );
 });
+
+test("a longer wait is handed to the session only where the caller asks for one", async () => {
+  const waits = [];
+  const session = { send: async (_envelope, opts) => (waits.push(opts?.timeoutMs), {}) };
+  await requestTask(session, base);
+  await requestTask(session, { ...base, timeoutMs: 60_000 });
+  assert.deepEqual(waits, [undefined, 60_000]);
+});

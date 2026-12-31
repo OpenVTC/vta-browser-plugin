@@ -2960,6 +2960,7 @@ async function handleManagerTask(
     vtaDid: active.conn.vtaDid,
     restBaseUrl: active.conn.restBaseUrl,
     params: req.params,
+    ...(req.timeoutMs !== undefined ? { timeoutMs: req.timeoutMs } : {}),
   })) as OffscreenRequestTaskResponse;
 }
 

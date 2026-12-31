@@ -8,6 +8,14 @@ For history before this file, see `git log` on `packages/core`.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Deleting a context is waited for up to 60 seconds** (`contextDelete`,
+  `CONTEXT_DELETE_TIMEOUT_MS`). The agent first asks the hosts of the context's
+  DIDs to take them down, which alone may take 20 seconds; the wallet then
+  reported a failure for a deletion that worked. `requestTask` takes a
+  `timeoutMs` for this, and the management console passes it on.
+
 ### Changed
 
 - **`KeyCurve` includes the ML-DSA parameter sets** (`"ML-DSA-44"`,
