@@ -6,11 +6,19 @@
 // beyond its own queue, a hash left unnamed when the wallet knows whose it is,
 // or a mediator too old to answer being asked anyway and timing out.
 
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { h, render, PARTIES } from "./harness/dom.mjs";
 import { MediatorPane } from "../src/manager/panes/mediator.js";
+
+// The pane hashes the DIDs it knows, to name accounts. WebCrypto does that on
+// another thread, which `settle` does not wait for: on a busy machine a test
+// read the screen before the names were there. Here the hash is ready at once.
+mock.method(globalThis.crypto.subtle, "digest", async (algorithm: unknown, data: Uint8Array) => {
+  assert.equal(algorithm, "SHA-256");
+  return new Uint8Array(createHash("sha256").update(data).digest()).buffer;
+});
 
 const RELAY = "did:webvh:QmRelay:relay.example";
 const HOLDER = "did:key:z6MkLensHolder";
