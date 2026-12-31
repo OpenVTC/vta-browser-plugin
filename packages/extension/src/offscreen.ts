@@ -44,6 +44,8 @@ import {
   withFetchTimeout,
   type VtaServices,
   resolveVtaTspEndpoint,
+  inSenderOrder,
+  resolveVtaTspEndpointAgain,
   resolveVtaTspEndpointCached,
   unpackInboundTsp,
   isInboundTspControl,
@@ -1710,6 +1712,7 @@ async function buildVtaSession(
           // when its proven signer is the TSP sender (VTI #1739).
           signing,
           vta: vtaTsp,
+          resolveVtaAgain: () => resolveVtaTspEndpointAgain(vtaDid),
           relationships: tspRelationships,
         }),
       );
@@ -4793,13 +4796,32 @@ async function drainPendingInbound(vtaDids: readonly string[]): Promise<void> {
  * — and harmless for a permanent one: an unverifiable frame is refused again on
  * every redelivery and never reaches a human either way.
  */
-async function onInboundTspFrame(
+function onInboundTspFrame(
   conn: MediatorConnection,
   identity: Identity,
   signing: SigningIdentity,
   vtaDid: string,
   bytes: Uint8Array,
   isApprover: boolean,
+): Promise<void> {
+  // A frame can name anybody as its sender. Only this inbox's agent and a peer
+  // we hold a TSP relationship with are looked up again, and have a line.
+  return inSenderOrder(
+    identity.did,
+    bytes,
+    async (vid) => vid === vtaDid || (await tspRelationships.get(identity.did, vid)) !== undefined,
+    (related) => takeInboundTspFrame(conn, identity, signing, vtaDid, bytes, isApprover, related),
+  );
+}
+
+async function takeInboundTspFrame(
+  conn: MediatorConnection,
+  identity: Identity,
+  signing: SigningIdentity,
+  vtaDid: string,
+  bytes: Uint8Array,
+  isApprover: boolean,
+  related: boolean,
 ): Promise<void> {
   let message;
   try {
@@ -4811,12 +4833,10 @@ async function onInboundTspFrame(
       // is decided downstream, on the document's proof — not here, and not on
       // the strength of the transport.
       //
-      // The **cached** form, because this runs serially per frame on the socket
-      // that also carries replies: an uncached resolution here is up to two
-      // network round-trips per inbound frame, and a redelivery burst starves
-      // an in-flight request into a hard TSP timeout. See
-      // `resolveVtaTspEndpointCached`.
+      // The **cached** form: a redelivery burst would otherwise fetch once per
+      // frame. See `resolveVtaTspEndpointCached`.
       resolveSender: resolveVtaTspEndpointCached,
+      resolveSenderAgain: related ? resolveVtaTspEndpointAgain : undefined,
     });
   } catch (err) {
     // Logged, not swallowed: a frame that repeatedly fails to verify is a

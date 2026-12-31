@@ -165,3 +165,13 @@ test("the console and the offscreen document register the resolver with a local-
   assert.match(offscreen, /^setLocalResolveAgain\(resolveLocalDidDocumentAgain, newerLocalDocument\);$/m);
   assert.match(offscreen, /reachedMediatorDids\.add\(mediatorDid\)/);
 });
+
+test("a TSP frame is looked up again only for the inbox's agent and a peer with a relationship", () => {
+  const offscreen = src("offscreen.ts");
+  assert.match(offscreen, /resolveVtaAgain: \(\) => resolveVtaTspEndpointAgain\(vtaDid\),/);
+  assert.match(offscreen, /resolveSenderAgain: related \? resolveVtaTspEndpointAgain : undefined,/);
+  assert.match(
+    offscreen,
+    /async \(vid\) => vid === vtaDid \|\| \(await tspRelationships\.get\(identity\.did, vid\)\) !== undefined,/,
+  );
+});

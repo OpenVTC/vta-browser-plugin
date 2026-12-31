@@ -447,6 +447,11 @@ export async function resolveKeyAgreement(did: string): Promise<ResolvedKeyAgree
   };
 }
 
+/** The public JWK of the first X25519 key `doc` lists for key agreement. */
+export function keyAgreementOf(doc: Record<string, unknown>, did: string): PublicJwk {
+  return x25519PublicJwk(x25519KeyAgreement(doc, did, { label: "didcomm" }).x25519Pub);
+}
+
 /**
  * The key agreement key `skid` that a DIDComm message names as its sender's,
  * from the DID document of `did`. Throws when `did` does not list it there.
@@ -921,8 +926,11 @@ export async function connectMediatorSession(
       // only claims a frame it can unpack AND whose `threadId` threads to its
       // request, so a push arriving mid-request falls through to the inbound
       // handler instead of being consumed as somebody's answer.
-      for (let i = 0; i < tspWaiters.length; i++) {
-        const w = tspWaiters[i]!;
+      //
+      // Another frame may settle a request, or its time may run out, while a
+      // claim is awaited: go through a copy, and find each request by itself.
+      for (const w of [...tspWaiters]) {
+        if (!tspWaiters.includes(w)) continue;
         let claimed = false;
         try {
           claimed = await w.claims(bytes);
@@ -931,7 +939,8 @@ export async function connectMediatorSession(
           // not take down the frame for every other consumer.
           claimed = false;
         }
-        if (claimed) {
+        const i = tspWaiters.indexOf(w);
+        if (claimed && i >= 0) {
           tspWaiters.splice(i, 1);
           clearTimeout(w.timer);
           w.resolve(bytes);

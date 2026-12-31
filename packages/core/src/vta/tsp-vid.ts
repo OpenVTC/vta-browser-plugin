@@ -19,8 +19,9 @@
 
 import { base58 } from "@scure/base";
 
+import { resolveLocalDidDocumentAgain } from "../did/resolve-again.js";
 import { ED25519, publicKeyOf, selectKey } from "../did/vm-key.js";
-import { resolveDidDocument, resolveKeyAgreement } from "../didcomm/index.js";
+import { keyAgreementOf, resolveDidDocument, resolveKeyAgreement } from "../didcomm/index.js";
 import { base64urlToBytes } from "../util/base64url.js";
 import { VtaClientError } from "./errors.js";
 import type { TspRemoteEndpoint } from "./tsp-channel.js";
@@ -162,22 +163,14 @@ const endpointCache = new Map<string, { at: number; endpoint: TspRemoteEndpoint 
 /**
  * {@link resolveVtaTspEndpoint} with a short-lived cache.
  *
- * For the **inbound** path this is not an optimisation, it is what keeps the
- * socket moving. An inbound TSP frame is awaited by the transport before it
- * acks (R1.6) and before it takes the next frame, so whatever happens per
- * frame is serial on the one socket that also carries replies. Resolving a DID
- * there costs up to two network round-trips *each*, and a redelivery burst —
+ * Resolving a DID costs up to two network round-trips, and a redelivery burst —
  * guaranteed on the first connect after a client starts acking a backlog it
- * had never acked — turns that into hundreds of serial fetches while an
- * in-flight request waits behind them. A TSP reply timeout is a hard failure
- * with no fallback, so the request does not degrade, it fails.
+ * had never acked — would turn that into hundreds of fetches.
  *
  * Caching collapses a burst from one resolution per frame to one per peer.
  *
- * Deliberately TTL'd rather than invalidated on failure: eviction would need
- * the unpack result plumbed back through a resolver that cannot see it, and
- * redelivery already provides the retry. A rotation costs at most `TTL` of
- * refusals for a frame that is being redelivered anyway.
+ * A failed signature has the entry replaced ({@link resolveVtaTspEndpointAgain}),
+ * so new keys of a peer do not wait for the TTL.
  */
 export function resolveVtaTspEndpointCached(vid: string): Promise<TspRemoteEndpoint> {
   return resolveTspEndpointCachedWith(vid, resolveVtaTspEndpoint);
@@ -201,7 +194,12 @@ export async function resolveTspEndpointCachedWith(
   if (hit && now() - hit.at < ENDPOINT_TTL_MS) return hit.endpoint;
 
   const endpoint = await resolve(vid);
-  endpointCache.set(vid, { at: now(), endpoint });
+  keepEndpoint(vid, endpoint, now());
+  return endpoint;
+}
+
+function keepEndpoint(vid: string, endpoint: TspRemoteEndpoint, at: number): void {
+  endpointCache.set(vid, { at, endpoint });
   if (endpointCache.size > ENDPOINT_CACHE_MAX) {
     // Oldest insertion first — Map preserves it, and a wallet's peer set is
     // small enough that the eviction policy barely matters; the bound is what
@@ -209,7 +207,27 @@ export async function resolveTspEndpointCachedWith(
     const oldest = endpointCache.keys().next().value;
     if (oldest !== undefined) endpointCache.delete(oldest);
   }
-  return endpoint;
+}
+
+/**
+ * The endpoint of `vid` from a DID document fetched anew, for a frame whose
+ * signature the key in hand does not verify. `undefined` when there is nothing
+ * newer. `did/resolve-again.ts` limits the fetches per DID and the wait. The
+ * endpoint found replaces the cached one.
+ */
+export async function resolveVtaTspEndpointAgain(
+  vid: string,
+  again: (did: string) => Promise<DidDocument | undefined> = resolveLocalDidDocumentAgain,
+): Promise<TspRemoteEndpoint | undefined> {
+  const doc = await again(vid);
+  if (!doc) return undefined;
+  try {
+    const endpoint = tspEndpointFromResolved(vid, keyAgreementOf(doc, vid), doc);
+    keepEndpoint(vid, endpoint, Date.now());
+    return endpoint;
+  } catch {
+    return undefined; // It lists no key TSP can use: refuse by the one in hand.
+  }
 }
 
 /** The reuse window, exported so a test states the policy's own number rather
