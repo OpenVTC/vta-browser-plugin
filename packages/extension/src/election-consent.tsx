@@ -28,7 +28,7 @@ import {
   type RollCredential,
 } from "@openvtc/pnm-core/vtc";
 
-import { CONSENT_KEEPALIVE_PORT, type PageElectionView } from "./bridge-protocol.js";
+import { CONSENT_KEEPALIVE_PORT, type PageElectionView, type UncheckedReceipt } from "./bridge-protocol.js";
 import {
   CAST_STEPS,
   ELECTION_CONSENT_PREFIX,
@@ -469,9 +469,14 @@ function dayWords(on: string): string {
   return new Date(y!, m! - 1, d!).toLocaleDateString();
 }
 
+const OUTCOME_WORDS: Record<string, string> = {
+  replaced: "the ballot box replaced your earlier vote with it",
+  unreliable: "the ballot box answered with a receipt that cannot be relied on",
+};
+
 /** "counted (board entry 4)" / "replaced your earlier vote (board entry 4)". */
 function outcomeWords(v: { status: string; leafIndex?: number }): string {
-  const what = v.status === "replaced" ? "the ballot box replaced your earlier vote with it" : "the ballot box counted it";
+  const what = OUTCOME_WORDS[v.status] ?? "the ballot box counted it";
   return `${what}${v.leafIndex !== undefined ? ` (board entry ${v.leafIndex})` : ""}`;
 }
 
@@ -830,18 +835,32 @@ function CastProgressView({ consentId, boxHost }: { consentId: string; boxHost: 
           </li>
         ))}
       </ol>
-      {progress?.phase === "done" && (
+      {progress?.phase === "done" && progress.receiptRefused !== undefined && (
+        <div style={{ ...warn, display: "grid", gap: 6 }} role="alert" data-testid="election-receipt-refused">
+          <strong style={{ fontSize: 14 }}>Your vote was sent, but its receipt was not accepted</strong>
+          <span>
+            The ballot box answered that it took your vote. Your agent did not accept the receipt, so your wallet cannot show
+            that the vote counts. It does not send the vote again. Ask the community about it.
+          </span>
+          <Theirs what="What your agent said" text={shownText(progress.receiptRefused, 1000)} />
+        </div>
+      )}
+      {progress?.phase === "done" && progress.receiptRefused === undefined && (
         <div style={{ ...card, borderColor: "var(--w-ok)", background: "var(--w-ok-soft)", display: "grid", gap: 6 }} data-testid="election-cast-ok">
           <strong style={{ fontSize: 14 }}>Your vote is in</strong>
           <span>
-            At {whenAt(progress.at)}, {outcomeWords(progress)}. Your agent keeps its signed receipt. The community was
-            not told.
+            At {whenAt(progress.at)}, {outcomeWords(progress)}.{" "}
+            {progress.receiptNotChecked === undefined ? "Your agent keeps its signed receipt. " : ""}The community was not
+            told.
           </span>
-          {progress.receiptNotKept && (
-            <span style={muted}>
-              Your agent could not keep the receipt ({progress.receiptNotKept}). The ballot box counted the vote all the
-              same.
-            </span>
+          {progress.receiptNotChecked !== undefined && (
+            <>
+              <span style={muted} data-testid="election-receipt-not-checked">
+                Your agent has not checked the ballot box&rsquo;s receipt. The ballot box says that it counted your vote: you
+                need not vote again.
+              </span>
+              <Theirs what="What your agent said" text={shownText(progress.receiptNotChecked, 1000)} />
+            </>
           )}
         </div>
       )}
@@ -999,6 +1018,44 @@ function QuestionInput({
   }
 }
 
+/** Votes whose receipts the agent keeps and has not checked. */
+function UncheckedNote({ unchecked }: { unchecked: UncheckedReceipt[] }) {
+  const votes = (of: UncheckedReceipt[]) =>
+    `${of.length === 1 ? "one vote" : `${of.length} votes`} of yours (board ${of.length === 1 ? "entry" : "entries"} ${of.map((u) => u.leafIndex ?? "unknown").join(", ")})`;
+  const gone = unchecked.filter((u) => u.onBoard === false);
+  const rest = unchecked.filter((u) => u.onBoard !== false);
+  const later = rest.filter((u) => !u.final);
+  const final = rest.filter((u) => u.final);
+  const it = (of: UncheckedReceipt[]) => (of.length === 1 ? "it" : "them");
+  const held = (of: UncheckedReceipt[]) =>
+    of.every((u) => u.onBoard) ? "The board does hold what it names." : `This does not show whether the board holds ${it(of)}.`;
+  return (
+    <>
+      {gone.length > 0 && (
+        <div style={warn} role="alert" data-testid="election-check-unchecked-missing">
+          The ballot box gave a receipt for {votes(gone)}, and the board the community kept does not hold what it names.
+          Your agent could not check the receipt itself. Raise it with the community now: your agent deletes receipts 30
+          days after voting closes.
+        </div>
+      )}
+      {later.length > 0 && (
+        <div style={warn} data-testid="election-check-unchecked">
+          Your agent keeps the ballot box&rsquo;s receipt for {votes(later)}, but could not check its signature.{" "}
+          {held(later)} You need not vote again. Check again once voting has closed. If this still stands then, raise it with
+          the community: your agent keeps the receipt until 30 days after voting closes.
+        </div>
+      )}
+      {final.length > 0 && (
+        <div style={warn} data-testid="election-check-unchecked-final">
+          Your agent keeps the ballot box&rsquo;s receipt for {votes(final)}, but it is signed with a key your agent did not
+          find with the ballot box, also after voting closed. So it is no evidence, and checking again will not change that.{" "}
+          {held(final)} Raise it with the community now: your agent keeps the receipt until 30 days after voting closes.
+        </div>
+      )}
+    </>
+  );
+}
+
 /** A vote checked after close against the head the community kept
  *  (VTI-VOT-053). A cast the head omits is said plainly, first and in the
  *  warning colour: the ballot box admitted it and the community's board does
@@ -1010,12 +1067,20 @@ function CheckWindow({ view, done }: { view: Extract<ElectionConsentView, { kind
     ? "Your vote in this election could not be checked"
     : o.none
       ? "No vote of yours to check in this election"
-      : missing.length > 0
+      : missing.length > 0 || o.unchecked?.some((u) => u.onBoard === false)
         ? "Your vote is missing from this election's board"
-        : "Your vote in this election is on the board";
+        : o.unchecked
+          ? "A receipt for your vote in this election could not be checked"
+          : "Your vote in this election is on the board";
   return (
     <div style={{ padding: 20, fontSize: 13, display: "grid", gap: 14 }}>
       <strong style={{ fontSize: 14 }}>{heading}</strong>
+      {o.ok && !o.none && o.notHeld && (
+        <div style={warn} role="alert" data-testid="election-check-not-held">
+          Not checked: whether this is the election you voted in. Your wallet does not know which one that was, so it
+          cannot tell whether the community still shows the same. Look whether its title is the one you know.
+        </div>
+      )}
       <Named title={view.electionTitle} communityName={view.communityName} />
       {!o.ok ? (
         <p style={muted} data-testid="election-check-failed">
@@ -1023,8 +1088,8 @@ function CheckWindow({ view, done }: { view: Extract<ElectionConsentView, { kind
         </p>
       ) : o.none ? (
         <p style={muted} data-testid="election-check-none">
-          Your agent keeps no receipt for this election: no vote was cast through it, or its receipts were cleared 30 days
-          after voting closed.
+          Your agent keeps no receipt for this election: no vote was cast through it, it did not accept the receipt, or
+          its receipts were cleared 30 days after voting closed.
         </p>
       ) : (
         <>
@@ -1032,28 +1097,28 @@ function CheckWindow({ view, done }: { view: Extract<ElectionConsentView, { kind
             <div style={warn} role="alert" data-testid="election-check-missing">
               The ballot box admitted {missing.length === 1 ? "a vote" : `${missing.length} votes`} of yours (board{" "}
               {missing.length === 1 ? "entry" : "entries"} {missing.map((r) => r.leafIndex).join(", ")}) that the board{" "}
-              the community kept at the close does not hold. Your agent keeps the receipt as evidence: raise it with{" "}
+              the community kept does not hold. Your agent keeps the receipt as evidence: raise it with{" "}
               the community.
             </div>
           )}
-          <ul style={{ ...card, margin: 0, paddingLeft: 28, display: "grid", gap: 4 }} data-testid="election-check-receipts">
-            {o.receipts.map((r) => (
-              <li key={r.leafIndex}>
-                Board entry {r.leafIndex}: {r.status === "included" ? "in the board" : <strong>not in the board</strong>}
-              </li>
-            ))}
-          </ul>
-          <p style={muted}>
-            Checked against the board&rsquo;s head as the community kept it at the close ({o.treeSize} entries)
-            {o.deleted ? ", from the record it keeps of an election whose board was deleted" : ""}. Where your vote sits came
-            from the ballot box itself; the community was not told you checked.
-          </p>
-          {o.notHeld && (
-            <p style={muted} data-testid="election-check-not-held">
-              This browser&rsquo;s wallet does not remember which election you voted in, so it cannot tell whether the
-              community still shows the same one. Look whether its title is the one you know.
-            </p>
+          {o.unchecked && <UncheckedNote unchecked={o.unchecked} />}
+          {o.receipts.length > 0 && (
+            <ul style={{ ...card, margin: 0, paddingLeft: 28, display: "grid", gap: 4 }} data-testid="election-check-receipts">
+              {o.receipts.map((r) => (
+                <li key={r.leafIndex}>
+                  Board entry {r.leafIndex}: {r.status === "included" ? "in the board" : <strong>not in the board</strong>}
+                </li>
+              ))}
+            </ul>
           )}
+          <p style={muted}>
+            {o.closedEarly ? "Voting was closed early. " : ""}Checked against the board&rsquo;s head{" "}
+            {o.deleted ? "the community kept last, " : o.closedEarly ? "" : "from the close, "}of {whenAt(o.takenAt)} (
+            {o.treeSize} entries){o.deleted ? ", from the record it keeps of an election whose board was deleted" : ""}.
+            {o.untold ? " Your wallet cannot tell whether that is the last head of the board." : ""}
+            Where your vote sits came from the ballot box itself. The community saw your agent read the election, as
+            whenever you open it, and was not told why.
+          </p>
         </>
       )}
       <div style={{ display: "flex", justifyContent: "flex-end" }}>

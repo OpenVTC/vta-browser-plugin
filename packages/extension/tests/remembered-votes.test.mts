@@ -88,6 +88,7 @@ test("a cleaning that fails stops no vote, and a read still gives out nothing mo
   const a = area({ [STORED]: { at: AT, status: "counted", leafIndex: 4 } }, () => Promise.reject(new Error("quota")));
   const votes = over(a);
   assert.deepEqual(await votes.votedAt(KEY), { on: dayOf(AT), status: "counted" });
+  assert.deepEqual(a.held[STORED], { on: dayOf(AT), status: "counted" }, "the read brought it to this form");
   assert.equal(said.mock.callCount(), 1);
   assert.equal(JSON.stringify(said.mock.calls[0]!.arguments).includes("QmHost"), false);
 });
@@ -96,4 +97,9 @@ test("what is not a vote is none", () => {
   for (const v of [undefined, null, 4, {}, { status: "counted" }, { on: "today", status: "counted" }, { on: "2026-11-02" }]) {
     assert.equal(rememberedVoteOf(v), undefined, JSON.stringify(v));
   }
+});
+
+test("an outcome is one of the two the wallet has words for", () => {
+  assert.equal(rememberedVoteOf({ on: "2026-11-02", status: "replaced" })!.status, "replaced");
+  assert.equal(rememberedVoteOf({ on: "2026-11-02", status: "counted (entry 4)" })!.status, "counted");
 });

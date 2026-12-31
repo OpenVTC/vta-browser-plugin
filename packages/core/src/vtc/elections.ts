@@ -265,6 +265,39 @@ export function pcsVoterReceiptsList(
   return ask(sender, agent, VOTER_RECEIPTS_LIST, VOTER_RECEIPTS_LIST_RESPONSE, "vta/pcs/voter/receipts/list/0.1", p);
 }
 
+/** What the VTA says of an election beside the checked receipts, under the
+ *  `ext` of its receipts list. A VTA from before says none of it. */
+export interface ReceiptsExt {
+  /** The digest of the election the member's ticket was taken for. */
+  manifestDigest?: string;
+  /** That election's own closing time, and whether it could be closed before. */
+  votingClosesAt?: string;
+  allowEarlyClose?: boolean;
+  /** Receipts the VTA has not checked, whole; none of them is in `receipts`. */
+  unchecked: Record<string, unknown>[];
+  /** The VTA read the ballot box's DID document after the close, and what is
+   *  still unchecked is signed with a key it has not found there. */
+  final: boolean;
+}
+
+export function receiptsExtOf(kept: { ext?: unknown }): ReceiptsExt {
+  const said = ((kept.ext as Record<string, unknown> | undefined)?.["org.openvtc.elections"] ?? {}) as Record<string, unknown>;
+  const time = (v: unknown) => (typeof v === "string" ? Date.parse(v) : NaN);
+  return {
+    ...(typeof said.manifestDigest === "string" ? { manifestDigest: said.manifestDigest } : {}),
+    ...(typeof said.votingClosesAt === "string" ? { votingClosesAt: said.votingClosesAt } : {}),
+    ...(typeof said.allowEarlyClose === "boolean" ? { allowEarlyClose: said.allowEarlyClose } : {}),
+    unchecked: (Array.isArray(said.unchecked) ? said.unchecked : []).filter((v) => v !== null && typeof v === "object"),
+    final: time(said.documentReadAt) >= time(said.votingClosesAt),
+  };
+}
+
+/** The board entry a receipt names, or `null` where that cannot be read. */
+export function receiptLeaf(receipt: Record<string, unknown>): number | null {
+  const leaf = (receipt.payload as { leafIndex?: unknown } | undefined)?.leafIndex;
+  return Number.isSafeInteger(leaf) && (leaf as number) >= 0 ? (leaf as number) : null;
+}
+
 // ── Checking a vote after close (VTI-VOT-053) ────────────────────────────────
 
 /** A `voting/board/inclusion/0.1` answer: the RFC 9162 audit path of one leaf
@@ -281,35 +314,74 @@ export interface BoardInclusion {
  *  deleted — its `vtc/elections/tombstones/show` answer (VTI-BRD-009). */
 export interface KeptHeads {
   state?: string;
-  manifest?: { votingClosesAt?: string };
-  checkpoints: { head: { treeSize: number; issuedAt?: string }; document: Record<string, unknown> }[];
+  manifest?: { votingClosesAt?: string; allowEarlyClose?: boolean };
+  /** `head` is the community's copy of the one in `document`, which the ballot box signed. */
+  checkpoints: { head: BoardHead; document: Record<string, unknown> }[];
+}
+
+type BoardHead = { electionId?: unknown; treeSize?: unknown; rootHash?: unknown; issuedAt?: unknown };
+
+/** The head receipts are checked against. */
+export interface ClosingCheckpoint {
+  /** The ballot box's signed document, for the VTA to verify. */
+  document: Record<string, unknown>;
+  treeSize: number;
+  /** When the ballot box dated it, in milliseconds. */
+  takenAt: number;
+  /** Voting was closed before the manifest's time, as the manifest allows: the
+   *  head is the newest kept, from before that time. */
+  closedEarly: boolean;
+  /** Nothing shows that this is the last head: it is of a deleted board, and the
+   *  VTA does not say when voting closed, or the head is from before that and the
+   *  VTA does not say whether voting could be closed early. */
+  untold?: true;
+}
+
+/** The size and date of a kept head, from the document the ballot box signed.
+ *  Throws where the community's copy differs, or either cannot be read. */
+function signedHeadOf(kept: KeptHeads["checkpoints"][number]): { treeSize: number; takenAt: number } {
+  const signed = (kept.document?.payload as { head?: BoardHead } | undefined)?.head;
+  const takenAt = typeof signed?.issuedAt === "string" ? Date.parse(signed.issuedAt) : NaN;
+  const same = (["electionId", "treeSize", "rootHash", "issuedAt"] as const).every((k) => signed?.[k] === kept.head?.[k]);
+  if (!same || !Number.isSafeInteger(signed?.treeSize) || (signed!.treeSize as number) < 0 || Number.isNaN(takenAt)) {
+    throw new Error("The head of the board the community keeps is not the one the ballot box signed, or cannot be read, so your vote was not checked. Ask the community about it.");
+  }
+  return { treeSize: signed!.treeSize as number, takenAt };
 }
 
 /** The head to check receipts against: the newest the community kept, once
  *  voting has closed. From a `show`, only once the election is `closed` or
  *  `tallied`, or its voting period is over by `now` whatever state the community
- *  gives, and the head is dated at or after the close; from a tombstone,
- *  its newest — a board is deleted only after its elections ended
- *  (VTI-BRD-007). Throws, in the member's words, when there is none yet. */
+ *  gives, and the head is dated at or after the close. A manifest that allows an
+ *  early close may have none from then: with a `closed` or `tallied` state its
+ *  newest is taken, and `closedEarly` says so. From a tombstone, its newest — a
+ *  board is deleted only after its elections ended (VTI-BRD-007) — held to the
+ *  closing time the VTA gives for the ticket (`ticket`), where it gives one.
+ *  Throws, in the member's words, when there is none yet. */
 export function closingCheckpoint(
   kept: KeptHeads,
   fromTombstone: boolean,
   now: number = Date.now(),
-): { document: Record<string, unknown>; treeSize: number } {
+  ticket: Pick<ReceiptsExt, "votingClosesAt" | "allowEarlyClose"> = {},
+): ClosingCheckpoint {
+  const closes = Date.parse((fromTombstone ? ticket : kept.manifest)?.votingClosesAt ?? "");
+  const ended = kept.state === "closed" || kept.state === "tallied";
   if (!fromTombstone) {
     if (kept.state === "cancelled") throw new Error("This election was cancelled: no vote in it is counted.");
-    const over = Date.parse(kept.manifest?.votingClosesAt ?? "") <= now;
-    if (kept.state !== "closed" && kept.state !== "tallied" && !over) {
+    if (!ended && !(closes <= now)) {
       throw new Error("Voting has not closed yet. Check your vote once it has.");
     }
   }
   const last = kept.checkpoints.at(-1);
   if (!last) throw new Error("The community has not kept a head of this election's board yet. Try again later.");
-  const closes = kept.manifest?.votingClosesAt;
-  if (!fromTombstone && closes && last.head.issuedAt && Date.parse(last.head.issuedAt) < Date.parse(closes)) {
+  const head = signedHeadOf(last);
+  const beforeClose = fromTombstone ? head.takenAt < closes : !(head.takenAt >= closes);
+  const closedEarly = beforeClose && (fromTombstone ? ticket : ended ? kept.manifest : undefined)?.allowEarlyClose === true;
+  const untold = fromTombstone && (Number.isNaN(closes) || (beforeClose && ticket.allowEarlyClose === undefined));
+  if (beforeClose && !closedEarly && !untold) {
     throw new Error("The community has not kept the board's head from the close yet. Try again in a little while. If that does not change, ask the community for it: your agent keeps your receipt until 30 days after voting closes.");
   }
-  return { document: last.document, treeSize: last.head.treeSize };
+  return { document: last.document, ...head, closedEarly, ...(untold ? { untold: true as const } : {}) };
 }
 
 export interface FetchInclusionOptions {

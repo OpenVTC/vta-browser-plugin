@@ -4128,6 +4128,17 @@ export type OffscreenGitPageResponse = { ok: true; result: unknown } | { ok: fal
  *  a vote, the person approved in the wallet's window). */
 export const OFFSCREEN_ELECTIONS_PAGE = "offscreen/elections-page" as const;
 
+/** A receipt the member's agent keeps and has not checked. */
+export interface UncheckedReceipt {
+  /** The board entry it names, or `null` where that cannot be read. */
+  leafIndex: number | null;
+  /** Whether the board holds that entry, where the agent said. */
+  onBoard?: boolean;
+  /** It is signed with a key the agent did not find with the ballot box after
+   *  the close either: checking again changes nothing. */
+  final?: true;
+}
+
 export type OffscreenElectionsPageOp =
   /** The community's portal origin and Trust-Task endpoint, from its verified DID document. */
   | { op: "portal"; hostDid: string }
@@ -4177,13 +4188,15 @@ export type OffscreenElectionsPageOp =
    *  tombstone once the election's board is deleted — each receipt's inclusion
    *  proof from the ballot box at `endpoint`, and the VTA's check of each. The
    *  ballot box is asked `delayMs` (at most `MAX_CAST_DELAY_MS`) after the read.
+   *  Without an `endpoint` nothing is checked: the election is read and the
+   *  pause waited, and no more.
    *  Refused where the election is not the one whose digest is `votedIn`. */
   | {
       op: "receiptsCheck";
       hostDid: string;
       member: string;
       electionId: string;
-      endpoint: string;
+      endpoint?: string;
       delayMs: number;
       votedIn?: string;
       readAs?: ElectionReadAs;

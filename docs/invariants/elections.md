@@ -57,14 +57,32 @@ voting is open. The page is told none of this.
 **A check and a second vote are held to the election voted in.** Where the
 community shows another digest than the remembered one, or a tombstone with
 another, the check is refused and the vote not sent, which only the window says.
-A vote remembered without a digest, or cast in another browser, is checked, and
-the window says that this was not (`notHeld`). The receipts themselves are the
+Where the wallet remembers no digest, a check takes the one the agent gives for
+the ticket; where that is missing too, the window says that this was not checked
+(`notHeld`). The receipts themselves are the
 agent's to keep. Voting is over once its period is, by the wallet's clock: the
 community's `state` is one sign of it, never the only one (`closingCheckpoint`).
+A head's size and date are read from the document the ballot box signed, and the
+community's copy beside it must say the same. Where the manifest allows an early
+close and the election is closed, the newest head is taken, and the window gives
+its date and says that voting was closed early.
+
+**A receipt the agent has not checked says nothing against the vote.** Where the
+agent says that it stored one (`stored`), the vote is told as in, with the
+agent's words apart; where it refuses the receipt, the vote is told as sent, and
+neither as counted nor as failed. The agent's list names unchecked receipts beside
+the checked ones (`receiptsExtOf`). A check sends each with the same evidence, and
+the window says whether the board holds its entry, and whether checking again can
+change anything. An agent that names none is read as before.
+
+A deleted board's head is held to the closing time the agent gives for the
+ticket. Where that does not settle whether it is the last (`untold`), the window
+says so, and a head from before a vote does not make the vote missing.
 
 **The ballot box is asked after the pause.** `castPost` looks up its DID and
 posts, in that order, once the pause is over; `receiptsCheck` waits a pause of
-the same kind before its first request. The cast goes only to the door the ballot
+the same kind before its first request, and reads and waits in the same way where
+there is no receipt to check (no `endpoint`). The cast goes only to the door the ballot
 window named. The ballot box's DID is also looked up when the ballot window opens
 and when a check starts: the wallet must know the door to ask whether it may
 reach it.

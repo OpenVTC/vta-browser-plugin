@@ -92,6 +92,12 @@ interface WorldOpts {
   held?: Record<string, unknown>[];
   /** Voting has closed, and the community kept this head after it. */
   closedAt?: { treeSize: number };
+  /** Voting was closed early, and this head is from before the manifest's time. */
+  closedEarlyAt?: { treeSize: number };
+  /** `voter/receipt` is refused with `receiptInvalid`, and the VTA says this of the receipt. */
+  receiptRefusedWith?: Record<string, unknown>;
+  /** What the VTA says beside its checked receipts. */
+  receiptsExt?: Record<string, unknown>;
   /** The election's board was deleted: `show` answers electionUnknown, and the tombstone keeps this head. */
   tombstone?: { treeSize: number };
   /** The receipts the member's VTA keeps. */
@@ -115,13 +121,20 @@ function world(opts: WorldOpts = {}) {
   const order: string[] = [];
   let cast: Record<string, unknown> | undefined;
   let shows = 0;
-  const head = (treeSize: number) => ({
-    head: { electionId: "agm-2027", treeSize, rootHash: "zRoot", issuedAt: "2026-11-10T00:00:05Z" },
-    document: { type: `${T}voting/board/head/0.1#response`, issuer: box.did, payload: { head: { treeSize } } },
-  });
+  const head = (treeSize: number, issuedAt = "2026-11-10T00:00:05Z") => {
+    const signed = { electionId: "agm-2027", treeSize, rootHash: "zRoot", issuedAt };
+    return { head: signed, document: { type: `${T}voting/board/head/0.1#response`, issuer: box.did, payload: { head: signed } } };
+  };
   const closed = opts.closedAt
     ? { ...shown, state: "tallied", manifest: { ...manifest, votingClosesAt: "2026-11-10T00:00:00Z" }, checkpoints: [head(opts.closedAt.treeSize)] }
-    : shown;
+    : opts.closedEarlyAt
+      ? {
+          ...shown,
+          state: "closed",
+          manifest: { ...manifest, votingClosesAt: "2026-11-10T00:00:00Z", allowEarlyClose: true },
+          checkpoints: [head(opts.closedEarlyAt.treeSize, "2026-11-09T00:00:00Z")],
+        }
+      : shown;
   const election = opts.memberOf
     ? {
         ...shown,
@@ -170,13 +183,17 @@ function world(opts: WorldOpts = {}) {
           };
           return { castDocument: cast, tag: "zTag" };
         case `${T}vta/pcs/voter/receipt/0.1`:
+          if (opts.receiptRefusedWith) {
+            const code = "vta/pcs/voter/receipt:receiptInvalid";
+            throw Object.assign(new Error(code), { details: { code, details: { "org.openvtc.elections": opts.receiptRefusedWith } } });
+          }
           return {
             electionId: "agm-2027",
             status: p.inclusion && (p.inclusion as { path: unknown[] }).path.length === 0 ? "notIncluded" : "included",
             leafIndex: 7,
           };
         case `${T}vta/pcs/voter/receipts/list/0.1`:
-          return { electionId: "agm-2027", ballotBox: box.did, receipts: opts.receipts ?? [] };
+          return { electionId: "agm-2027", ballotBox: box.did, receipts: opts.receipts ?? [], ...(opts.receiptsExt ? { ext: { "org.openvtc.elections": opts.receiptsExt } } : {}) };
         case `${T}vta/notifications/list/0.1`:
           return { items: opts.held ?? [] };
         case `${T}vta/notifications/show/0.1`: {
@@ -690,13 +707,14 @@ const receiptOf = (leafIndex: number) => ({
   payload: { electionId: "agm-2027", leafIndex, entryHash: "zEntry", receiptToken: "zToken" },
 });
 const CHECK = { op: "receiptsCheck", hostDid: VTC, member: MEMBER, electionId: "agm-2027", endpoint: BOX_DOOR, delayMs: 5_000 } as const;
+const HEAD_AT = Date.parse("2026-11-10T00:00:05Z");
 
 test("vti_vot_053: each receipt's inclusion comes from the ballot box, and the VTA checks it against the head kept at close", async () => {
   const w = world({ closedAt: { treeSize: 9 }, receipts: [receiptOf(7)] });
   const kept = await runElectionsPageOp(w.deps, VTA, { op: "receiptsKept", hostDid: VTC, member: MEMBER, electionId: "agm-2027" });
   assert.deepEqual(kept, { count: 1, ballotBox: box.did });
   const got = await runElectionsPageOp(w.deps, VTA, CHECK);
-  assert.deepEqual(got, { deleted: false, treeSize: 9, receipts: [{ leafIndex: 7, status: "included" }] });
+  assert.deepEqual(got, { deleted: false, treeSize: 9, takenAt: HEAD_AT, closedEarly: false, receipts: [{ leafIndex: 7, status: "included" }] });
   // The ballot box was asked, unsigned, with the receipt's token; the community only for the show.
   assert.equal(w.toBox.length, 1);
   assert.equal(w.toBox[0]!.issuer, undefined);
@@ -709,9 +727,15 @@ test("vti_vot_053: each receipt's inclusion comes from the ballot box, and the V
 });
 
 test("vti_vot_053 / vti_brd_009: once the board is deleted, the head comes from the tombstone; a head too small omits the cast", async () => {
-  const w = world({ tombstone: { treeSize: 5 }, receipts: [receiptOf(7)] });
+  const w = world({ tombstone: { treeSize: 5 }, receipts: [receiptOf(7)], receiptsExt: { votingClosesAt: "2026-11-10T00:00:00Z" } });
   const got = await runElectionsPageOp(w.deps, VTA, CHECK);
-  assert.deepEqual(got, { deleted: true, treeSize: 5, receipts: [{ leafIndex: 7, status: "notIncluded" }] });
+  assert.deepEqual(got, { deleted: true, treeSize: 5, takenAt: HEAD_AT, closedEarly: false, receipts: [{ leafIndex: 7, status: "notIncluded" }] });
+  // Without the closing time, such a head may be an older one: nothing is said to be missing.
+  const untold = world({ tombstone: { treeSize: 5 }, receipts: [receiptOf(7)] });
+  await assert.rejects(runElectionsPageOp(untold.deps, VTA, CHECK), /deleted election, of .*, is from before a vote of yours\. This does not show that your vote was left out/);
+  assert.equal(untold.vtaAsked.some((a) => a.type.includes("voter/receipt/")), false);
+  const enough = world({ tombstone: { treeSize: 9 }, receipts: [receiptOf(7)] });
+  assert.equal(((await runElectionsPageOp(enough.deps, VTA, CHECK)) as { untold?: true }).untold, true);
   assert.ok(w.vtaAsked.some((a) => a.type === `${T}vta/pcs/voter/read/0.7` && a.payload.read === "tombstone"));
   assert.equal(w.toBox.length, 0, "no inclusion is asked for a leaf past the head");
 });
@@ -730,6 +754,58 @@ test("a vote is checked only in the election it was cast in, from the show and f
     assert.equal(other.toBox.length, 0);
     assert.equal(other.vtaAsked.some((a) => /voter\/receipt/.test(a.type)), false);
   }
+});
+
+test("a check with no receipt, and one whose read fails, read and wait like any other", async () => {
+  const { endpoint: _, ...none } = CHECK;
+  const w = world({ closedAt: { treeSize: 9 } });
+  assert.deepEqual(await runElectionsPageOp(w.deps, VTA, none), {});
+  assert.deepEqual(w.order, ["community", "pause"]);
+  assert.deepEqual(w.slept, [5_000]);
+  const open = world({ receipts: [receiptOf(7)] });
+  await assert.rejects(runElectionsPageOp(open.deps, VTA, CHECK), /not closed/);
+  assert.deepEqual(open.order, ["community", "pause"]);
+  assert.deepEqual(await runElectionsPageOp(world().deps, VTA, none), {});
+});
+
+test("vti_vot_053: a vote in an election closed early is checked, and a head from before the vote says nothing against it", async () => {
+  const w = world({ closedEarlyAt: { treeSize: 9 }, receipts: [receiptOf(7)] });
+  const got = (await runElectionsPageOp(w.deps, VTA, CHECK)) as { closedEarly: boolean; takenAt: number };
+  assert.equal(got.closedEarly, true);
+  assert.equal(got.takenAt, Date.parse("2026-11-09T00:00:00Z"));
+  const before = world({ closedEarlyAt: { treeSize: 5 }, receipts: [receiptOf(7)] });
+  await assert.rejects(runElectionsPageOp(before.deps, VTA, CHECK), /closed early.*from before a vote of yours\. Try again/);
+  assert.equal(before.vtaAsked.some((a) => a.type.includes("voter/receipt/")), false);
+});
+
+test("a receipt the VTA has not checked is sent with the evidence too, and what the VTA says of it is told", async () => {
+  const of = { hostDid: VTC, member: MEMBER, electionId: "agm-2027" };
+  const ext = { manifestDigest: "zD", votingClosesAt: "2026-11-10T00:00:00Z", documentReadAt: "2026-11-11T00:00:00Z" };
+  const checked = async (opts: WorldOpts) => {
+    const w = world({ closedAt: { treeSize: 9 }, ...opts });
+    return ((await runElectionsPageOp(w.deps, VTA, CHECK)) as { receipts: unknown[]; unchecked?: unknown });
+  };
+  const w = world({ closedAt: { treeSize: 9 }, receiptsExt: { ...ext, unchecked: [receiptOf(8)] } });
+  assert.deepEqual(await runElectionsPageOp(w.deps, VTA, { op: "receiptsKept", ...of }), { count: 1, ballotBox: box.did, manifestDigest: "zD" });
+  for (const onBoard of [true, false]) {
+    const got = await checked({ receiptsExt: { ...ext, unchecked: [receiptOf(8)] }, receiptRefusedWith: { stored: true, onBoard } });
+    assert.deepEqual(got.receipts, []);
+    assert.deepEqual(got.unchecked, [{ leafIndex: 8, onBoard, final: true }]);
+  }
+  // The document was read before the close: checking again can change it. An entry that cannot be read is not asked for.
+  const early = await checked({ receiptsExt: { ...ext, documentReadAt: "2026-11-09T00:00:00Z", unchecked: [receiptOf(8), receiptOf("x" as never)] }, receiptRefusedWith: {} });
+  assert.deepEqual(early.unchecked, [{ leafIndex: 8 }, { leafIndex: null }]);
+  // One the VTA accepts by now is like any other.
+  const accepted = await checked({ receiptsExt: { ...ext, unchecked: [receiptOf(8)] } });
+  assert.equal(accepted.receipts.length, 1);
+  assert.equal(accepted.unchecked, undefined);
+});
+
+test("after a vote, only a receipt the VTA stored is one not checked yet; one it refuses is told as that", async () => {
+  const keep = { op: "castKeep", hostDid: VTC, member: MEMBER, electionId: "agm-2027", receipt: receiptOf(7) } as const;
+  const got = (receiptRefusedWith: Record<string, unknown>) => runElectionsPageOp(world({ receiptRefusedWith }).deps, VTA, keep);
+  await assert.rejects(got({ stored: true }), /receiptInvalid/);
+  assert.match(((await got({})) as { refused: string }).refused, /receiptInvalid/);
 });
 
 test("vti_vot_053: before close nothing is asked of the ballot box", async () => {

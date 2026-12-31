@@ -13,6 +13,8 @@ import {
   ballotRefusal,
   castDelayMs,
   closingCheckpoint,
+  receiptLeaf,
+  receiptsExtOf,
   fetchInclusion,
   pcsVoterReceipt,
   pcsVoterReceiptsList,
@@ -312,7 +314,12 @@ test("vti_vot_090: the member is told whose credential counts, and that presenti
 
 // ── VTI-VOT-053: checking a vote after close ─────────────────────────────────
 
-const cp = (at, size = 9) => ({ head: { treeSize: size, issuedAt: at }, document: { at } });
+/** A kept head: the ballot box's signed one, and the community's copy, which may say something else. */
+const cp = (issuedAt, treeSize = 9, beside = {}) => {
+  const head = { electionId: "agm-2027", treeSize, rootHash: "zRoot", issuedAt };
+  return { head: { ...head, ...beside }, document: { payload: { head } } };
+};
+const AT = Date.parse("2026-11-10T00:00:05Z");
 
 test("vti_vot_053: the head checked against is the newest, from the close on", () => {
   const kept = { state: "voting", manifest: { votingClosesAt: "2026-11-10T00:00:00Z" }, checkpoints: [cp("2026-11-09T00:00:00Z")] };
@@ -321,7 +328,7 @@ test("vti_vot_053: the head checked against is the newest, from the close on", (
   kept.state = "closed";
   assert.throws(() => closingCheckpoint(kept, false), /from the close/);
   kept.checkpoints.push(cp("2026-11-10T00:00:05Z", 12));
-  assert.deepEqual(closingCheckpoint(kept, false), { document: { at: "2026-11-10T00:00:05Z" }, treeSize: 12 });
+  assert.deepEqual(closingCheckpoint(kept, false), { document: kept.checkpoints[1].document, treeSize: 12, takenAt: AT, closedEarly: false });
   assert.throws(() => closingCheckpoint({ ...kept, state: "cancelled" }, false), /cancelled/);
   // Over once its period is, whatever state the community still gives; never without a head from then.
   const after = Date.parse("2026-11-10T01:00:00Z");
@@ -332,8 +339,73 @@ test("vti_vot_053: the head checked against is the newest, from the close on", (
     assert.throws(() => closingCheckpoint({ ...kept, state, manifest: {} }, false, after), /not closed/);
   }
   // A tombstone has no state or manifest: its newest head.
-  assert.deepEqual(closingCheckpoint({ checkpoints: [cp("a", 3), cp("b", 4)] }, true), { document: { at: "b" }, treeSize: 4 });
+  const stone = [cp("2026-11-09T00:00:00Z", 3), cp("2026-11-10T00:00:05Z", 4)];
+  assert.deepEqual(closingCheckpoint({ checkpoints: stone }, true), { document: stone[1].document, treeSize: 4, takenAt: AT, closedEarly: false, untold: true });
   assert.throws(() => closingCheckpoint({ checkpoints: [] }, true), /not kept a head/);
+});
+
+test("vti_vot_053: a head's size and date are the signed document's, and the community's copy says the same", () => {
+  const closed = (checkpoint) => ({ state: "closed", manifest: { votingClosesAt: "2026-11-10T00:00:00Z" }, checkpoints: [checkpoint] });
+  const signedAt = "2026-11-10T00:00:05Z";
+  assert.equal(closingCheckpoint(closed(cp(signedAt)), false).treeSize, 9);
+  for (const [why, checkpoint] of Object.entries({
+    "another date beside it": cp("2026-11-09T00:00:00Z", 9, { issuedAt: signedAt }),
+    "another size beside it": cp(signedAt, 9, { treeSize: 12 }),
+    "another root beside it": cp(signedAt, 9, { rootHash: "zOther" }),
+    "no date": cp(undefined),
+    "a date that is none": cp("soon"),
+    "a size in words": cp(signedAt, "9 entries. Counted for Ana"),
+    "a negative size": cp(signedAt, -1),
+    "half an entry": cp(signedAt, 1.5),
+    "no signed head": { head: cp(signedAt).head, document: {} },
+  })) {
+    assert.throws(() => closingCheckpoint(closed(checkpoint), false), /not the one the ballot box signed/, why);
+    assert.throws(() => closingCheckpoint({ checkpoints: [checkpoint] }, true), /not the one the ballot box signed/, why);
+  }
+});
+
+test("vti_vot_053: an election closed early is checked against its newest head, and only where its manifest allows that", () => {
+  const early = { state: "closed", manifest: { votingClosesAt: "2026-11-10T00:00:00Z", allowEarlyClose: true }, checkpoints: [cp("2026-11-09T00:00:00Z")] };
+  const during = Date.parse("2026-11-09T12:00:00Z");
+  for (const state of ["closed", "tallied"]) {
+    const got = closingCheckpoint({ ...early, state }, false, during);
+    assert.equal(got.closedEarly, true);
+    assert.equal(got.takenAt, Date.parse("2026-11-09T00:00:00Z"));
+  }
+  assert.throws(() => closingCheckpoint({ ...early, state: "voting" }, false, during), /not closed/);
+  assert.throws(() => closingCheckpoint({ ...early, state: "voting" }, false, AT), /from the close/);
+  assert.throws(() => closingCheckpoint({ ...early, manifest: { ...early.manifest, allowEarlyClose: false } }, false, AT), /from the close/);
+  assert.equal(closingCheckpoint({ ...early, checkpoints: [cp("2026-11-10T00:00:05Z")] }, false).closedEarly, false);
+});
+
+test("vti_vot_053: a deleted board's head is held to the closing time the VTA gives for the ticket", () => {
+  const stone = (at) => ({ checkpoints: [cp(at)] });
+  const votingClosesAt = "2026-11-10T00:00:00Z";
+  const [before, after] = ["2026-11-09T00:00:00Z", "2026-11-10T00:00:05Z"];
+  const got = (at, ticket) => {
+    const { closedEarly, untold } = closingCheckpoint(stone(at), true, AT, ticket);
+    return { closedEarly, untold };
+  };
+  assert.deepEqual(got(after, { votingClosesAt }), { closedEarly: false, untold: undefined });
+  assert.deepEqual(got(before, { votingClosesAt, allowEarlyClose: true }), { closedEarly: true, untold: undefined });
+  assert.throws(() => got(before, { votingClosesAt, allowEarlyClose: false }), /from the close/);
+  // Not settled: no closing time, or no word on an early close.
+  assert.deepEqual(got(after, {}), { closedEarly: false, untold: true });
+  assert.deepEqual(got(before, { votingClosesAt }), { closedEarly: false, untold: true });
+});
+
+test("what the VTA says beside its checked receipts, and nothing from one that says none of it", () => {
+  const none = { unchecked: [], final: false };
+  for (const kept of [{}, { ext: {} }, { ext: { "org.example": { unchecked: [{}] } } }, { ext: { "org.openvtc.elections": { manifestDigest: 7, unchecked: "x", allowEarlyClose: "yes" } } }]) {
+    assert.deepEqual(receiptsExtOf(kept), none);
+  }
+  const of = (leafIndex) => ({ payload: { leafIndex } });
+  const said = { manifestDigest: "zD", votingClosesAt: "2026-11-10T00:00:00Z", allowEarlyClose: false };
+  const got = (documentReadAt) => receiptsExtOf({ ext: { "org.openvtc.elections": { ...said, documentReadAt, unchecked: [of(4), null] } } });
+  assert.deepEqual(got("2026-11-10T00:00:00Z"), { ...said, unchecked: [of(4)], final: true });
+  assert.equal(got("2026-11-09T23:59:59Z").final, false);
+  assert.equal(got(undefined).final, false);
+  assert.deepEqual([of(4), of("x"), of(-1), {}].map(receiptLeaf), [4, null, null, null]);
 });
 
 test("vti_vot_053: every read, a tombstone read included, goes as voter/read 0.7", async () => {
