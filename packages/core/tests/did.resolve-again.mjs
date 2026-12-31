@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 
 import {
   createResolveAgain,
+  newerLocalDocument,
   resolveDidDocumentAgain,
   resolveDidDocumentPreferRemote,
   RESOLVE_AGAIN_INTERVAL_MS,
@@ -14,6 +15,7 @@ import {
   setRemoteDidResolver,
 } from "../dist/did/index.js";
 import { generateSigningIdentity, signTrustTask, verifyTrustTaskProof } from "../dist/index.js";
+import { resolve as libraryResolve } from "@openvtc/vti-didcomm-js";
 import { webvhHost } from "./fixtures/webvh-host.mjs";
 
 const SIGNER = "did:webvh:QmSCID:agent.example.org";
@@ -148,6 +150,27 @@ test("the newer document stays known when later fetches fail, for as long as a c
   assert.equal(c.known(SIGNER), undefined);
 });
 
+test("a slow fetch does not replace the answer of one started after it", async () => {
+  const [older, newer] = [documentOf([oldKey]), documentOf([newKey])];
+  const pending = [];
+  const forgotten = [];
+  let time = 0;
+  const { again, known } = createResolveAgain({
+    resolve: () => new Promise((resolve) => pending.push(resolve)),
+    forget: (did) => forgotten.push(did),
+    now: () => time,
+  });
+  const first = again(SIGNER);
+  time += RESOLVE_AGAIN_INTERVAL_MS;
+  const second = again(SIGNER);
+  pending[1]({ didDocument: newer });
+  assert.equal(await second, newer);
+  pending[0]({ didDocument: older });
+  await first;
+  assert.equal(known(SIGNER), newer);
+  assert.deepEqual(forgotten, [SIGNER]);
+});
+
 test("a fetch that gives no document counts against the limit", async () => {
   for (const answer of [new Error("offline"), { didResolutionMetadata: { error: "notFound" } }, { didDocument: null }]) {
     const c = counted([answer]);
@@ -222,4 +245,29 @@ test("an agent changes its key: one fetch, and the newer document is used from t
   assert.deepEqual((await resolveDidDocumentPreferRemote(host.did)).authentication, [`${host.did}#key-1`]);
   assert.equal(await reply(0), false);
   assert.equal(host.fetches, 2);
+});
+
+test("the older document does not come back when the newer one has made room for others", async (t) => {
+  const real = { fetch: globalThis.fetch, now: Date.now };
+  setDnsResolver(null);
+  t.after(() => {
+    globalThis.fetch = real.fetch;
+    Date.now = real.now;
+    setDnsResolver(undefined);
+  });
+  const stateOf = (did, n) => ({ id: did, service: [{ id: `${did}#s${n}`, type: "X", serviceEndpoint: "https://a.example" }] });
+  const host = webvhHost((did) => stateOf(did, 0), "moving.example.org");
+  globalThis.fetch = host.fetch;
+  const serviceOf = (doc) => doc.service.map((s) => s.id).find((id) => /#s[01]$/.test(id));
+
+  // Kept by the library, asked directly and through the wallet.
+  assert.equal(serviceOf((await libraryResolve(host.did)).didDocument), `${host.did}#s0`);
+  host.update(stateOf(host.did, 1));
+  assert.equal(serviceOf(await resolveDidDocumentAgain(host.did)), `${host.did}#s1`);
+  assert.equal(serviceOf((await libraryResolve(host.did)).didDocument), `${host.did}#s1`);
+
+  Date.now = () => real.now() + RESOLVE_AGAIN_INTERVAL_MS;
+  for (let i = 0; i < RESOLVE_AGAIN_MAX_DIDS; i++) await resolveDidDocumentAgain(`did:webvh:Qm${i}:b.example.org`);
+  assert.equal(newerLocalDocument(host.did), undefined, "it has made room");
+  assert.equal(serviceOf(await resolveDidDocumentPreferRemote(host.did)), `${host.did}#s1`);
 });
