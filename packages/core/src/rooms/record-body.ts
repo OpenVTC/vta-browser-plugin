@@ -37,7 +37,7 @@ import type { RoomProfile } from "../specs/rooms/keys/profile/read/0.1/payload.j
 
 import type { SigningIdentity } from "../siop/self-issued.js";
 import { signTrustTask } from "../trust-tasks/sign.js";
-import { verifyTrustTaskProof } from "../trust-tasks/verify.js";
+import { MAX_PROOFS, proofValueBaseOf, verifyTrustTaskProof } from "../trust-tasks/verify.js";
 import { resolveDidDocumentPreferRemote } from "../did/verify.js";
 import { isDidVersionNotFound } from "../did/resolve-at.js";
 import { stripScidSrc } from "@openvtc/vti-didcomm-js";
@@ -457,17 +457,33 @@ export interface VerifyRecordBodyOptions {
  */
 const FIXED_DOCUMENT = ["did:key:", "did:peer:0", "did:peer:2"];
 
-/** The proof's shape, checked before any key is looked for: a failure here is no key's fault. */
+/** One proof, or the members of a proof set. */
+const proofsOf = (proof: unknown): unknown[] => (Array.isArray(proof) ? proof : [proof]);
+
+/** The shape of every proof, checked before any key is looked for: a failure here is no key's fault. */
+function proofsShapeFault(proof: unknown): string | undefined {
+  const proofs = proofsOf(proof);
+  if (proofs.length === 0) return "an empty proof set";
+  if (proofs.length > MAX_PROOFS) return `more than ${MAX_PROOFS} proofs`;
+  for (const p of proofs) {
+    const fault = proofShapeFault(p);
+    if (fault !== undefined) return fault;
+  }
+  return undefined;
+}
+
 function proofShapeFault(proof: unknown): string | undefined {
   if (!isObject(proof)) return "no proof";
-  if (proof.type !== "DataIntegrityProof" || proof.cryptosuite !== "eddsa-jcs-2022") {
+  const base = proof.type === "DataIntegrityProof" ? proofValueBaseOf(proof.cryptosuite) : undefined;
+  if (base === undefined) {
     return `unsupported proof suite: ${String(proof.type)}/${String(proof.cryptosuite)}`;
   }
+  if (proof.previousProof !== undefined) return "a proof chain";
   if (proof.proofPurpose !== "assertionMethod") return `proofPurpose ${String(proof.proofPurpose)} != assertionMethod`;
   const vm = proof.verificationMethod;
   if (typeof vm !== "string" || !vm.includes("#")) return "missing/invalid verificationMethod";
-  if (typeof proof.proofValue !== "string" || !proof.proofValue.startsWith("z")) {
-    return "missing/invalid proofValue (expected multibase 'z')";
+  if (typeof proof.proofValue !== "string" || !proof.proofValue.startsWith(base)) {
+    return `missing/invalid proofValue (expected multibase '${base}')`;
   }
   return undefined;
 }
@@ -499,9 +515,15 @@ function proofShapeFault(proof: unknown): string | undefined {
  * changes, so its failure is refused. An author whose DID does not resolve
  * throws `authorUnresolvable`, shown the same way.
  *
- * One proof, `eddsa-jcs-2022`: what every writer in the workspace produces. The
- * Rust reader also takes `ecdsa-jcs-2019` and proof sets; this one refuses them
- * as unverifiable rather than accepting what it cannot check.
+ * One proof, or a proof set of up to eight (`RoomProof`, `rooms/_shared/0.6`):
+ * an author with an ML-DSA key signs with each of its algorithms. Every proof
+ * must be `author`'s and verify; one in a suite this wallet does not implement
+ * (`ecdsa-jcs-2019` among them) refuses the record.
+ *
+ * Not yet `RoomProof` item 4 in full: a missing proof is noticed only where the
+ * author's document declares the `pq` posture. Key holders in use still sign a
+ * record of a hybrid author with Ed25519 alone (`rooms/keys/seal` before 0.4),
+ * and refusing it would hide what the member wrote.
  */
 export async function verifyRecordBody(
   plaintext: Uint8Array,
@@ -524,17 +546,19 @@ export async function verifyRecordBody(
   };
 
   // What no key could excuse is refused before any document is fetched.
-  const fault = proofShapeFault(document.proof);
+  const fault = proofsShapeFault(document.proof);
   if (fault !== undefined) refuseSignature(fault);
   const author = document.author;
   if (typeof author !== "string" || !author.startsWith("did:")) {
     throw new RecordBodyError("malformed", "the record body is malformed: author is not a DID");
   }
-  const vm = (document.proof as { verificationMethod: string }).verificationMethod;
-  const controller = vm.slice(0, vm.indexOf("#"));
-  if (stripScidSrc(controller) !== author) {
-    refuseSignature(`it is made with a key of ${stripScidSrc(controller)}, but the body names ${author} as its author`);
+  const controllers = (proofsOf(document.proof) as { verificationMethod: string }[]).map(({ verificationMethod: vm }) => vm.slice(0, vm.indexOf("#")));
+  for (const c of controllers) {
+    if (stripScidSrc(c) !== author) {
+      refuseSignature(`it is made with a key of ${stripScidSrc(c)}, but the body names ${author} as its author`);
+    }
   }
+  const controller = controllers[0]!;
 
   // The author's document: as of `bodyStoredAt` where that can be had, else now.
   const fixed = FIXED_DOCUMENT.some((p) => author.startsWith(p));

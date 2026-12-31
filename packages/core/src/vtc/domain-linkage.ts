@@ -15,7 +15,8 @@
 //
 // Formats accepted, both verified with crypto this package already carries:
 //   - JWT, `alg` EdDSA (Ed25519) or ES256 (P-256);
-//   - JSON-LD with a Data Integrity `eddsa-jcs-2022` proof.
+//   - JSON-LD with a Data Integrity `eddsa-jcs-2022` proof, alone or in a proof
+//     set: an issuer with several keys signs a credential once with each.
 // The signing key must be listed under `assertionMethod` in the contact's
 // verified document — the one the flow already resolved, never re-fetched.
 
@@ -25,7 +26,7 @@ import { p256 } from "@noble/curves/nist.js";
 import { ED25519, P256, selectKey } from "../did/vm-key.js";
 import { base64urlToBytes } from "../util/base64url.js";
 import { withFetchTimeout, isFetchTimeout } from "../http/timeout-fetch.js";
-import { listsMethodUnder, verifyTrustTaskProof } from "../trust-tasks/verify.js";
+import { MAX_PROOFS, listsMethodUnder, proofValueBaseOf, verifyTrustTaskProof } from "../trust-tasks/verify.js";
 
 /** The DID Configuration resource's `@context` (DIF v1.0). */
 export const DID_CONFIGURATION_CONTEXT = "https://identity.foundation/.well-known/did-configuration/v1";
@@ -361,27 +362,42 @@ function assertionKey(doc: Record<string, unknown>, did: string, vm: string): Pu
   return fail("an unsupported key type");
 }
 
-// ── JSON-LD, eddsa-jcs-2022 ──────────────────────────────────────────────────
+// ── JSON-LD, Data Integrity ──────────────────────────────────────────────────
+
+/** A Data Integrity proof naming a suite this wallet does not implement; anything malformed is not one. */
+function inUnknownSuite(proof: unknown): boolean {
+  const p = proof as { type?: unknown; cryptosuite?: unknown } | null;
+  return p?.type === "DataIntegrityProof" && typeof p.cryptosuite === "string" && proofValueBaseOf(p.cryptosuite) === undefined;
+}
 
 async function checkJsonLd(cred: Record<string, unknown>, want: DomainLinkageExpectations): Promise<void> {
   const body = checkCredentialBody(cred, want, true);
   checkWindow(body.from, body.until, want.now);
-  const proof = cred.proof as Record<string, unknown> | undefined;
-  if (!proof || typeof proof !== "object" || Array.isArray(proof)) fail("no single proof");
-  if (proof!.type !== "DataIntegrityProof" || proof!.cryptosuite !== "eddsa-jcs-2022") fail("an unsupported proof");
-  if (proof!.proofPurpose !== "assertionMethod") fail("a proof not for assertionMethod");
-  const vm = proof!.verificationMethod;
-  if (typeof vm !== "string" || !vm.startsWith(`${want.did}#`)) fail("a key of another DID");
-  // eddsa-jcs-2022 verification: a proof `@context` must be a prefix of the
-  // credential's.
-  const proofContext = proof!["@context"];
-  if (proofContext !== undefined) {
-    const docCtx = ([] as unknown[]).concat(cred["@context"] ?? []);
-    const pCtx = ([] as unknown[]).concat(proofContext);
-    if (pCtx.some((c, i) => JSON.stringify(c) !== JSON.stringify(docCtx[i]))) fail("a proof @context that does not match");
+  const all = cred.proof === undefined ? [] : ([] as unknown[]).concat(cred.proof);
+  if (all.length === 0) fail("no proof");
+  if (all.length > MAX_PROOFS) fail("too many proofs");
+  // A credential has many readers its issuer does not know, so a proof in a
+  // suite this wallet does not implement is not evaluated (VTI-KEY-102). Every
+  // other one must verify, an `eddsa-jcs-2022` one among them (VTI-LNK-121).
+  const proofs = all.filter((p) => !inUnknownSuite(p)) as Record<string, unknown>[];
+  if (!proofs.some((p) => p?.cryptosuite === "eddsa-jcs-2022")) fail("an unsupported proof");
+  for (const proof of proofs) {
+    if (!proof || typeof proof !== "object" || proof.type !== "DataIntegrityProof" || proof.previousProof !== undefined) fail("an unsupported proof");
+    if (proof.proofPurpose !== "assertionMethod") fail("a proof not for assertionMethod");
+    const vm = proof.verificationMethod;
+    if (typeof vm !== "string" || !vm.startsWith(`${want.did}#`)) fail("a key of another DID");
+    // A proof `@context` must be a prefix of the credential's (the JCS suites'
+    // verification).
+    const proofContext = proof["@context"];
+    if (proofContext !== undefined) {
+      const docCtx = ([] as unknown[]).concat(cred["@context"] ?? []);
+      const pCtx = ([] as unknown[]).concat(proofContext);
+      if (pCtx.some((c, i) => JSON.stringify(c) !== JSON.stringify(docCtx[i]))) fail("a proof @context that does not match");
+    }
+    if (!listsMethodUnder(want.didDocument, vm as string, "assertionMethod")) fail("a key not under assertionMethod");
   }
-  if (!listsMethodUnder(want.didDocument, vm as string, "assertionMethod")) fail("a key not under assertionMethod");
-  const result = await verifyTrustTaskProof(cred, {
+  // The signing input leaves out the whole `proof`, so the set can be narrowed.
+  const result = await verifyTrustTaskProof({ ...cred, proof: proofs }, {
     expectedProofPurpose: "assertionMethod",
     resolveDid: async (d) => {
       if (d !== want.did) throw new Error("another DID");
