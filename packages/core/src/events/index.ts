@@ -128,7 +128,8 @@ export interface EventsAgent {
 /** For the calls the agent answers only after it has contacted other people's
  *  agents, one after another when it notifies invitees. The channels' own 20 to
  *  30 seconds are too short for that, and repeating a call that seemed to fail
- *  can do it twice. */
+ *  can do it twice. Creating and deleting an event contact nobody, but wait
+ *  while the agent notifies for another event. */
 const CONTACTS_OTHERS: Pick<SendOpts, "timeoutMs"> = { timeoutMs: minRelayBudgetMs() };
 
 function ask<R>(
@@ -156,7 +157,7 @@ export type HostedEventDraft = Omit<VTAEventsCreatePayload, "ext">;
 export type HostedEventChange = Omit<VTAEventsUpdatePayload, "eventId" | "ext">;
 
 export function hostedEventCreate(sender: TrustTaskSender, agent: EventsAgent, draft: HostedEventDraft): Promise<VTAEventsCreateResponsePayload> {
-  return ask(sender, agent, CREATE, CREATE_RESPONSE, given({ ...draft }));
+  return ask(sender, agent, CREATE, CREATE_RESPONSE, given({ ...draft }), CONTACTS_OTHERS);
 }
 
 export function hostedEventUpdate(
@@ -184,7 +185,7 @@ export function hostedEventCancel(
 
 /** Delete a draft or a cancelled event from the agent. */
 export function hostedEventDelete(sender: TrustTaskSender, agent: EventsAgent, eventId: string): Promise<VTAEventsDeleteResponsePayload> {
-  return ask(sender, agent, DELETE, DELETE_RESPONSE, { eventId });
+  return ask(sender, agent, DELETE, DELETE_RESPONSE, { eventId }, CONTACTS_OTHERS);
 }
 
 export function hostedEventList(

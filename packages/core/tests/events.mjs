@@ -19,6 +19,7 @@ import {
   invitedEventShow,
   invitedEventsList,
 } from "../dist/events/index.js";
+import { minRelayBudgetMs } from "../dist/vta/budget.js";
 
 const AGENT = { holder: { did: "did:key:zWallet" }, service: { did: "did:webvh:QmAgent:agent.example" } };
 const HOST = "did:webvh:QmBob:people.example";
@@ -90,8 +91,10 @@ test("vti_pev_032_036: invitations from people are listed, read and answered as 
   assert.deepEqual(s.sent[4].envelope.payload, { contextId: "personal", host: HOST, eventId: EVT, answer: "withdraw" });
 });
 
-test("calls for which the agent contacts other people's agents are waited for longer, and the others are not", async () => {
+test("calls that wait for other people's agents have longer, and the others are not", async () => {
   const s = recordingSender({});
+  await hostedEventCreate(s, AGENT, { contextId: "personal" });
+  await hostedEventDelete(s, AGENT, EVT);
   await hostedEventUpdate(s, AGENT, EVT, { title: "Lunch" });
   await hostedEventPublish(s, AGENT, EVT);
   await hostedEventCancel(s, AGENT, EVT);
@@ -99,13 +102,11 @@ test("calls for which the agent contacts other people's agents are waited for lo
   await hostedEventRevokeInvitation(s, AGENT, EVT, "inv_1");
   await invitedEventShow(s, AGENT, "personal", HOST, EVT);
   await invitedEventRespond(s, AGENT, "personal", HOST, EVT, "going");
-  assert.deepEqual(s.sent.map((c) => c.opts.timeoutMs), Array(7).fill(80_000));
+  assert.deepEqual(s.sent.map((c) => c.opts.timeoutMs), Array(9).fill(minRelayBudgetMs()));
   s.sent.length = 0;
-  await hostedEventCreate(s, AGENT, { contextId: "personal" });
-  await hostedEventDelete(s, AGENT, EVT);
   await hostedEventList(s, AGENT);
   await hostedEventShow(s, AGENT, EVT);
   await hostedEventRegistrations(s, AGENT, EVT);
   await invitedEventsList(s, AGENT, "personal");
-  assert.deepEqual(s.sent.map((c) => c.opts.timeoutMs), Array(6).fill(undefined));
+  assert.deepEqual(s.sent.map((c) => c.opts.timeoutMs), Array(4).fill(undefined));
 });

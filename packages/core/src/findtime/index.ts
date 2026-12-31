@@ -235,7 +235,7 @@ export function findTimeSettingsSet(
   enabled: boolean,
   alsoCount?: string[],
 ): Promise<VTAFindTimeSettingsSetResponsePayload> {
-  return ask(sender, agent, SETTINGS_SET, SETTINGS_SET_RESPONSE, given({ contextId, host, enabled, alsoCount }));
+  return ask(sender, agent, SETTINGS_SET, SETTINGS_SET_RESPONSE, given({ contextId, host, enabled, alsoCount }), CONTACTS_OTHERS);
 }
 
 export function findTimeSettingsShow(
