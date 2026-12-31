@@ -5411,9 +5411,11 @@ function routeRuntimeMessage(
           sendResponse({ ok: true, result: { outcome: "opened" } } satisfies RuntimeStepUpLinkResponse);
           await openPastedSignIn(link);
         })
-        .catch((e: unknown) =>
-          sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) } satisfies RuntimeStepUpLinkResponse),
-        );
+        .catch((e: unknown) => {
+          // Also reached after "opened" was answered: then only the log has it.
+          console.error("[pnm sign-in] pasted link failed", e);
+          sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) } satisfies RuntimeStepUpLinkResponse);
+        });
       return true; // async sendResponse
     }
     if (parsed.link.flow?.spec.name !== "step-up") {

@@ -119,7 +119,7 @@ test("every message gets an answer, and a page is not told why its request faile
   assert.match(page, /\)\s*(\/\/[^\n]*\s*)*\.catch\(/);
   assert.match(page.slice(page.indexOf(".catch(")), /sendResponse\(\{ ok: false, error: "the wallet could not handle this request" \}\)/);
   const pasted = after('if (parsed.link.flow?.spec.name === "sign-in") {', "return true;");
-  assert.match(pasted, /\.catch\(\(e: unknown\) =>\s*sendResponse\(/);
+  assert.match(pasted, /\.catch\(\(e: unknown\) => \{[^}]*console\.error\([^}]*sendResponse\(/);
   // Both ways a step-up link comes in, a click and the popup, use the one that
   // stays awake.
   assert.equal(background.match(/^\s+openStepUpLink\(link\);$/gm)?.length, 2);
