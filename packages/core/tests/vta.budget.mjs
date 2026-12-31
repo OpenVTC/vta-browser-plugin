@@ -36,7 +36,7 @@ test("the task that failed in the field now outlasts the VTA", () => {
 test("every relaying task is raised, whatever it asked for", () => {
   // The Rust list less the three tasks this wallet never sends, and the two
   // console-only services tasks, which `admin/services.ts` budgets itself.
-  assert.equal(RELAYS_ONWARD.size, 20);
+  assert.equal(RELAYS_ONWARD.size, 21);
   for (const type of RELAYS_ONWARD) {
     for (const requested of [1, 30_000, 60_000]) {
       assert.ok(
@@ -45,6 +45,11 @@ test("every relaying task is raised, whatever it asked for", () => {
       );
     }
   }
+});
+
+test("reading a room's profile, which asks the room's host once per epoch, outlasts the VTA", () => {
+  const profileRead = "https://trusttasks.org/spec/rooms/keys/profile/read/0.1";
+  assert.ok(clientBudgetMs(profileRead, 30_000) > relayWorstCaseMs());
 });
 
 test("the clamp never shortens a budget, and leaves local tasks alone", () => {
