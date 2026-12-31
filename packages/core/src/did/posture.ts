@@ -96,22 +96,51 @@ export function listedEntries(doc: Record<string, unknown>, relationship: string
   return Array.isArray(entries) ? [...new Set<unknown>(entries)] : [];
 }
 
-/** The methods listed under `relationship`, by reference or embedded, that decode. */
-function keys(doc: Record<string, unknown>, did: string, relationship: string): ListedKey[] {
-  const entries = listedEntries(doc, relationship);
+/** Most keys read from one relationship of a DID document. */
+const MAX_LISTED_KEYS = 64;
+/** Most of them that may be long, as post-quantum keys are. */
+const MAX_LONG_KEYS = 8;
+/** A multikey of more characters is long. An Ed25519 or P-256 key has about 50. */
+const LONG_KEY_CHARS = 200;
+
+/** Which limit the keys `doc` lists under `relationship` are over, if any. Decodes none of them. */
+export function tooManyKeys(doc: Record<string, unknown>, relationship: string): string | undefined {
+  if (listedEntries(doc, relationship).length > MAX_LISTED_KEYS) {
+    return `lists more than ${MAX_LISTED_KEYS} ${relationship} keys`;
+  }
+  const did = typeof doc.id === "string" ? doc.id : "";
+  return tooManyLongKeys(listedMethods(doc, did, relationship), relationship);
+}
+
+/** {@link tooManyKeys} for methods that were already looked up. */
+export function tooManyLongKeys(methods: readonly unknown[], relationship: string): string | undefined {
+  const long = methods.filter((m) => {
+    const multikey = (m as { publicKeyMultibase?: unknown } | null | undefined)?.publicKeyMultibase;
+    return typeof multikey === "string" && multikey.length > LONG_KEY_CHARS;
+  });
+  if (long.length <= MAX_LONG_KEYS) return undefined;
+  return `lists more than ${MAX_LONG_KEYS} ${relationship} keys of over ${LONG_KEY_CHARS} characters`;
+}
+
+/** The methods listed under `relationship`, by reference or embedded; `undefined` for a reference to none. */
+function listedMethods(doc: Record<string, unknown>, did: string, relationship: string): unknown[] {
   const methods = Array.isArray(doc.verificationMethod) ? (doc.verificationMethod as unknown[]) : [];
+  return listedEntries(doc, relationship).map((entry) => {
+    if (typeof entry !== "string") return entry;
+    // `DocumentExt::get_verification_method`: the id as written, or a
+    // fragment against the document's id.
+    const wanted = entry.startsWith("#") ? `${did}${entry}` : entry;
+    return methods.find((m) => {
+      const mid = (m as { id?: unknown })?.id;
+      return typeof mid === "string" && (mid === entry || mid === wanted || (mid.startsWith("#") && `${did}${mid}` === wanted));
+    });
+  });
+}
+
+/** The methods listed under `relationship` that decode. */
+function keys(doc: Record<string, unknown>, did: string, relationship: string): ListedKey[] {
   const out: ListedKey[] = [];
-  for (const entry of entries) {
-    let vm: unknown = entry;
-    if (typeof entry === "string") {
-      // `DocumentExt::get_verification_method`: the id as written, or a
-      // fragment against the document's id.
-      const wanted = entry.startsWith("#") ? `${did}${entry}` : entry;
-      vm = methods.find((m) => {
-        const mid = (m as { id?: unknown })?.id;
-        return typeof mid === "string" && (mid === entry || mid === wanted || (mid.startsWith("#") && `${did}${mid}` === wanted));
-      });
-    }
+  for (const vm of listedMethods(doc, did, relationship)) {
     const decoded = decodePublicKey(vm);
     if (decoded) out.push({ ...decoded, id: decoded.id.startsWith("#") ? `${did}${decoded.id}` : decoded.id });
   }

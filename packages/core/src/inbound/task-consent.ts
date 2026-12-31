@@ -467,7 +467,7 @@ export async function parseTaskConsentRequest(
     refuseSigner: (did) =>
       opts.enrolledExecutorDids.includes(did)
         ? undefined
-        : `signed by ${did}, not an executor this device is enrolled with`,
+        : `signed by ${did.slice(0, 200)}, not an executor this device is enrolled with`,
   });
   if (!verification.verified || !verification.signer) {
     return reject("untrusted_issuer", verification.reason ?? "proof did not verify");

@@ -181,6 +181,34 @@ test("each listed key of a pq signer is read once, up to 64 keys", async () => {
   assert.match(r.reason, /lists more than 64 authentication keys/);
 });
 
+test("up to 8 long keys of a relationship are read", async () => {
+  const check = async (relationship, n, characters) => {
+    const doc = declaring("pq");
+    const isLong = (e) => (typeof e === "string" ? doc.verificationMethod.find((m) => m.id === e || m.id === `${VTA}${e}` || `${VTA}${m.id}` === e) : e)?.publicKeyMultibase?.length > 200;
+    doc[relationship] ??= [];
+    const has = doc[relationship].filter(isLong).length;
+    const controller = "did:web:other.example";
+    doc[relationship].push(...Array.from({ length: n - (characters > 200 ? has : 0) }, (_, i) => ({ id: `${VTA}#x${i}`, type: "Multikey", controller, publicKeyMultibase: "z".padEnd(characters, "2") })));
+    return verifyTrustTaskProof(reply("ed25519MlDsa65"), { expectedProofPurpose: "authentication", ...resolverOf({ [VTA]: doc }) });
+  };
+  for (const relationship of ["authentication", "keyAgreement"]) {
+    assert.equal((await check(relationship, 8, 201)).verified, true);
+    const r = await check(relationship, 9, 201);
+    assert.equal(r.verified, false);
+    assert.match(r.reason, new RegExp(`more than 8 ${relationship} keys of over 200 characters`));
+    assert.equal((await check(relationship, 50, 200)).verified, true);
+  }
+});
+
+test("a key text of more than 4,096 characters leaves the posture as it is", () => {
+  const doc = declaring("pq");
+  for (const relationship of ["keyAgreement", "assertionMethod", "authentication"]) {
+    const extra = (i) => ({ id: `${VTA}#${relationship}${i}`, type: "Multikey", controller: VTA, publicKeyMultibase: "z".padEnd(8_192, "2") });
+    doc[relationship] = [...(doc[relationship] ?? doc.authentication), extra(0)];
+  }
+  assert.equal(effectiveCryptoPosture(doc), "pq");
+});
+
 test("a proofValue longer than its suite's signature is refused before anything is resolved", async () => {
   for (const [i, limit] of [[0, 89], [1, 4522]]) {
     const at = async (length) => {

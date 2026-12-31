@@ -68,7 +68,7 @@ import {
   type KeyCurve,
   type VerificationRelationship,
 } from "../did/vm-key.js";
-import { CRYPTO_POSTURE_MEMBER, MAX_MULTIKEY_LEN, effectiveCryptoPosture, listedEntries } from "../did/posture.js";
+import { CRYPTO_POSTURE_MEMBER, MAX_MULTIKEY_LEN, effectiveCryptoPosture, listedEntries, tooManyKeys, tooManyLongKeys } from "../did/posture.js";
 import { resolveDidDocumentAgain } from "../did/resolve-again.js";
 import { resolveDidDocumentPreferRemote } from "../did/verify.js";
 import { base64urlToBytes } from "../util/base64url.js";
@@ -137,8 +137,6 @@ export function proofValueBaseOf(cryptosuite: unknown): "z" | "u" | undefined {
 /** The most proofs read on a document many people read: `RoomProof`'s bound (`rooms/_shared/0.6`). */
 export const MAX_PROOFS = 8;
 
-/** Most entries read from one relationship of a `pq` signer's DID document. */
-const MAX_LISTED_KEYS = 64;
 
 /** One verified member of a proof set. */
 export interface VerifiedProofMember {
@@ -419,11 +417,10 @@ function publishedAlgorithmsRefusal(
   if (doc.id !== signer) return undefined;
   const methods = Array.isArray(doc.verificationMethod) ? (doc.verificationMethod as unknown[]) : [];
   for (const r of ["keyAgreement", "authentication", "assertionMethod", relationship]) {
-    if (listedEntries(doc, r).length > MAX_LISTED_KEYS) {
-      return `${signer} declares the pq posture and lists more than ${MAX_LISTED_KEYS} ${r} keys`;
-    }
+    const refused = tooManyKeys(doc, r);
+    if (refused !== undefined) return `${signer} declares the pq posture and ${refused}`;
   }
-  const published = new Set<KeyCurve>();
+  const listed: { id: unknown; vm: unknown }[] = [];
   for (const entry of listedEntries(doc, relationship)) {
     const id = typeof entry === "string" ? entry : (entry as { id?: unknown } | null)?.id;
     const vm =
@@ -435,6 +432,13 @@ function publishedAlgorithmsRefusal(
         : entry;
     const controller = (vm as { controller?: unknown } | undefined)?.controller;
     if (vm && controller !== undefined && controller !== signer) continue;
+    listed.push({ id, vm });
+  }
+  // Counted again: a reference is matched more widely here than for the posture.
+  const refused = tooManyLongKeys(listed.map(({ vm }) => vm), relationship);
+  if (refused !== undefined) return `${signer} declares the pq posture and ${refused}`;
+  const published = new Set<KeyCurve>();
+  for (const { id, vm } of listed) {
     try {
       const multikey = (vm as { publicKeyMultibase?: unknown } | undefined)?.publicKeyMultibase;
       if (typeof multikey === "string" && multikey.length > MAX_MULTIKEY_LEN) throw new Error("multikey too long");

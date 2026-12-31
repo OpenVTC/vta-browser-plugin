@@ -105,7 +105,7 @@ export async function verifyStepUpApproveRequest(
     refuseSigner: (did) =>
       opts.enrolledExecutorDids.includes(did)
         ? undefined
-        : `signed by ${did}, not an executor this wallet is enrolled with`,
+        : `signed by ${did.slice(0, 200)}, not an executor this wallet is enrolled with`,
   });
   if (!verification.verified || !verification.signer) {
     return refuse(verification.reason ?? "proof did not verify");
