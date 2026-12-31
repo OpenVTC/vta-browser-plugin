@@ -126,6 +126,17 @@ const SUITES: Readonly<Record<string, Suite>> = {
   },
 };
 
+/**
+ * The multibase prefix `cryptosuite` writes its `proofValue` with, or
+ * `undefined` for a suite this wallet does not implement.
+ */
+export function proofValueBaseOf(cryptosuite: unknown): "z" | "u" | undefined {
+  return typeof cryptosuite === "string" && Object.hasOwn(SUITES, cryptosuite) ? SUITES[cryptosuite]!.base : undefined;
+}
+
+/** The most proofs read on a document many people read: `RoomProof`'s bound (`rooms/_shared/0.6`). */
+export const MAX_PROOFS = 8;
+
 /** One verified member of a proof set. */
 export interface VerifiedProofMember {
   cryptosuite: string;

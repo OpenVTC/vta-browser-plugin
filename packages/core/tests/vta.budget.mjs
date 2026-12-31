@@ -12,6 +12,7 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import {
   TspChannel,
   RELAYS_ONWARD,
+  TSP_REPLY_RATE_LIMIT_RETRY_MS,
   TSP_REPLY_TIMEOUT_MS,
   clientBudgetMs,
   minRelayBudgetMs,
@@ -21,12 +22,12 @@ import {
 const DIDS_CREATE = "https://trusttasks.org/spec/vta/webvh/dids/create/1.2";
 const LOCAL_TASK = "https://trusttasks.org/spec/vta/keys/list/0.1";
 
-test("the budget outlasts the VTA's worst case: both TSP windows and the re-form", () => {
-  assert.ok(relayWorstCaseMs() >= 2 * TSP_REPLY_TIMEOUT_MS);
+test("the budget outlasts the VTA's worst case: both TSP windows, the re-form and the re-sent reply", () => {
+  assert.ok(relayWorstCaseMs() >= 2 * TSP_REPLY_TIMEOUT_MS + TSP_REPLY_RATE_LIMIT_RETRY_MS);
   assert.ok(minRelayBudgetMs() > relayWorstCaseMs());
   // The numbers vta_sdk::budget derives; a drift here is a drift between the
   // two ends of the same conversation.
-  assert.equal(minRelayBudgetMs(), 80_000);
+  assert.equal(minRelayBudgetMs(), 100_000);
 });
 
 test("the task that failed in the field now outlasts the VTA", () => {
@@ -36,7 +37,7 @@ test("the task that failed in the field now outlasts the VTA", () => {
 test("every relaying task is raised, whatever it asked for", () => {
   // The Rust list less the three tasks this wallet never sends, and the two
   // console-only services tasks, which `admin/services.ts` budgets itself.
-  assert.equal(RELAYS_ONWARD.size, 20);
+  assert.equal(RELAYS_ONWARD.size, 21);
   for (const type of RELAYS_ONWARD) {
     for (const requested of [1, 30_000, 60_000]) {
       assert.ok(
@@ -45,6 +46,11 @@ test("every relaying task is raised, whatever it asked for", () => {
       );
     }
   }
+});
+
+test("reading a room's profile, which asks the room's host once per epoch, outlasts the VTA", () => {
+  const profileRead = "https://trusttasks.org/spec/rooms/keys/profile/read/0.1";
+  assert.ok(clientBudgetMs(profileRead, 30_000) > relayWorstCaseMs());
 });
 
 test("the clamp never shortens a budget, and leaves local tasks alone", () => {

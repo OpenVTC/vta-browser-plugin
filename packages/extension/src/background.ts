@@ -346,6 +346,7 @@ import {
 import { proxyTargetRefusal, vetEgressUrl } from "./proxy-url.js";
 import { displayText } from "./prompt-text.js";
 import { ConsentReplayLedger, replayKey } from "./consent-replay.js";
+import { backgroundAwake } from "./keep-awake.js";
 import { deliverConsentResult, openConsentWindow, type ConsentDecision } from "./consent-window.js";
 import { parseTriggerLink, outcomeOf, triggerLinkMessage } from "@openvtc/pnm-core/links";
 import { isTriggerLinkShaped } from "./trigger-link-click.js";
@@ -888,10 +889,10 @@ async function ensureOffscreenDocument(): Promise<void> {
 // the identical message dispatched by hand from the console (with the worker
 // already awake) prompted correctly.
 //
-// `chrome.runtime.connect` does start the worker, and an open port keeps it
-// alive for the connection's lifetime — which also covers the second half of
-// the problem: `requestTaskConsent` awaits a human decision that can take
-// minutes, far past the ~30s idle teardown, with the resolver held in memory.
+// `chrome.runtime.connect` does start the worker. It does not keep it alive
+// (since Chrome 114), and `requestTaskConsent` awaits a human decision that can
+// take minutes, far past the ~30s idle teardown, with the resolver held in
+// memory. `keep-awake.ts` is for that.
 //
 // The listener body is deliberately empty. Accepting the connection is the
 // entire purpose; there is no protocol here.
@@ -1491,7 +1492,7 @@ chrome.runtime.onConnect.addListener((port) => {
   void refreshPendingBadge();
   port.onDisconnect.addListener(() => {
     void refreshPendingBadge();
-    // Nothing to clean up — the port exists only to hold the worker awake.
+    // Nothing to clean up — the port exists only to start the worker.
   });
 });
 
@@ -2960,6 +2961,7 @@ async function handleManagerTask(
     vtaDid: active.conn.vtaDid,
     restBaseUrl: active.conn.restBaseUrl,
     params: req.params,
+    ...(req.timeoutMs !== undefined ? { timeoutMs: req.timeoutMs } : {}),
   })) as OffscreenRequestTaskResponse;
 }
 
@@ -4202,7 +4204,7 @@ async function handleTriggerLink(msg: RuntimeTriggerLinkRequest, tabId: number |
   // A step-up handed to the person (VTI-LNK-125 – 131) is not a sign-in: no
   // window of its own, the approver prompt, and the outcome as a notice.
   if (parsed.ok && parsed.link.flow?.spec.name === "step-up") {
-    void runStepUpLink(link).then(notifyStepUpOutcome);
+    openStepUpLink(link);
     return;
   }
   await openSignInWindow({
@@ -4298,6 +4300,18 @@ async function requestStepUpIdentityChoice(view: StepUpIdentityChoiceView): Prom
       what: "step-up identity window",
     });
   });
+}
+
+/** Run a step-up link whose sender has had its answer, or gets none: the outcome
+ *  is a notice. Nothing else keeps the worker awake until the prompt opens. */
+function openStepUpLink(link: string): void {
+  void backgroundAwake
+    .during(runStepUpLink(link))
+    .catch((e: unknown): RuntimeStepUpLinkResponse => ({
+      ok: false,
+      error: e instanceof Error ? e.message : String(e),
+    }))
+    .then(notifyStepUpOutcome);
 }
 
 async function runStepUpLink(link: string): Promise<RuntimeStepUpLinkResponse> {
@@ -4745,7 +4759,15 @@ async function pinSignInOrigin(record: SignInFlowRecord, agentDid: string | unde
 }
 
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) =>
+  backgroundAwake.whileAnswering(onBackgroundMessage)(message, sender, sendResponse),
+);
+
+function onBackgroundMessage(
+  message: unknown,
+  sender: chrome.runtime.MessageSender,
+  sendResponse: (response?: unknown) => void,
+): boolean {
   // Defence-in-depth: only accept messages from this extension's
   // own scripts (content scripts, offscreen document, popup,
   // confirm pages). MV3 isolation already prevents external
@@ -4833,28 +4855,34 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     // injected keeps running in every open tab of that site until it reloads.
     // So the grant is checked here, per call, not trusted from registration.
     if (!isExtensionPageSender(sender)) {
-      void hasOriginPermission(attested).then(
-        (granted) => {
-          if (!granted) {
-            sendResponse({
-              ok: false,
-              error: `${attested} is no longer connected to this wallet`,
-              code: "originNotPermitted",
-            });
-            return;
-          }
-          // A route that answered synchronously, or not at all, returns false;
-          // close the channel for it (a second sendResponse is ignored).
-          if (!routeRuntimeMessage(message, sender, sendResponse, msgType)) sendResponse(undefined);
-        },
-        () => sendResponse({ ok: false, error: "permission check failed", code: "originNotPermitted" }),
-      );
+      void hasOriginPermission(attested)
+        .then(
+          (granted) => {
+            if (!granted) {
+              sendResponse({
+                ok: false,
+                error: `${attested} is no longer connected to this wallet`,
+                code: "originNotPermitted",
+              });
+              return;
+            }
+            // A route that answered synchronously, or not at all, returns false;
+            // close the channel for it (a second sendResponse is ignored).
+            if (!routeRuntimeMessage(message, sender, sendResponse, msgType)) sendResponse(undefined);
+          },
+          () => sendResponse({ ok: false, error: "permission check failed", code: "originNotPermitted" }),
+        )
+        // The route failed before it could answer. The page is not told why.
+        .catch((e: unknown) => {
+          console.error(`[background] ${msgType} failed`, e);
+          sendResponse({ ok: false, error: "the wallet could not handle this request" });
+        });
       return true;
     }
   }
 
   return routeRuntimeMessage(message, sender, sendResponse, msgType);
-});
+}
 
 /** Every runtime message past the sender and origin checks above. Returns
  *  `true` when it will answer asynchronously, as a listener does. */
@@ -5375,14 +5403,20 @@ function routeRuntimeMessage(
       return false;
     }
     if (parsed.link.flow?.spec.name === "sign-in") {
-      void readActiveConnection().then(async (active) => {
-        if (!active.ok) {
-          sendResponse({ ok: false, error: active.error } satisfies RuntimeStepUpLinkResponse);
-          return;
-        }
-        sendResponse({ ok: true, result: { outcome: "opened" } } satisfies RuntimeStepUpLinkResponse);
-        await openPastedSignIn(link);
-      });
+      readActiveConnection()
+        .then(async (active) => {
+          if (!active.ok) {
+            sendResponse({ ok: false, error: active.error } satisfies RuntimeStepUpLinkResponse);
+            return;
+          }
+          sendResponse({ ok: true, result: { outcome: "opened" } } satisfies RuntimeStepUpLinkResponse);
+          await openPastedSignIn(link);
+        })
+        .catch((e: unknown) => {
+          // Also reached after "opened" was answered: then only the log has it.
+          console.error("[pnm sign-in] pasted link failed", e);
+          sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) } satisfies RuntimeStepUpLinkResponse);
+        });
       return true; // async sendResponse
     }
     if (parsed.link.flow?.spec.name !== "step-up") {
@@ -5390,12 +5424,7 @@ function routeRuntimeMessage(
       return false;
     }
     sendResponse({ ok: true, result: { outcome: "opened" } } satisfies RuntimeStepUpLinkResponse);
-    void runStepUpLink(link)
-      .catch((e: unknown): RuntimeStepUpLinkResponse => ({
-        ok: false,
-        error: e instanceof Error ? e.message : String(e),
-      }))
-      .then(notifyStepUpOutcome);
+    openStepUpLink(link);
     return false;
   }
 

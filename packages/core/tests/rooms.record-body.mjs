@@ -20,6 +20,7 @@ import { signingIdentityFromSecret } from "../dist/siop/index.js";
 import { signTrustTask } from "../dist/trust-tasks/sign.js";
 import { memoResolveDidDocumentAt } from "../dist/did/index.js";
 import { DidVersionNotFoundError } from "@openvtc/vti-didcomm-js";
+import { mlDsaMethod, withMlDsa } from "./helpers/ml-dsa-proof.mjs";
 
 const ROOM = "did:webvh:QmRoom:rooms.example";
 const SIGNER = signingIdentityFromSecret(new Uint8Array(32).fill(4));
@@ -422,4 +423,45 @@ test("one batch resolves each author's history once per instant", async () => {
   );
   assert.deepEqual(read.map((b) => b.body), ["a", "b", "c"]);
   assert.deepEqual(asked, [[HISTORIC, BEFORE_ROTATION]]);
+});
+
+// ── Proof sets (`RoomProof`, `rooms/_shared/0.6`) ───────────────────────────
+
+test("a body its author signed with Ed25519 and ML-DSA verifies, and every proof counts", async () => {
+  const PQ = `${WEBVH}#pq`;
+  const hybrid = documentWith(KEY_NOW);
+  hybrid.verificationMethod.push(mlDsaMethod(WEBVH));
+  hybrid.assertionMethod.push(PQ);
+  const at = (document) => ({ bodyStoredAt: STORED, resolveDidAt: async () => document });
+  const read = (doc, document = hybrid) => verifyRecordBody(new TextEncoder().encode(JSON.stringify(doc)), AT, WEBVH, at(document));
+  const single = JSON.parse(new TextDecoder().decode(await signedBy(webvhSigner(KEY_NOW))));
+  const set = withMlDsa(single, PQ);
+  const [ed, pq] = set.proof;
+
+  assert.equal((await read(set)).body, "Hello");
+  assert.equal((await read({ ...set, proof: [pq, ed] })).body, "Hello");
+  assert.equal((await read({ ...set, proof: [ed] })).body, "Hello");
+  assert.equal((await read(single)).body, "Hello", "key holders in use sign for a hybrid author with Ed25519 alone");
+
+  const refused = (doc, document) => assert.rejects(read(doc, document), refusedAs("signature"));
+  await refused({ ...set, body: "Altered" });
+  await refused({ ...set, proof: [] });
+  await refused({ ...set, proof: [ed, null] });
+  await refused({ ...set, proof: Array.from({ length: 9 }, () => ed) });
+  await refused({ ...set, proof: [ed, { ...pq, created: "2020-01-01T00:00:00Z" }] });
+  await refused({ ...set, proof: [{ ...ed, created: "2020-01-01T00:00:00Z" }, pq] });
+  await refused({ ...set, proof: [ed, { ...pq, cryptosuite: "ecdsa-jcs-2019" }] });
+  await refused({ ...set, proof: [ed, { ...pq, cryptosuite: "new-2030" }] });
+  await refused(withMlDsa(single, PQ, { previousProof: "urn:uuid:1" }));
+  await refused(withMlDsa(single, PQ, { proofPurpose: "authentication" }));
+  await refused(set, documentWith(KEY_NOW));
+});
+
+test("a proof set with another DID's proof in it is refused before anything is resolved", async () => {
+  const single = JSON.parse(new TextDecoder().decode(await signedBy(webvhSigner(KEY_NOW))));
+  let resolved = false;
+  const resolveDid = async () => ((resolved = true), documentWith(KEY_NOW));
+  const bytes = new TextEncoder().encode(JSON.stringify(withMlDsa(single, "did:webvh:QmOther:people.example#pq")));
+  await assert.rejects(verifyRecordBody(bytes, AT, undefined, { resolveDid }), refusedAs("signature"));
+  assert.equal(resolved, false);
 });

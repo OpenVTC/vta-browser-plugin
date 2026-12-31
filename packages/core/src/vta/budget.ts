@@ -45,12 +45,18 @@ import { TYPE_URI as ROOMS_OWNER_REGISTER } from "../specs/rooms/owner/register/
 import { TYPE_URI as ROOMS_KEYS_BACKFILL } from "../specs/rooms/keys/backfill/0.2/payload.js";
 import { TYPE_URI as ROOMS_KEYS_READ } from "../specs/rooms/keys/read/0.2/payload.js";
 import { TYPE_URI as ROOMS_KEYS_BROWSE } from "../specs/rooms/keys/browse/0.4/payload.js";
+import { TYPE_URI as ROOMS_KEYS_PROFILE_READ } from "../specs/rooms/keys/profile/read/0.1/payload.js";
 import { TYPE_URI as VAULT_PROXY_LOGIN } from "../specs/vault/proxy-login/0.2/payload.js";
 import { TYPE_URI as PROVISION_INTEGRATION } from "../specs/provision/integration/0.3/payload.js";
 
 /** How long the VTA waits for a peer's reply on one TSP hop
  *  (`vta_sdk::budget::TSP_REPLY_TIMEOUT_SECS`). */
 export const TSP_REPLY_TIMEOUT_MS = 30_000;
+
+/** How long the VTA keeps re-sending a reply that a rate limiter refused
+ *  (`vta_sdk::budget::TSP_REPLY_RATE_LIMIT_RETRY_SECS`). Spent after the work is
+ *  done, while the caller waits. */
+export const TSP_REPLY_RATE_LIMIT_RETRY_MS = 20_000;
 
 /** The first send, then the §7.2.2 self-repair resend. The resend is not
  *  optional: the floor must cover it. */
@@ -66,7 +72,7 @@ const CLIENT_MARGIN_MS = 10_000;
 
 /** The longest the VTA can take on a task it relays onward before answering. */
 export function relayWorstCaseMs(): number {
-  return RELAY_HOPS * TSP_REPLY_TIMEOUT_MS + REFORM_MARGIN_MS;
+  return RELAY_HOPS * TSP_REPLY_TIMEOUT_MS + REFORM_MARGIN_MS + TSP_REPLY_RATE_LIMIT_RETRY_MS;
 }
 
 /** The smallest budget on which a relayed task's real answer — success or the
@@ -106,6 +112,8 @@ export const RELAYS_ONWARD: ReadonlySet<string> = new Set([
   ROOMS_KEYS_BACKFILL,
   ROOMS_KEYS_READ,
   ROOMS_KEYS_BROWSE,
+  // The profile is looked for epoch by epoch, each a call to the room's host.
+  ROOMS_KEYS_PROFILE_READ,
   // A `password` entry logs in to the third-party site and waits on it.
   VAULT_PROXY_LOGIN,
   // A template naming a `WEBVH_SERVER` mints through the `dids/create` path.

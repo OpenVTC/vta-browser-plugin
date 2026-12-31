@@ -32,9 +32,15 @@
 //      idempotent and whichever settles first is final; a decision that never
 //      comes still ends as a denial, only a moment later.
 //
+// A person may take minutes, and Chrome can stop an idle worker after 30 seconds,
+// with the waiting consent in its memory. So the worker is kept awake from the
+// call until the window is gone (`keep-awake.ts`).
+//
 // The grace can only ever convert a would-be denial into the decision the
 // operator actually made. It never manufactures an approval: the only thing
 // that settles as approved is a RUNTIME_CONSENT_RESULT carrying `approved: true`.
+
+import { backgroundAwake } from "./keep-awake.js";
 
 /** How long a closed consent window waits for an in-flight decision before the
  *  close is taken as a denial. Long enough to cover the worker's event queue
@@ -75,6 +81,8 @@ export interface ConsentWindowDeps {
   lastError: () => string | undefined;
   setTimer: (fn: () => void, ms: number) => unknown;
   graceMs: number;
+  /** Keep the worker awake until the returned function is called. */
+  hold: () => () => void;
 }
 
 function chromeDeps(): ConsentWindowDeps {
@@ -83,6 +91,7 @@ function chromeDeps(): ConsentWindowDeps {
     lastError: () => chrome.runtime.lastError?.message,
     setTimer: (fn, ms) => setTimeout(fn, ms),
     graceMs: CLOSE_GRACE_MS,
+    hold: backgroundAwake.hold,
   };
 }
 
@@ -107,6 +116,7 @@ export function openConsentWindow(
   deps: ConsentWindowDeps = chromeDeps(),
 ): void {
   const { url, bounds, deny, tag, what } = args;
+  const letSleep = deps.hold();
   deps.windows.create({ url, type: "popup", ...bounds }, (win) => {
     const winId = win?.id;
     if (winId === undefined) {
@@ -128,6 +138,7 @@ export function openConsentWindow(
       const why = deps.lastError() ?? "no window was created";
       console.error(`${tag} could not open the ${what} — treating as a denial:`, why);
       deny();
+      letSleep();
       return;
     }
     // A window id proves creation succeeded; it does NOT prove the window is
@@ -142,7 +153,10 @@ export function openConsentWindow(
     const onClosed = (closedId: number) => {
       if (closedId !== winId) return;
       deps.windows.onRemoved.removeListener(onClosed);
-      deps.setTimer(deny, deps.graceMs);
+      deps.setTimer(() => {
+        deny();
+        letSleep();
+      }, deps.graceMs);
     };
     deps.windows.onRemoved.addListener(onClosed);
   });

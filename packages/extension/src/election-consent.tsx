@@ -762,7 +762,8 @@ function CastProgressView({ consentId, boxHost }: { consentId: string; boxHost: 
     return () => chrome.storage.onChanged?.removeListener(onChanged);
   }, [consentId]);
 
-  // Holds the service worker awake while the cast is under way.
+  // Starts the service worker if it has stopped while the cast is under way.
+  // What keeps it awake is its hold on this window (`consent-window.ts`).
   const port = useRef<chrome.runtime.Port | null>(null);
   useEffect(() => {
     if (finished) return;

@@ -14,6 +14,11 @@ For history before this file, see `git log` on `packages/core`.
   frame was being opened, another could settle a request or a request could run
   out of time; the first frame then took the wrong request off the list, or was
   never offered to the one it answers. That request ended in a timeout.
+- **Deleting a context is waited for up to 60 seconds** (`contextDelete`,
+  `CONTEXT_DELETE_TIMEOUT_MS`). The agent first asks the hosts of the context's
+  DIDs to take them down, which alone may take 20 seconds; the wallet then
+  reported a failure for a deletion that worked. `requestTask` takes a
+  `timeoutMs` for this, and the management console passes it on.
 
 ### Changed
 

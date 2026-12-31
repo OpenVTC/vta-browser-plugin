@@ -20,6 +20,7 @@ import {
   findTimeSettingsShow,
   findTimeShow,
 } from "../dist/findtime/index.js";
+import { minRelayBudgetMs } from "../dist/vta/budget.js";
 import {
   calendarAgendaAdd,
   calendarAgendaList,
@@ -131,4 +132,21 @@ test("vti_cal_080_083: the agenda adds, lists and removes sessions; a seat only 
   assert.deepEqual(s.sent[1].envelope.payload, { contextId: "c" });
   await calendarAgendaRemove(s, AGENT, "c", COMMUNITY, "evt_aaaaaaaaaaaaaaaa", "ses_aaaaaaaaaaaaaaaa");
   assert.equal("keepSeat" in s.sent[2].envelope.payload, false);
+});
+
+test("calls that wait for other people's agents have longer, and the others are not", async () => {
+  const s = recordingSender({});
+  await findTimeCreate(s, AGENT, { contextId: "personal" });
+  await findTimeClose(s, AGENT, "personal", "req_1");
+  await findTimeDelete(s, AGENT, "personal", "req_1");
+  await findTimeInvitedShow(s, AGENT, "personal", HOST, "req_1");
+  await findTimeInvitedAnswer(s, AGENT, "personal", HOST, "req_1", []);
+  await findTimeSettingsSet(s, AGENT, "personal", HOST, true);
+  assert.deepEqual(s.sent.map((c) => c.opts.timeoutMs), Array(6).fill(minRelayBudgetMs()));
+  s.sent.length = 0;
+  await findTimeShow(s, AGENT, "personal", "req_1");
+  await findTimeList(s, AGENT, "personal");
+  await findTimeInvitedList(s, AGENT, "personal");
+  await findTimeSettingsShow(s, AGENT, "personal");
+  assert.deepEqual(s.sent.map((c) => c.opts.timeoutMs), Array(4).fill(undefined));
 });
