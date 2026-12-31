@@ -19,6 +19,10 @@ import qrcode from "qrcode-generator";
  *  is what the QR specification requires. */
 export const QUIET_ZONE = 4;
 
+/** The most bytes the largest code holds at error correction M. A post-quantum
+ *  DID can be longer, and is copied instead. */
+export const MAX_QR_BYTES = 2331;
+
 /** The code's modules, `true` for dark, row by row, without the quiet zone. */
 export function qrModules(text: string): boolean[][] {
   const code = qrcode(0, "M");

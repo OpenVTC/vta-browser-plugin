@@ -5,7 +5,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 
-import { hasDidCharacters, shownCode, shownLines, shownName, shownText } from "../dist/vtc/index.js";
+import { MAX_DID_CHARS, hasDidCharacters, readPresentationWarning, rollCredentialWarning, shownCode, shownDid, shownLines, shownName, shownText } from "../dist/vtc/index.js";
 
 test("an honest name reads as it was written", () => {
   for (const name of [
@@ -66,10 +66,21 @@ test("only a code is shown as a code", () => {
 });
 
 test("the characters a DID allows, and no others", () => {
-  for (const did of ["did:web:example.com%3A8443:a", "did:key:z6MkiTBz1ymu", "did:webvh:QmParty:party.example", "did:peer:2.Vz6Mk.SeyJ0_-"]) {
+  for (const did of ["did:web:example.com%3A8443:a", "did:key:z6MkiTBz1ymu", "did:webvh:QmParty:party.example", "did:peer:2.Vz6Mk.SeyJ0_-", `did:peer:2.${"V".repeat(7_729)}`, "did:web:".padEnd(MAX_DID_CHARS, "a")]) {
     assert.ok(hasDidCharacters(did), did);
   }
-  for (const did of ["did:web:a.example ok", "did:web:a.example”", "did:web:a\u202Eb", "did:web:a.example/x", "did:web:%zz", "did:web:é", "", "party.example", "did:web:", "did:WEB:a.example", "x did:web:a.example", `did:web:${"a".repeat(2048)}`, 7]) {
+  for (const did of ["did:web:a.example ok", "did:web:a.example”", "did:web:a\u202Eb", "did:web:a.example/x", "did:web:%zz", "did:web:é", "", "party.example", "did:web:", "did:WEB:a.example", "x did:web:a.example", "did:web:".padEnd(MAX_DID_CHARS + 1, "a"), 7]) {
     assert.ok(!hasDidCharacters(did), String(did).slice(0, 40));
+  }
+});
+
+test("a long DID is shown by its two ends, and says so", () => {
+  const short = `did:peer:2.${"V".repeat(501)}`;
+  assert.equal(shownDid(short), short);
+  const long = `did:peer:2.${"V".repeat(7_720)}theEnd`;
+  assert.match(shownDid(long), /^did:peer:2\.V+… \[cut: 7537 more characters\] …V+theEnd$/);
+  for (const said of [readPresentationWarning(long), rollCredentialWarning({ memberOf: long })]) {
+    assert.ok(said.length < 1_000);
+    assert.match(said, /theEnd/);
   }
 });

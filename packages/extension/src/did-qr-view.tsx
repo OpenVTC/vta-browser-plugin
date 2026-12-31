@@ -10,7 +10,7 @@
 
 import { useMemo, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
-import { qrModules, qrPath } from "./did-qr.js";
+import { MAX_QR_BYTES, qrModules, qrPath } from "./did-qr.js";
 import { c, t, font, radius } from "./theme.js";
 import { CopyButton } from "./ui.js";
 import { Popover, usePopoverAnchor } from "./manager/popover.js";
@@ -54,6 +54,7 @@ export function QrCode({ text, size = 232 }: { text: string; size?: number }) {
  */
 export function DidQrButton({ value, size = 14 }: { value: string; size?: number }) {
   const pop = usePopoverAnchor();
+  const fits = new TextEncoder().encode(value).length <= MAX_QR_BYTES;
   const stop = (e: MouseEvent) => e.stopPropagation();
   return (
     <>
@@ -90,19 +91,21 @@ export function DidQrButton({ value, size = 14 }: { value: string; size?: number
           <div onClick={stop}>
             <Popover anchor={pop.ref} onClose={pop.hide} title="DID as a QR code" width={292}>
               <div style={{ fontSize: t.base, fontWeight: 620, color: c.text, paddingRight: 24 }}>
-                Scan with Keyring
+                {fits ? "Scan with Keyring" : "This DID is too long for a QR code"}
               </div>
-              <div
-                style={{
-                  justifySelf: "center",
-                  padding: 6,
-                  background: "#ffffff",
-                  border: `1px solid ${c.line}`,
-                  borderRadius: radius.md,
-                }}
-              >
-                <QrCode text={value} />
-              </div>
+              {fits && (
+                <div
+                  style={{
+                    justifySelf: "center",
+                    padding: 6,
+                    background: "#ffffff",
+                    border: `1px solid ${c.line}`,
+                    borderRadius: radius.md,
+                  }}
+                >
+                  <QrCode text={value} />
+                </div>
+              )}
               <code
                 style={{
                   fontFamily: font.mono,
@@ -110,6 +113,8 @@ export function DidQrButton({ value, size = 14 }: { value: string; size?: number
                   color: c.text,
                   wordBreak: "break-all",
                   lineHeight: 1.5,
+                  maxHeight: 240,
+                  overflowY: "auto",
                 }}
               >
                 {value}
@@ -117,7 +122,7 @@ export function DidQrButton({ value, size = 14 }: { value: string; size?: number
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                 <CopyButton value={value} label="Copy DID" kind="default" title="Copy this DID" />
                 <span style={{ fontSize: t.xs, color: c.muted }}>
-                  The code holds only this DID, which is public.
+                  {fits ? "The code holds only this DID, which is public." : "Copy it instead. A DID is public."}
                 </span>
               </div>
             </Popover>

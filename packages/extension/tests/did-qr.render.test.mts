@@ -84,3 +84,16 @@ test("qr={false} draws the DID alone, for a DID inside another control", async (
   assert.equal(screen.container.querySelectorAll("button").length, 1, "no button inside the button");
   await screen.unmount();
 });
+
+test("a DID too long for a code is shown cut, and can be copied whole", async () => {
+  const long = `did:peer:2.${"V".repeat(7_720)}theEnd`;
+  const screen = await render(h(Did, { value: long }));
+  assert.match(screen.text(), /\[cut: 7537 more characters\].*theEnd/);
+  await screen.click(qrButton(screen)!);
+  const pop = dialog(screen);
+  assert.match(pop?.textContent ?? "", /too long for a QR code/);
+  assert.ok(pop?.textContent?.includes(long));
+  assert.match(pop?.textContent ?? "", /Copy DID/);
+  assert.equal(pop?.querySelector('svg[aria-label^="QR code of"]'), null);
+  await screen.unmount();
+});

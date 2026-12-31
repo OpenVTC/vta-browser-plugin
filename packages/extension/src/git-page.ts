@@ -29,7 +29,7 @@
 // Written against injected dependencies, not `chrome.*`, so the gates are
 // tested as they run.
 
-import { isForgeHost, isForgeId } from "@openvtc/pnm-core/vtc";
+import { MAX_DID_CHARS, isForgeHost, isForgeId } from "@openvtc/pnm-core/vtc";
 
 import type {
   GitPageOp,
@@ -89,10 +89,8 @@ export interface GitPageDeps {
   now(): number;
 }
 
-const MAX_DID = 2048;
-
 function isDid(v: unknown): v is string {
-  return typeof v === "string" && v.startsWith("did:") && v.length <= MAX_DID;
+  return typeof v === "string" && v.startsWith("did:") && v.length <= MAX_DID_CHARS;
 }
 
 /** Why `raw` is not a call this channel serves, or `null`. Members other than

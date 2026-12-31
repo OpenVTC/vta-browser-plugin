@@ -30,6 +30,7 @@
 // Written against injected dependencies, not `chrome.*`, so the gates are
 // tested as they run.
 
+import { MAX_DID_CHARS } from "@openvtc/pnm-core/vtc";
 import type { NotifiedReference } from "@openvtc/pnm-core/notifications";
 
 import type {
@@ -87,12 +88,11 @@ export interface NotificationsPageDeps {
   now(): number;
 }
 
-const MAX_DID = 2048;
 /** A record id the agent mints: short, URL-safe. */
 const RECORD_ID = /^[A-Za-z0-9_:.-]{1,128}$/;
 
 function isDid(v: unknown): v is string {
-  return typeof v === "string" && v.startsWith("did:") && v.length <= MAX_DID;
+  return typeof v === "string" && v.startsWith("did:") && v.length <= MAX_DID_CHARS;
 }
 
 const MEMBERS: Record<NotificationsPageOp["op"], string[]> = {
