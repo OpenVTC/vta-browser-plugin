@@ -158,6 +158,36 @@ test("a pq signer's reply without its ML-DSA proof is refused (VTI-KEY-222)", as
   await assert.rejects(verifyTrustTaskReply(pqOnly, VTA, res()), /Ed25519 authentication key/);
 });
 
+test("each listed key of a pq signer is read once, up to 32 keys", async () => {
+  const check = (change) => {
+    const doc = declaring("pq");
+    change(doc);
+    return verifyTrustTaskProof(reply("ed25519MlDsa65"), { expectedProofPurpose: "authentication", ...resolverOf({ [VTA]: doc }) });
+  };
+  const start = performance.now();
+  for (const relationship of ["authentication", "assertionMethod", "keyAgreement"]) {
+    const repeated = Array(20_000).fill(`${VTA}#key-87`);
+    const r = await check((d) => (d[relationship] = [...(d[relationship] ?? []), ...repeated]));
+    // The set has no proof by key-87, which counts under `authentication`.
+    assert.equal(r.verified, relationship !== "authentication", r.reason);
+  }
+  assert.ok(performance.now() - start < 3_000);
+
+  const others = (n) => Array.from({ length: n }, (_, i) => ({ id: `${VTA}#x${i}`, type: "Multikey", controller: "did:web:other.example" }));
+  assert.equal((await check((d) => d.authentication.push(...others(30)))).verified, true);
+  const r = await check((d) => d.authentication.push(...others(31)));
+  assert.equal(r.verified, false);
+  assert.match(r.reason, /lists more than 32 authentication keys/);
+});
+
+test("a pq signer's multikey of more than 8,192 characters is refused", async () => {
+  const doc = declaring("pq");
+  doc.authentication.push({ id: `${VTA}#long`, type: "Multikey", controller: VTA, publicKeyMultibase: "z".repeat(8193) });
+  const r = await verifyTrustTaskProof(reply("ed25519MlDsa65"), { expectedProofPurpose: "authentication", ...resolverOf({ [VTA]: doc }) });
+  assert.equal(r.verified, false);
+  assert.match(r.reason, /multikey too long/);
+});
+
 test("a pq signer whose ML-DSA authentication method cannot be read is refused, not read as classical", async () => {
   const pq = declaring("pq");
   pq.verificationMethod.push({ id: `${VTA}#key-bad`, type: "Multikey", controller: VTA, publicKeyMultibase: "z6Mk" });

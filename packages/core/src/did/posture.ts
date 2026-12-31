@@ -87,9 +87,18 @@ export function effectiveCryptoPosture(doc: unknown): CryptoPosture {
   return declared;
 }
 
+/**
+ * What `doc` lists under `relationship`. The same reference written more than
+ * once is one entry.
+ */
+export function listedEntries(doc: Record<string, unknown>, relationship: string): unknown[] {
+  const entries = doc[relationship];
+  return Array.isArray(entries) ? [...new Set<unknown>(entries)] : [];
+}
+
 /** The methods listed under `relationship`, by reference or embedded, that decode. */
 function keys(doc: Record<string, unknown>, did: string, relationship: string): ListedKey[] {
-  const entries = Array.isArray(doc[relationship]) ? (doc[relationship] as unknown[]) : [];
+  const entries = listedEntries(doc, relationship);
   const methods = Array.isArray(doc.verificationMethod) ? (doc.verificationMethod as unknown[]) : [];
   const out: ListedKey[] = [];
   for (const entry of entries) {
@@ -133,7 +142,7 @@ function decodePublicKey(vm: unknown): ListedKey | undefined {
 }
 
 /** The longest multikey `affinidi-encoding` decodes (`MAX_MULTIKEY_LEN`). */
-const MAX_MULTIKEY_LEN = 8192;
+export const MAX_MULTIKEY_LEN = 8192;
 
 /**
  * `affinidi-encoding` 0.2.5 `decode_multikey_with_codec`: base58btc (`z`) for

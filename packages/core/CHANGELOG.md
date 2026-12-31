@@ -10,6 +10,8 @@ For history before this file, see `git log` on `packages/core`.
 
 ### Fixed
 
+- **Each listed key is read once.** Of a signer that declares the `pq` posture,
+  at most 32 keys per relationship are read, each up to 8,192 characters long.
 - **Deleting a context is waited for up to 60 seconds** (`contextDelete`,
   `CONTEXT_DELETE_TIMEOUT_MS`). The agent first asks the hosts of the context's
   DIDs to take them down, which alone may take 20 seconds; the wallet then

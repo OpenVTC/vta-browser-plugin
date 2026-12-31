@@ -68,7 +68,7 @@ import {
   type KeyCurve,
   type VerificationRelationship,
 } from "../did/vm-key.js";
-import { CRYPTO_POSTURE_MEMBER, effectiveCryptoPosture } from "../did/posture.js";
+import { CRYPTO_POSTURE_MEMBER, MAX_MULTIKEY_LEN, effectiveCryptoPosture, listedEntries } from "../did/posture.js";
 import { resolveDidDocumentAgain } from "../did/resolve-again.js";
 import { resolveDidDocumentPreferRemote } from "../did/verify.js";
 import { base64urlToBytes } from "../util/base64url.js";
@@ -136,6 +136,9 @@ export function proofValueBaseOf(cryptosuite: unknown): "z" | "u" | undefined {
 
 /** The most proofs read on a document many people read: `RoomProof`'s bound (`rooms/_shared/0.6`). */
 export const MAX_PROOFS = 8;
+
+/** Most entries read from one relationship of a `pq` signer's DID document. */
+const MAX_LISTED_KEYS = 32;
 
 /** One verified member of a proof set. */
 export interface VerifiedProofMember {
@@ -398,15 +401,19 @@ function publishedAlgorithmsRefusal(
   relationship: VerificationRelationship,
   parsed: readonly { suite: Suite }[],
 ): string | undefined {
-  const declaredPq = doc[CRYPTO_POSTURE_MEMBER] === "pq";
-  if (!declaredPq && effectiveCryptoPosture(doc) !== "pq") return undefined;
+  // The effective posture is at most the declared one.
+  if (doc[CRYPTO_POSTURE_MEMBER] !== "pq") return undefined;
   // `published_key_types`: only a document for the signer, and only methods
   // it controls.
   if (doc.id !== signer) return undefined;
   const methods = Array.isArray(doc.verificationMethod) ? (doc.verificationMethod as unknown[]) : [];
-  const entries = Array.isArray(doc[relationship]) ? (doc[relationship] as unknown[]) : [];
+  for (const r of ["keyAgreement", "authentication", "assertionMethod", relationship]) {
+    if (listedEntries(doc, r).length > MAX_LISTED_KEYS) {
+      return `${signer} declares the pq posture and lists more than ${MAX_LISTED_KEYS} ${r} keys`;
+    }
+  }
   const published = new Set<KeyCurve>();
-  for (const entry of entries) {
+  for (const entry of listedEntries(doc, relationship)) {
     const id = typeof entry === "string" ? entry : (entry as { id?: unknown } | null)?.id;
     const vm =
       typeof entry === "string"
@@ -418,11 +425,11 @@ function publishedAlgorithmsRefusal(
     const controller = (vm as { controller?: unknown } | undefined)?.controller;
     if (vm && controller !== undefined && controller !== signer) continue;
     try {
+      const multikey = (vm as { publicKeyMultibase?: unknown } | undefined)?.publicKeyMultibase;
+      if (typeof multikey === "string" && multikey.length > MAX_MULTIKEY_LEN) throw new Error("multikey too long");
       published.add(publicKeyOf(vm).crv);
     } catch (e) {
-      if (declaredPq) {
-        return `${signer} declares the pq posture, but its ${relationship} method ${String(id)} cannot be read (${errorText(e)}); its proofs cannot be held to the algorithms it publishes`;
-      }
+      return `${signer} declares the pq posture, but its ${relationship} method ${String(id)} cannot be read (${errorText(e)}); its proofs cannot be held to the algorithms it publishes`;
     }
   }
   if (effectiveCryptoPosture(doc) !== "pq" || published.size < 2) return undefined;
