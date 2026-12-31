@@ -32,6 +32,9 @@ For history before this file, see `git log` on `packages/core`.
   once more (`resolveDidDocumentAgain`, at most once in 30 seconds per DID;
   `resolveDidAgain` to replace it). The newer document is used from then on. A DID the user's VTA resolves is not asked
   for again: the wallet keeps no copy of that answer.
+- **The same for the sender's key of a DIDComm message** (`resolveSenderKey`),
+  where the host registers `resolveLocalDidDocumentAgain` with
+  `setLocalResolveAgain`. Both share one limit.
 - **Trust-Task proofs may be Data Integrity proof sets, with ML-DSA members
   (VTI-KEY-103, VTI-KEY-222; VTI #3508).** `verifyTrustTaskProof` takes
   `proof` as one object or an array, verifies **every** member, each over its

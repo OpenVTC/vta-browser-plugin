@@ -162,5 +162,6 @@ test("the console and the offscreen document register the resolver with a local-
   assert.match(offscreen, /\{ localOnly: didsResolvedLocally \}/);
   assert.match(offscreen, /localOnly: didsResolvedLocally\(\)/);
   assert.match(offscreen, /if \(!isDevBuild\(\)\) setLocalDidGuard\(guardDidHost\);/);
+  assert.match(offscreen, /^setLocalResolveAgain\(resolveLocalDidDocumentAgain, newerLocalDocument\);$/m);
   assert.match(offscreen, /reachedMediatorDids\.add\(mediatorDid\)/);
 });
