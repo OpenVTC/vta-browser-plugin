@@ -78,13 +78,19 @@ async function guardLocal(did: string): Promise<void> {
  */
 export type LocalResolveAgain = (did: string) => Promise<Record<string, unknown> | undefined>;
 
+/** The document {@link LocalResolveAgain} last fetched, while it is still used. */
+export type NewerLocalDocument = (did: string) => Record<string, unknown> | undefined;
+
 let localResolveAgain: LocalResolveAgain | null = null;
+let newerDocument: NewerLocalDocument | null = null;
 
 /** Register what {@link resolveSenderKey} asks before it refuses a key it does
- *  not know, or `null`. Injected for the reason {@link LocalDidGuard} is: the
- *  extension registers `did`'s `resolveLocalDidDocumentAgain`. */
-export function setLocalResolveAgain(again: LocalResolveAgain | null): void {
+ *  not know, and what every resolution here uses before the library's cache, or
+ *  `null`. Injected for the reason {@link LocalDidGuard} is: the extension
+ *  registers `did`'s `resolveLocalDidDocumentAgain` and `newerLocalDocument`. */
+export function setLocalResolveAgain(again: LocalResolveAgain | null, newer: NewerLocalDocument | null = null): void {
   localResolveAgain = again;
+  newerDocument = newer;
 }
 
 /** A DID resolver, in the shape the library's `resolve` option takes.
@@ -430,7 +436,10 @@ export interface ResolvedKeyAgreement {
  */
 export async function resolveKeyAgreement(did: string): Promise<ResolvedKeyAgreement> {
   await guardLocal(did);
-  const { kid, x25519Pub } = await vtiResolveKeyAgreement(did);
+  const newer = newerDocument?.(did);
+  const { kid, x25519Pub } = newer
+    ? x25519KeyAgreement(newer, did, { label: "didcomm" })
+    : await vtiResolveKeyAgreement(did);
   return {
     did,
     keyAgreementKid: kid,
@@ -562,6 +571,8 @@ function mediatorDidFromEndpoint(ep: unknown): string | undefined {
  *  not resolve. */
 export async function resolveDidDocument(did: string): Promise<Record<string, unknown>> {
   await guardLocal(did);
+  const newer = newerDocument?.(did);
+  if (newer) return newer;
   const resolution = (await vtiResolve(did, {})) as unknown as {
     didDocument?: Record<string, unknown>;
   };
@@ -573,7 +584,8 @@ export async function resolveDidDocument(did: string): Promise<Record<string, un
 
 export async function resolveVtaServices(did: string): Promise<VtaServices> {
   await guardLocal(did);
-  const resolution = (await vtiResolve(did, {})) as {
+  const newer = newerDocument?.(did);
+  const resolution = (newer ? { didDocument: newer } : await vtiResolve(did, {})) as {
     didDocument?: { service?: Array<{ id?: string; type?: string | string[]; serviceEndpoint?: unknown }> };
   };
   const services = resolution.didDocument?.service ?? [];

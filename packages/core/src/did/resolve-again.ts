@@ -8,16 +8,20 @@
 // Whoever sends a document chooses the DID and the key it names, so the
 // fetches are limited: one per DID in {@link RESOLVE_AGAIN_INTERVAL_MS}, whose
 // answer everybody who asks in that time gets.
+//
+// The library's cache takes no document from outside, so the newer one is kept
+// here, for as long as that cache would keep it, and local resolutions use it
+// first ({@link newerLocalDocument}).
 
-import { createResolver, invalidateDid } from "@openvtc/vti-didcomm-js";
+import { createResolver, DEFAULT_DID_CACHE_TTL_MS } from "@openvtc/vti-didcomm-js";
 
 import { guardDidHost } from "./egress-guard.js";
 import { resolvesAtAgent } from "./remote-resolver.js";
 
 /** At most one fetch per DID in this time (ms). */
 export const RESOLVE_AGAIN_INTERVAL_MS = 30_000;
-/** Upper bound on the DIDs remembered; the oldest is dropped first. */
-const MAX_REMEMBERED = 100;
+/** Upper bound on the DIDs remembered. */
+export const RESOLVE_AGAIN_MAX_DIDS = 100;
 
 type DidDocument = Record<string, unknown>;
 
@@ -25,22 +29,30 @@ type DidDocument = Record<string, unknown>;
 export interface ResolveAgainDeps {
   /** Resolve without a cache, after the host guard. */
   resolve: (did: string) => Promise<{ didDocument?: unknown; didResolutionMetadata?: { error?: unknown } }>;
-  /** Drop the document the shared resolver keeps. */
-  forget: (did: string) => void;
   now?: () => number;
 }
 
-/**
- * A function that resolves a DID anew, or answers `undefined` when there is no
- * newer answer to be had. It never throws: the caller still has the document
- * it was about to refuse by.
- *
- * The kept document is dropped only once a new one has arrived, so a host that
- * is down does not take away what the wallet knew.
- */
-export function createResolveAgain(deps: ResolveAgainDeps): (did: string) => Promise<DidDocument | undefined> {
+export interface ResolveAgain {
+  /**
+   * Resolve a DID anew. `undefined` when that gave nothing, and when as many
+   * DIDs as are remembered were asked for within the interval: dropping one of
+   * them would let it be fetched twice. Never throws: the caller still has the
+   * document it was about to refuse by.
+   */
+  again(did: string): Promise<DidDocument | undefined>;
+  /** The document {@link again} last fetched, while a cache would keep it. */
+  known(did: string): DidDocument | undefined;
+}
+
+export function createResolveAgain(deps: ResolveAgainDeps): ResolveAgain {
   const now = deps.now ?? Date.now;
-  const asked = new Map<string, { at: number; answer: Promise<DidDocument | undefined> }>();
+  interface Entry {
+    at: number;
+    answer: Promise<DidDocument | undefined>;
+    fetched?: { at: number; doc: DidDocument } | undefined;
+  }
+  const entries = new Map<string, Entry>();
+  const isRecent = (e: Entry) => now() - e.at < RESOLVE_AGAIN_INTERVAL_MS;
   const fetchAnew = async (did: string): Promise<DidDocument | undefined> => {
     try {
       const res = await deps.resolve(did);
@@ -48,32 +60,46 @@ export function createResolveAgain(deps: ResolveAgainDeps): (did: string) => Pro
       if (res.didResolutionMetadata?.error || typeof doc !== "object" || doc === null || Array.isArray(doc)) {
         return undefined;
       }
-      deps.forget(did);
+      const entry = entries.get(did);
+      if (entry) entry.fetched = { at: now(), doc: doc as DidDocument };
       return doc as DidDocument;
     } catch {
       return undefined;
     }
   };
-  return (did) => {
-    const last = asked.get(did);
-    if (last && now() - last.at < RESOLVE_AGAIN_INTERVAL_MS) return last.answer;
-    const answer = fetchAnew(did);
-    asked.delete(did);
-    asked.set(did, { at: now(), answer });
-    if (asked.size > MAX_REMEMBERED) asked.delete(asked.keys().next().value as string);
-    return answer;
+  return {
+    async again(did) {
+      const last = entries.get(did);
+      if (last && isRecent(last)) return last.answer;
+      if (!last && entries.size >= RESOLVE_AGAIN_MAX_DIDS) {
+        for (const [d, e] of entries) if (!isRecent(e)) entries.delete(d);
+        if (entries.size >= RESOLVE_AGAIN_MAX_DIDS) return undefined;
+      }
+      // Kept beside the new answer: a failed fetch takes no document away.
+      const entry: Entry = { at: now(), answer: Promise.resolve(undefined), fetched: last?.fetched };
+      entries.set(did, entry);
+      entry.answer = fetchAnew(did);
+      return entry.answer;
+    },
+    known(did) {
+      const fetched = entries.get(did)?.fetched;
+      return fetched && now() - fetched.at < DEFAULT_DID_CACHE_TTL_MS ? fetched.doc : undefined;
+    },
   };
 }
 
 const uncached = createResolver({}, { cacheTtlMs: 0 });
 
-const resolveLocallyAgain = createResolveAgain({
+const local = createResolveAgain({
   resolve: async (did) => {
     await guardDidHost(did);
     return uncached.resolve(did, {});
   },
-  forget: invalidateDid,
 });
+
+/** The newer document {@link resolveLocalDidDocumentAgain} fetched for `did`, for a
+ *  local resolution to use before the library's cache. */
+export const newerLocalDocument = local.known;
 
 /**
  * Resolve `did` past the local resolver's cache, at most once in
@@ -86,7 +112,7 @@ const resolveLocallyAgain = createResolveAgain({
  *   and refuses an older one, which a resolver without that memory could not.
  */
 export async function resolveLocalDidDocumentAgain(did: string): Promise<DidDocument | undefined> {
-  return /^did:(webvh|webs):/.test(did) ? resolveLocallyAgain(did) : undefined;
+  return /^did:(webvh|webs):/.test(did) ? local.again(did) : undefined;
 }
 
 /**

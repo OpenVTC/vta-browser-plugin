@@ -34,6 +34,7 @@ import {
   guardWebvhHost,
 } from "./egress-guard.js";
 import { resolveDidPreferRemote } from "./remote-resolver.js";
+import { newerLocalDocument } from "./resolve-again.js";
 
 export type DidMethod = "webvh" | "webs" | "scid" | "peer" | "key" | "unknown";
 
@@ -169,7 +170,10 @@ export interface ResolveDidOptions {
  * resolver. Callers run the host guard first either way.
  */
 export const defaultResolveDid = (did: string): Promise<unknown> =>
-  resolveDidPreferRemote(did, {}, () => vtiResolve(did, {}));
+  resolveDidPreferRemote<unknown>(did, {}, async () => {
+    const didDocument = newerLocalDocument(did);
+    return didDocument ? { didDocument, didDocumentMetadata: {}, didResolutionMetadata: {} } : vtiResolve(did, {});
+  });
 
 /**
  * Resolve `did` to its DID document the way the wallet resolves a DID it did

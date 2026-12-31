@@ -7,11 +7,14 @@ import assert from "node:assert/strict";
 import {
   createResolveAgain,
   resolveDidDocumentAgain,
+  resolveDidDocumentPreferRemote,
   RESOLVE_AGAIN_INTERVAL_MS,
+  RESOLVE_AGAIN_MAX_DIDS,
   setDnsResolver,
   setRemoteDidResolver,
 } from "../dist/did/index.js";
 import { generateSigningIdentity, signTrustTask, verifyTrustTaskProof } from "../dist/index.js";
+import { webvhHost } from "./fixtures/webvh-host.mjs";
 
 const SIGNER = "did:webvh:QmSCID:agent.example.org";
 
@@ -93,18 +96,17 @@ test("every proof is held to the newer document, also one whose key it no longer
 });
 
 function counted(answers) {
-  const calls = { resolved: 0, forgotten: 0 };
+  const calls = { resolved: 0 };
   let time = 0;
-  const again = createResolveAgain({
+  const resolver = createResolveAgain({
     resolve: async () => {
       const answer = answers[Math.min(calls.resolved++, answers.length - 1)];
       if (answer instanceof Error) throw answer;
       return answer;
     },
-    forget: () => calls.forgotten++,
     now: () => time,
   });
-  return { again, calls, wait: (ms) => (time += ms) };
+  return { ...resolver, calls, wait: (ms) => (time += ms) };
 }
 
 test("one fetch per DID and interval, shared by all who ask", async () => {
@@ -113,7 +115,7 @@ test("one fetch per DID and interval, shared by all who ask", async () => {
   assert.deepEqual(await Promise.all([c.again(SIGNER), c.again(SIGNER)]), [doc, doc]);
   c.wait(RESOLVE_AGAIN_INTERVAL_MS - 1);
   assert.equal(await c.again(SIGNER), doc);
-  assert.deepEqual(c.calls, { resolved: 1, forgotten: 1 });
+  assert.equal(c.calls.resolved, 1);
   await c.again("did:webvh:QmOther:other.example.org");
   assert.equal(c.calls.resolved, 2);
   c.wait(1);
@@ -121,12 +123,38 @@ test("one fetch per DID and interval, shared by all who ask", async () => {
   assert.equal(c.calls.resolved, 3);
 });
 
-test("a failed fetch keeps the document the wallet has, and counts against the limit", async () => {
+test("many DIDs do not buy a second fetch of one: with no place left, nothing is fetched", async () => {
+  const c = counted([{ didDocument: documentOf([newKey]) }]);
+  await c.again(SIGNER);
+  for (let i = 1; i < RESOLVE_AGAIN_MAX_DIDS; i++) await c.again(`did:webvh:Qm${i}:a.example.org`);
+  assert.equal(c.calls.resolved, RESOLVE_AGAIN_MAX_DIDS);
+  assert.equal(await c.again("did:webvh:QmLast:a.example.org"), undefined);
+  assert.ok(await c.again(SIGNER));
+  assert.equal(c.calls.resolved, RESOLVE_AGAIN_MAX_DIDS);
+  c.wait(RESOLVE_AGAIN_INTERVAL_MS);
+  assert.ok(await c.again("did:webvh:QmLast:a.example.org"));
+});
+
+test("the newer document stays known when later fetches fail, for as long as a cache would keep it", async () => {
+  const doc = documentOf([newKey]);
+  const c = counted([{ didDocument: doc }, new Error("offline")]);
+  assert.equal(c.known(SIGNER), undefined);
+  await c.again(SIGNER);
+  c.wait(RESOLVE_AGAIN_INTERVAL_MS);
+  assert.equal(await c.again(SIGNER), undefined);
+  assert.equal(c.calls.resolved, 2);
+  assert.equal(c.known(SIGNER), doc);
+  c.wait(5 * 60_000);
+  assert.equal(c.known(SIGNER), undefined);
+});
+
+test("a fetch that gives no document counts against the limit", async () => {
   for (const answer of [new Error("offline"), { didResolutionMetadata: { error: "notFound" } }, { didDocument: null }]) {
     const c = counted([answer]);
     assert.equal(await c.again(SIGNER), undefined);
     assert.equal(await c.again(SIGNER), undefined);
-    assert.deepEqual(c.calls, { resolved: 1, forgotten: 0 });
+    assert.equal(c.calls.resolved, 1);
+    assert.equal(c.known(SIGNER), undefined);
   }
 });
 
@@ -152,4 +180,46 @@ test("only a document the wallet keeps itself is fetched again", async (t) => {
   // The agent's own DID is resolved here, never by the agent.
   assert.equal(await resolveDidDocumentAgain(agent), undefined);
   assert.deepEqual([...new Set(fetched)], ["vta.example.org"]);
+});
+
+test("an agent changes its key: one fetch, and the newer document is used from then on", async (t) => {
+  const real = globalThis.fetch;
+  setDnsResolver(null);
+  t.after(() => {
+    globalThis.fetch = real;
+    setDnsResolver(undefined);
+  });
+  const keys = [generateSigningIdentity(), generateSigningIdentity()];
+  const stateOf = (did, n) => ({
+    id: did,
+    verificationMethod: [
+      { id: `${did}#key-${n}`, type: "Multikey", controller: did, publicKeyMultibase: keys[n].did.slice("did:key:".length) },
+    ],
+    authentication: [`${did}#key-${n}`],
+  });
+  const host = webvhHost((did) => stateOf(did, 0));
+  globalThis.fetch = host.fetch;
+  const reply = async (n) => {
+    const envelope = { id: `urn:uuid:${n}`, type: "https://trusttasks.org/spec/x/0.1", issuer: host.did, payload: {} };
+    await signTrustTask({
+      envelope,
+      signing: { ...keys[n], did: host.did, kid: `${host.did}#key-${n}` },
+      proofPurpose: "authentication",
+    });
+    return (await verifyTrustTaskProof(envelope)).verified;
+  };
+
+  assert.equal(await reply(0), true);
+  assert.equal(host.fetches, 1);
+  host.update(stateOf(host.did, 1));
+  assert.equal(await reply(1), true);
+  assert.equal(host.fetches, 2);
+
+  // The host is down now. The newer document is still there, for proofs and
+  // for any other resolution, and the key taken out of it is refused.
+  host.mode = "down";
+  assert.equal(await reply(1), true);
+  assert.deepEqual((await resolveDidDocumentPreferRemote(host.did)).authentication, [`${host.did}#key-1`]);
+  assert.equal(await reply(0), false);
+  assert.equal(host.fetches, 2);
 });

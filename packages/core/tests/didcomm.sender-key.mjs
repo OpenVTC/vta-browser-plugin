@@ -103,3 +103,15 @@ test("proofs and messages share one fetch per DID", async (t) => {
   await resolveLocalDidDocumentAgain("did:webvh:QmOther:other.example.org");
   assert.ok(fetches > once);
 });
+
+test("the newer document is used by every resolution here, also after the host is guarded", async (t) => {
+  const s = await setup(t);
+  setLocalResolveAgain(async () => assert.fail("not asked"), (did) => (did === SENDER ? s.newer : undefined));
+  assert.deepEqual(await resolveSenderKey(SENDER, NEW), { kid: NEW, publicJwk: s.publicJwk });
+  assert.equal((await resolveKeyAgreement(SENDER)).keyAgreementKid, NEW);
+  assert.equal(await resolveDidDocument(SENDER), s.newer);
+  setLocalDidGuard(async () => {
+    throw new Error("refused");
+  });
+  await assert.rejects(resolveDidDocument(SENDER), /refused/);
+});
