@@ -16,6 +16,7 @@ import {
 } from "../dist/vtc/index.js";
 import { signTrustTask } from "../dist/trust-tasks/index.js";
 import { bytesToBase64url } from "../dist/util/index.js";
+import { mlDsaMethod, withMlDsa } from "./helpers/ml-dsa-proof.mjs";
 
 const DID = "did:test:QmLinked";
 const ORIGIN = "https://portal.example.org";
@@ -286,4 +287,36 @@ test("a non-200, a non-JSON body, or a non-https origin is refused", async () =>
     "the portal origin is not an https origin",
   );
   assert.equal(called, false);
+});
+
+// ── Proof sets (VTI-KEY-102) ─────────────────────────────────────────────────
+
+test("a JSON-LD credential its issuer signed with each of its keys is accepted, and every proof this wallet knows counts", async () => {
+  const didDocument = {
+    ...DOC,
+    verificationMethod: [...DOC.verificationMethod, mlDsaMethod(DID)],
+    assertionMethod: [...DOC.assertionMethod, "#pq"],
+  };
+  const read = (cred, over = {}) => verify(portal(config([cred])).fetch, { didDocument, ...over });
+  const linked = { ok: true, format: "jsonld" };
+  const set = withMlDsa(await jsonld(), `${DID}#pq`);
+  const [ed, pq] = set.proof;
+  assert.deepEqual(await read(set), linked);
+  assert.deepEqual(await read({ ...set, proof: [ed] }), linked);
+
+  // One in a suite this wallet does not implement is not evaluated, and proves nothing.
+  const unknown = { ...pq, cryptosuite: "ecdsa-jcs-2019" };
+  assert.deepEqual(await read({ ...set, proof: [unknown, ed] }), linked);
+  notLinked(await read({ ...set, proof: [unknown] }), "an unsupported proof");
+  notLinked(await read({ ...set, proof: [unknown, { ...ed, created: "2020-01-01T00:00:00Z" }] }), "bad signature");
+
+  notLinked(await read({ ...set, proof: [ed, { ...pq, created: "2020-01-01T00:00:00Z" }] }), "bad signature");
+  notLinked(await read({ ...set, proof: [{ ...ed, created: "2020-01-01T00:00:00Z" }, pq] }), "bad signature");
+  notLinked(await read({ ...set, proof: [pq] }), "an unsupported proof");
+  notLinked(await read({ ...set, proof: [] }), "no proof");
+  notLinked(await read({ ...set, proof: [ed, null] }), "an unsupported proof");
+  notLinked(await read({ ...set, proof: Array.from({ length: 9 }, () => ed) }), "too many proofs");
+  notLinked(await read(withMlDsa(await jsonld(), "did:test:other#pq")), "a key of another DID");
+  notLinked(await read(withMlDsa(await jsonld(), `${DID}#pq`, { proofPurpose: "authentication" })), "a proof not for assertionMethod");
+  notLinked(await read(set, { didDocument: DOC }), "a key not under assertionMethod");
 });
