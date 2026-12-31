@@ -734,6 +734,8 @@ test("vti_vot_053 / vti_brd_009: once the board is deleted, the head comes from 
   const untold = world({ tombstone: { treeSize: 5 }, receipts: [receiptOf(7)] });
   await assert.rejects(runElectionsPageOp(untold.deps, VTA, CHECK), /deleted election, of .*, is from before a vote of yours\. This does not show that your vote was left out/);
   assert.equal(untold.vtaAsked.some((a) => a.type.includes("voter/receipt/")), false);
+  const apart = world({ tombstone: { treeSize: 5 }, receiptsExt: { unchecked: [receiptOf(7)] } });
+  await assert.rejects(runElectionsPageOp(apart.deps, VTA, CHECK), /is from before a vote of yours/);
   const enough = world({ tombstone: { treeSize: 9 }, receipts: [receiptOf(7)] });
   assert.equal(((await runElectionsPageOp(enough.deps, VTA, CHECK)) as { untold?: true }).untold, true);
   assert.ok(w.vtaAsked.some((a) => a.type === `${T}vta/pcs/voter/read/0.7` && a.payload.read === "tombstone"));
