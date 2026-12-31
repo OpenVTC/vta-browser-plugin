@@ -12,6 +12,7 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import {
   TspChannel,
   RELAYS_ONWARD,
+  TSP_REPLY_RATE_LIMIT_RETRY_MS,
   TSP_REPLY_TIMEOUT_MS,
   clientBudgetMs,
   minRelayBudgetMs,
@@ -21,12 +22,12 @@ import {
 const DIDS_CREATE = "https://trusttasks.org/spec/vta/webvh/dids/create/1.2";
 const LOCAL_TASK = "https://trusttasks.org/spec/vta/keys/list/0.1";
 
-test("the budget outlasts the VTA's worst case: both TSP windows and the re-form", () => {
-  assert.ok(relayWorstCaseMs() >= 2 * TSP_REPLY_TIMEOUT_MS);
+test("the budget outlasts the VTA's worst case: both TSP windows, the re-form and the re-sent reply", () => {
+  assert.ok(relayWorstCaseMs() >= 2 * TSP_REPLY_TIMEOUT_MS + TSP_REPLY_RATE_LIMIT_RETRY_MS);
   assert.ok(minRelayBudgetMs() > relayWorstCaseMs());
   // The numbers vta_sdk::budget derives; a drift here is a drift between the
   // two ends of the same conversation.
-  assert.equal(minRelayBudgetMs(), 80_000);
+  assert.equal(minRelayBudgetMs(), 100_000);
 });
 
 test("the task that failed in the field now outlasts the VTA", () => {

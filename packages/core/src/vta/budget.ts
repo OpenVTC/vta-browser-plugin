@@ -53,6 +53,11 @@ import { TYPE_URI as PROVISION_INTEGRATION } from "../specs/provision/integratio
  *  (`vta_sdk::budget::TSP_REPLY_TIMEOUT_SECS`). */
 export const TSP_REPLY_TIMEOUT_MS = 30_000;
 
+/** How long the VTA keeps re-sending a reply that a rate limiter refused
+ *  (`vta_sdk::budget::TSP_REPLY_RATE_LIMIT_RETRY_SECS`). Spent after the work is
+ *  done, while the caller waits. */
+export const TSP_REPLY_RATE_LIMIT_RETRY_MS = 20_000;
+
 /** The first send, then the §7.2.2 self-repair resend. The resend is not
  *  optional: the floor must cover it. */
 const RELAY_HOPS = 2;
@@ -67,7 +72,7 @@ const CLIENT_MARGIN_MS = 10_000;
 
 /** The longest the VTA can take on a task it relays onward before answering. */
 export function relayWorstCaseMs(): number {
-  return RELAY_HOPS * TSP_REPLY_TIMEOUT_MS + REFORM_MARGIN_MS;
+  return RELAY_HOPS * TSP_REPLY_TIMEOUT_MS + REFORM_MARGIN_MS + TSP_REPLY_RATE_LIMIT_RETRY_MS;
 }
 
 /** The smallest budget on which a relayed task's real answer — success or the
