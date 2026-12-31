@@ -21,7 +21,6 @@ import {
   unpack as vtiUnpack,
   buildForward as vtiBuildForward,
   resolveX25519KeyAgreement as vtiResolveKeyAgreement,
-  resolveX25519KeyAgreementKey as vtiResolveKeyAgreementKey,
   resolveMediator as vtiResolveMediator,
   resolve as vtiResolve,
   authenticateToMediator as vtiAuthenticateToMediator,
@@ -30,6 +29,7 @@ import {
   jwk as vtiJwk,
 } from "@openvtc/vti-didcomm-js";
 import type { NetPolicy } from "@openvtc/vti-didcomm-js/net-guard";
+import { x25519KeyAgreement } from "@openvtc/vti-didcomm-js/verification-method";
 
 /**
  * Egress policy for endpoints this wallet did not choose: the REST, auth and
@@ -70,6 +70,21 @@ export function setLocalDidGuard(guard: LocalDidGuard | null): void {
 
 async function guardLocal(did: string): Promise<void> {
   if (localDidGuard) await localDidGuard(did);
+}
+
+/**
+ * Resolves a DID past the local resolver's cache; `undefined` for "nothing
+ * newer". Must limit how often it fetches: a message's sender names the DID.
+ */
+export type LocalResolveAgain = (did: string) => Promise<Record<string, unknown> | undefined>;
+
+let localResolveAgain: LocalResolveAgain | null = null;
+
+/** Register what {@link resolveSenderKey} asks before it refuses a key it does
+ *  not know, or `null`. Injected for the reason {@link LocalDidGuard} is: the
+ *  extension registers `did`'s `resolveLocalDidDocumentAgain`. */
+export function setLocalResolveAgain(again: LocalResolveAgain | null): void {
+  localResolveAgain = again;
 }
 
 /** A DID resolver, in the shape the library's `resolve` option takes.
@@ -421,6 +436,29 @@ export async function resolveKeyAgreement(did: string): Promise<ResolvedKeyAgree
     keyAgreementKid: kid,
     keyAgreementPublicJwk: x25519PublicJwk(x25519Pub),
   };
+}
+
+/**
+ * The key agreement key `skid` that a DIDComm message names as its sender's,
+ * from the DID document of `did`. Throws when `did` does not list it there.
+ *
+ * The local resolver keeps a document for five minutes. A sender that changed
+ * its keys in that time names one the kept document does not list, so the DID
+ * is resolved once more before the key is refused ({@link setLocalResolveAgain}).
+ */
+export async function resolveSenderKey(did: string, skid: string): Promise<{ kid: string; publicJwk: PublicJwk }> {
+  const keyIn = (doc: Record<string, unknown>) => {
+    const { kid, x25519Pub } = x25519KeyAgreement(doc, did, { kid: skid, label: "didcomm" });
+    return { kid, publicJwk: x25519PublicJwk(x25519Pub) };
+  };
+  const known = await resolveDidDocument(did);
+  try {
+    return keyIn(known);
+  } catch (e) {
+    const newer = await localResolveAgain?.(did);
+    if (!newer) throw e;
+    return keyIn(newer);
+  }
 }
 
 /** A resolved mediator: key-agreement endpoint plus its transport URLs. */
@@ -860,11 +898,7 @@ export async function connectMediatorSession(
     senderKeys,
     // Called with the frame's `skid`; returns that exact keyAgreement key of
     // the DID, or throws.
-    resolveSender: async (did: string, skid: string) => {
-      await guardLocal(did);
-      const r = await vtiResolveKeyAgreementKey(did, skid);
-      return { kid: r.kid, publicJwk: x25519PublicJwk(r.x25519Pub) };
-    },
+    resolveSender: resolveSenderKey,
     // Awaited by the transport before it acks (vti-didcomm-js >=0.7.0), so
     // everything this does happens while the mediator still holds its copy —
     // the same R1.6 ordering `onInbound` gets. A throw withholds the ack and

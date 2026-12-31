@@ -77,16 +77,24 @@ const resolveLocallyAgain = createResolveAgain({
 
 /**
  * Resolve `did` past the local resolver's cache, at most once in
- * {@link RESOLVE_AGAIN_INTERVAL_MS}. `undefined` when nothing newer was found,
- * and for a DID this does not apply to:
+ * {@link RESOLVE_AGAIN_INTERVAL_MS}: for a document that was resolved locally,
+ * as the sender's of a DIDComm message is. `undefined` when nothing newer was
+ * found, and for a DID this does not apply to:
  *
- * - one the user's VTA resolves: the wallet keeps no copy of that answer, so
- *   the document in hand is already the VTA's latest;
  * - `did:key` and `did:peer`, whose document is part of the DID;
  * - `did:scid`: the shared resolver remembers the latest version it has seen
  *   and refuses an older one, which a resolver without that memory could not.
  */
+export async function resolveLocalDidDocumentAgain(did: string): Promise<DidDocument | undefined> {
+  return /^did:(webvh|webs):/.test(did) ? resolveLocallyAgain(did) : undefined;
+}
+
+/**
+ * {@link resolveLocalDidDocumentAgain} for a document that came from
+ * `resolveDidDocumentPreferRemote`, with the same limit. `undefined` also for
+ * a DID the user's VTA resolves: the wallet keeps no copy of that answer, so
+ * the document in hand is already the VTA's latest.
+ */
 export async function resolveDidDocumentAgain(did: string): Promise<DidDocument | undefined> {
-  if (!/^did:(webvh|webs):/.test(did) || resolvesAtAgent(did)) return undefined;
-  return resolveLocallyAgain(did);
+  return resolvesAtAgent(did) ? undefined : resolveLocalDidDocumentAgain(did);
 }

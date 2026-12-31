@@ -90,6 +90,8 @@ import {
   stepUpApproverDid,
   setRemoteDidResolver,
   setLocalDidGuard,
+  setLocalResolveAgain,
+  resolveLocalDidDocumentAgain,
   guardDidHost,
   vtaDidResolver,
 } from "@openvtc/pnm-core";
@@ -2734,6 +2736,9 @@ function didsResolvedLocally(): string[] {
 // same reason `walletNetPolicy` admits private hosts there: a local VTA and
 // mediator. Every packaged build gets the guard, with no opt-out.
 if (!isDevBuild()) setLocalDidGuard(guardDidHost);
+// The sender of a DIDComm message may have changed its keys since its document
+// was resolved: asked for once more, within the limit the proofs share.
+setLocalResolveAgain(resolveLocalDidDocumentAgain);
 
 setRemoteDidResolver(
   vtaDidResolver(async () => {
