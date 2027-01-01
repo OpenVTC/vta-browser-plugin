@@ -254,7 +254,10 @@ export async function runElectionsPageOp(
     // So the cast's arrival is not timed to anything the community saw. The
     // ballot box's DID is looked up here too.
     await pause(deps, op.delayMs);
-    if ((await ballotBoxEndpoint(op.ballotBox, deps.resolve)) !== op.endpoint) {
+    const door = await ballotBoxEndpoint(op.ballotBox, deps.resolve).catch((e: unknown) => {
+      throw new ElectionsWorkError(`Your vote was not sent: ${e instanceof Error ? e.message : String(e)}`, "voteNotSent");
+    });
+    if (door !== op.endpoint) {
       throw new ElectionsWorkError("The ballot box now names another door than the one you allowed. Your vote was not sent. Vote again.", "ballotBoxMoved");
     }
     const receipt = await postCast(op.castDocument, {

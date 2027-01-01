@@ -237,14 +237,49 @@ test("a vote whose receipt the agent refuses is told as sent, neither as counted
   await rendered.unmount();
 });
 
+test("a vote that may be in is said to be that, before another can be filled in", async () => {
+  const voted = { on: "2026-11-02", status: "sent" };
+  for (const [revote, first, then] of [
+    ["replace", /counts only the new one/, /arrived, this one replaces it/],
+    ["reject", /keeps that vote and refuses the new one/, /arrived, that one counts and this one is refused/],
+  ] as const) {
+    const el = { ...election, disclosure: { ...election.disclosure, revote } };
+    const { rendered } = await mount(view({ voted, election: el }));
+    assert.match(rendered.text(), /may be in the ballot box/);
+    assert.match(rendered.text(), first);
+    assert.doesNotMatch(rendered.text(), /You voted on|Who chairs/);
+    await rendered.click(rendered.button("Vote again"));
+    await rendered.settle();
+    assert.match(rendered.text(), then);
+    await rendered.unmount();
+  }
+  const over = await mount(view({ voted, canRevote: false }));
+  assert.match(over.rendered.text(), /is not open now/);
+  assert.equal(over.rendered.all('[data-testid="election-vote-again"]').length, 0);
+  await over.rendered.unmount();
+});
+
+test("a cast that failed is said to be not cast only where that is certain", async () => {
+  const { rendered, report } = await mount(view());
+  await rendered.click(rendered.all('input[type="radio"]')[0]);
+  await rendered.settle();
+  await rendered.click(rendered.button("Cast my vote"));
+  await report({ phase: "failed", step: "send", error: "No answer.", unsure: true });
+  assert.match(rendered.text(), /may not have been cast.*No answer\. The ballot box may have it all the same/);
+  await report({ phase: "failed", step: "send", error: "Voting is not open." });
+  assert.match(rendered.text(), /Your vote was not cast.*Voting is not open\./);
+  assert.doesNotMatch(rendered.text(), /may have it/);
+  await rendered.unmount();
+});
+
 test("a failed cast says at which step, and what to do", async () => {
   const { rendered, report } = await mount(view());
   await rendered.click(rendered.all('input[type="radio"]')[0]!);
   await rendered.click(rendered.button("Cast my vote"));
-  await report({ phase: "failed", step: "send", error: "The ballot box did not answer in time." });
+  await report({ phase: "failed", step: "send", error: "The ballot box did not answer in time.", unsure: true });
   const failed = rendered.all('[data-state="failed"]').map((el) => el.getAttribute("data-step"));
   assert.deepEqual(failed, ["send"]);
-  assert.match(rendered.text(), /Your vote was not cast/);
+  assert.match(rendered.text(), /Your vote may not have been cast/);
   assert.match(rendered.text(), /never counts one ticket twice/);
   await rendered.unmount();
 });

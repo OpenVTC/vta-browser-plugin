@@ -851,6 +851,7 @@ function gatesOver(w: ReturnType<typeof world>, decide: (v: ElectionConsentView)
     rememberTicket: async () => {},
     votedAt: async () => undefined,
     rememberVote: async () => {},
+    forgetVote: async () => {},
     disclosedFor: async () => undefined,
     rememberDisclosure: async () => {},
     sleep: async () => {},
@@ -956,4 +957,19 @@ test("a tombstone of another election is not checked against", async () => {
   const w = world({ tombstone: { treeSize: 9 }, tombstoneOf: "agm-2026", receipts: [receiptOf(7)] });
   assert.equal((await failureOf(runElectionsPageOp(w.deps, VTA, CHECK))).code, "electionInvalid");
   assert.equal(w.toBox.length, 0);
+});
+
+test("a vote whose ballot box cannot be looked up is said not to be sent, with a code for it", async () => {
+  let posted = 0;
+  const deps = {
+    resolve: async () => Promise.reject(new Error("no answer")),
+    sleep: async () => {},
+    fetch: async () => {
+      posted++;
+      return new Response("{}");
+    },
+  } as unknown as Parameters<typeof runElectionsPageOp>[0];
+  const op = { op: "castPost", castDocument: {}, ballotBox: "did:webvh:QmBox:b.example", endpoint: "https://b.example/trust-tasks", delayMs: 0 } as const;
+  await assert.rejects(runElectionsPageOp(deps, VTA, op), { code: "voteNotSent", message: "Your vote was not sent: no answer" });
+  assert.equal(posted, 0);
 });

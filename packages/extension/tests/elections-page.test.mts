@@ -84,6 +84,7 @@ function harness(
     now?: number;
     castFails?: string;
     postFails?: string;
+    postCode?: string;
     keepFails?: string;
     voted?: RememberedVote;
     revote?: string;
@@ -133,6 +134,7 @@ function harness(
   const disclosures: [string, string][] = [];
   const slept: number[] = [];
   const awake = { open: 0, held: 0 };
+  const kept: { vote?: RememberedVote | undefined } = { vote: opts.voted };
   let reachChecks = 0;
   let shownNow: Record<string, unknown> = opts.revote ? { ...shown, manifest: { ...manifest, revote: opts.revote } } : shown;
   if (opts.rollOf) {
@@ -190,7 +192,7 @@ function harness(
             : { ok: true, result: { castDocument: { id: "cast-1", recipient: BOX }, ballotBox: BOX } };
         case "castPost":
           return opts.postFails
-            ? { ok: false, error: opts.postFails }
+            ? { ok: false, error: opts.postFails, ...(opts.postCode ? { code: opts.postCode } : {}) }
             : { ok: true, result: { receipt: { issuer: BOX, payload: { outcome: "counted", leafIndex: 4 } } } };
         case "castKeep":
           return opts.keepFails ? { ok: false, error: opts.keepFails } : { ok: true, result: opts.keeps ?? { status: "included", leafIndex: 4 } };
@@ -233,10 +235,14 @@ function harness(
       return !opts.windowClosed;
     },
     async votedAt() {
-      return opts.voted;
+      return kept.vote;
     },
     async rememberVote(key, vote) {
       votes.push([key, vote]);
+      kept.vote = vote;
+    },
+    async forgetVote() {
+      kept.vote = undefined;
     },
     castDelayMs: () => 7_000,
     ticketSpacingMs: () => 3_000,
@@ -262,7 +268,7 @@ function harness(
     },
     now: () => opts.now ?? 10 * TICKET_TO_VOTE_GAP_MS,
   };
-  return { gates: new ElectionsPageGates(deps), deps, awake, asked, prompts, remembered, progress, votes, disclosures, slept };
+  return { gates: new ElectionsPageGates(deps), deps, awake, kept, asked, prompts, remembered, progress, votes, disclosures, slept };
 }
 
 test("only list, show, takeTicket and vote, with a DID and an election id, are calls", () => {
@@ -382,22 +388,44 @@ test("a vote that went in is remembered by the wallet — the day and how it cou
   const h = harness();
   await h.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
   await Promise.all([...h.gates.casting]);
-  assert.deepEqual(h.votes, [[KEY, { on: dayOf(NOW), status: "counted", manifestDigest: shown.manifestDigest }]]);
+  const vote = { on: dayOf(NOW), manifestDigest: shown.manifestDigest };
+  assert.deepEqual(h.votes, [[KEY, { ...vote, status: "sent" }], [KEY, { ...vote, status: "counted" }]]);
   assert.equal(JSON.stringify(h.votes).includes("ana"), false);
 });
 
-test("a vote is remembered only once the ballot box counted it", async () => {
-  for (const fail of [{ castFails: "Your agent refused." }, { postFails: "The ballot box did not answer in time." }]) {
-    const h = harness(fail);
+test("a vote that is certainly not in leaves what was remembered before; one that may be is remembered as sent", async () => {
+  const earlier = { on: "2026-11-02", status: "replaced", manifestDigest: DIGEST } as const;
+  const sent = { on: dayOf(NOW), status: "sent", manifestDigest: DIGEST };
+  const cases: [Parameters<typeof harness>[0], "before" | "sent", boolean][] = [
+    [{ castFails: "Your agent refused." }, "before", false],
+    [{ postFails: "not sent", postCode: "voteNotSent" }, "before", false],
+    [{ postFails: "another door", postCode: "ballotBoxMoved" }, "before", false],
+    [{ postFails: "Voting is not open.", postCode: "notOpen" }, "before", false],
+    [{ postFails: "The ballot box did not answer in time." }, "sent", true],
+    [{ postFails: "It answered 500.", postCode: "internalError" }, "sent", true],
+  ];
+  for (const [fail, left, unsure] of cases) {
+    for (const voted of [undefined, earlier]) {
+      const h = harness({ ...fail, ...(voted ? { voted } : {}) });
+      await h.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
+      await Promise.all([...h.gates.casting]);
+      assert.deepEqual(h.kept.vote, left === "sent" ? sent : voted, JSON.stringify(fail));
+      assert.equal("unsure" in h.progress.at(-1)![1], unsure, JSON.stringify(fail));
+    }
+  }
+  // The ballot box holds an earlier vote: the one remembered, or one this wallet knows nothing of.
+  for (const voted of [undefined, earlier]) {
+    const h = harness({ postFails: "You have voted already.", postCode: "alreadyVoted", ...(voted ? { voted } : {}) });
     await h.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
     await Promise.all([...h.gates.casting]);
-    assert.deepEqual(h.votes, []);
+    assert.deepEqual(h.kept.vote, voted ?? sent);
+    assert.equal("unsure" in h.progress.at(-1)![1], false);
   }
   // The ballot box counted it, but the agent has not checked the receipt: it is in.
   const h = harness({ keepFails: "Your agent is offline." });
   await h.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
   await Promise.all([...h.gates.casting]);
-  assert.deepEqual(h.votes, [[KEY, { on: dayOf(NOW), status: "counted", manifestDigest: shown.manifestDigest }]]);
+  assert.deepEqual(h.kept.vote, { on: dayOf(NOW), status: "counted", manifestDigest: shown.manifestDigest });
   assert.deepEqual(h.progress.at(-1)![1], { phase: "done", at: NOW, status: "counted", leafIndex: 4, receiptNotChecked: "Your agent is offline." });
 });
 
@@ -415,8 +443,48 @@ test("the background is kept awake until the receipt is kept and the vote rememb
   };
   await h.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
   await Promise.all([...h.gates.casting]);
-  assert.deepEqual(during, [["castPrepare", 1], ["castPost", 1], ["castKeep", 1], ["remember", 1]]);
+  assert.deepEqual(during, [["remember", 1], ["castPrepare", 1], ["castPost", 1], ["castKeep", 1], ["remember", 1]]);
   assert.deepEqual(h.awake, { open: 0, held: 1 }, "and let go after");
+});
+
+test("the next window tells of a vote whose sending was cut off, or is still under way", async () => {
+  const VOTE = { op: "vote", hostDid: HOST, electionId: "agm-2027" };
+  for (const revote of ["replace", "reject"]) {
+    const h = harness({ revote });
+    const { offscreen } = h.deps;
+    // The background stops here: no answer ever comes.
+    h.deps.offscreen = (vta, op) => (op.op === "castPrepare" ? new Promise(() => {}) : offscreen(vta, op));
+    await h.gates.handle(PORTAL, VOTE);
+    await new Promise((r) => setImmediate(r));
+    await h.gates.handle(PORTAL, VOTE);
+    const next = h.prompts.at(-1) as Extract<ElectionConsentView, { kind: "ballot" }>;
+    assert.deepEqual(next.voted, { on: dayOf(NOW), status: "sent", manifestDigest: DIGEST });
+    assert.equal(next.canRevote, true, "it may not have arrived, so the member can vote again");
+  }
+  const counted = harness({ revote: "reject", voted: { on: "2026-11-02", status: "counted" }, approve: false });
+  await counted.gates.handle(PORTAL, VOTE);
+  assert.equal((counted.prompts[0] as { canRevote: boolean }).canRevote, false);
+});
+
+test("no vote is sent that the wallet could not note first", async () => {
+  const h = harness();
+  h.deps.rememberVote = async () => Promise.reject(new Error("quota"));
+  await h.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
+  await Promise.all([...h.gates.casting]);
+  assert.equal(h.asked.some((o) => o.op.startsWith("cast")), false);
+  assert.match((h.progress.at(-1)![1] as { error: string }).error, /nothing was sent/);
+});
+
+test("a failed vote takes back only its own note, never what another one came to", async () => {
+  const h = harness({ postFails: "Voting is not open.", postCode: "notOpen" });
+  const { offscreen } = h.deps;
+  h.deps.offscreen = (vta, op) => {
+    if (op.op === "castPost") h.kept.vote = { on: "2026-11-02", status: "counted" };
+    return offscreen(vta, op);
+  };
+  await h.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
+  await Promise.all([...h.gates.casting]);
+  assert.deepEqual(h.kept.vote, { on: "2026-11-02", status: "counted" });
 });
 
 test("a declined ballot and a cast one look the same to the page", async () => {
@@ -450,7 +518,7 @@ test("a failed cast is shown in the ballot window at the step it failed, not to 
   const res = await h.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
   assert.deepEqual(res, { ok: true, result: { ticketTaken: false } });
   await Promise.all([...h.gates.casting]);
-  assert.deepEqual(h.progress.at(-1)![1], { phase: "failed", step: "send", error: "The ballot box did not answer in time." });
+  assert.deepEqual(h.progress.at(-1)![1], { phase: "failed", step: "send", error: "The ballot box did not answer in time.", unsure: true });
   assert.deepEqual(h.prompts.map((p) => p.kind), ["ballot"]);
 });
 
@@ -460,14 +528,14 @@ test("a ballot window closed early does not stop the cast; a failure it cannot s
   await Promise.all([...ok.gates.casting]);
   assert.deepEqual(ok.asked.filter((o) => o.op.startsWith("cast")).map((o) => o.op), ["castPrepare", "castPost", "castKeep"]);
   assert.equal(ok.progress.length, 1, "nothing more is written once the window is gone");
-  assert.equal(ok.votes.length, 1, "the vote is still remembered");
+  assert.equal(ok.kept.vote?.status, "counted", "the vote is still remembered");
   assert.deepEqual(ok.prompts.map((p) => p.kind), ["ballot"]);
 
   const failed = harness({ windowClosed: true, postFails: "The ballot box did not answer in time." });
   await failed.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
   await Promise.all([...failed.gates.casting]);
   const last = failed.prompts.at(-1) as Extract<ElectionConsentView, { kind: "cast" }>;
-  assert.deepEqual(last.outcome, { ok: false, error: "The ballot box did not answer in time." });
+  assert.deepEqual(last.outcome, { ok: false, error: "The ballot box did not answer in time.", unsure: true });
 });
 
 test("a ballot box the wallet may not reach yet opens the window, which asks for it", async () => {
@@ -1070,7 +1138,7 @@ test("a second vote in an election changed since the first is not sent, and only
     const h = harness({ voted: { on: "2026-11-02", status: "counted", ...kept } });
     assert.deepEqual(await h.gates.handle(PORTAL, vote), answer);
     await Promise.all([...h.gates.casting]);
-    assert.equal(h.votes.length, 1);
+    assert.equal(h.kept.vote?.status, "counted");
   }
 });
 

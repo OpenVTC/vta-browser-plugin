@@ -124,7 +124,8 @@ export type CastStep = (typeof CAST_STEPS)[number];
 export type CastProgress =
   | { phase: "running"; step: CastStep; waitMs?: number; waitUntil?: number }
   | { phase: "done"; at: number; status: string; leafIndex?: number; receiptNotChecked?: string; receiptRefused?: RefusedReceipt }
-  | { phase: "failed"; step: CastStep; error: string };
+  /** `unsure`: the vote may have reached the ballot box all the same. */
+  | { phase: "failed"; step: CastStep; error: string; unsure?: true };
 
 /** A receipt the agent did not accept. Nobody else keeps it, so the window offers it for saving. */
 export interface RefusedReceipt {
@@ -210,7 +211,7 @@ export type ElectionConsentView =
       kind: "cast";
       communityName: string;
       electionTitle: string;
-      outcome: { ok: true; status: string; leafIndex?: number } | { ok: false; error: string; receiptRefused?: RefusedReceipt };
+      outcome: { ok: true; status: string; leafIndex?: number } | { ok: false; error: string; unsure?: true; receiptRefused?: RefusedReceipt };
     };
 
 /** What checking a vote after close came to. `none`: the member's agent keeps
@@ -264,6 +265,7 @@ export interface ElectionsPageDeps {
   /** The vote this wallet cast for `key`, if it remembers one. */
   votedAt(key: string): Promise<RememberedVote | undefined>;
   rememberVote(key: string, vote: RememberedVote): Promise<void>;
+  forgetVote(key: string): Promise<void>;
   /** The party the member chose to present their membership of to read the
    *  election `key` names, if they did (step 5 above). */
   disclosedFor(key: string): Promise<string | undefined>;
@@ -279,6 +281,20 @@ export interface ElectionsPageDeps {
   awake<T>(work: Promise<T>): Promise<T>;
   now(): number;
 }
+
+/** The failures after which a vote is certainly not in the ballot box: it was not
+ *  sent, or the ballot box refused it. After any other it may be. */
+const NOT_TAKEN: ReadonlySet<string> = new Set([
+  "voteNotSent",
+  "ballotBoxMoved",
+  "notOpen",
+  "electionUnknown",
+  "castInvalid",
+  "classMismatch",
+  "wrongLevel",
+  "ballotInvalid",
+  "manifestMismatch",
+]);
 
 const ELECTION_ID = /^[A-Za-z0-9._-]{1,128}$/;
 
@@ -826,7 +842,8 @@ export class ElectionsPageGates {
       needsReach: !(await this.deps.canReach(endpoint)),
       ...(recent ? { ticketTakenAt: takenAt } : {}),
       ...(voted ? { voted } : {}),
-      canRevote: election.disclosure.revote === "replace" && shown.state === "voting",
+      // One that may never have arrived can be sent again under either rule.
+      canRevote: shown.state === "voting" && (election.disclosure.revote === "replace" || voted?.status === "sent"),
     });
     // Whatever the member did in the window, the page hears the same.
     if (!decided.approved || decided.ballot === undefined) return { ticketTaken: false };
@@ -990,13 +1007,17 @@ export class ElectionsPageGates {
       open = await this.deps.progress(window, state).catch(() => false);
     };
     const host = new URL(endpoint).host;
+    const key = ticketKey(hostDid, who.did, electionId);
+    let before: RememberedVote | undefined;
+    let noted = false;
     let step: CastStep = "check";
     try {
       await report({ phase: "running", step });
       const refused = ballotRefusal(shown.manifest, shown.manifestDigest, ballot);
       if (refused) throw new ElectionsPageRefusal(refused, "invalidCall");
       // Said in the window alone: the page would learn that the member voted.
-      const votedIn = (await this.deps.votedAt(ticketKey(hostDid, who.did, electionId)))?.manifestDigest;
+      before = await this.deps.votedAt(key);
+      const votedIn = before?.manifestDigest;
       if (votedIn !== undefined && votedIn !== shown.manifestDigest) {
         throw new ElectionsPageRefusal(
           "The community changed this election after you voted in it. This vote was not sent. Ask the community about it.",
@@ -1009,6 +1030,13 @@ export class ElectionsPageGates {
           "hostPermissionRequired",
         );
       }
+
+      // Before anything is sent, so that the next window tells of this vote
+      // whatever stops the wallet from here on. Without it nothing is sent.
+      await this.deps.rememberVote(key, { on: dayOf(this.deps.now()), status: "sent", manifestDigest: shown.manifestDigest }).catch(() => {
+        throw new ElectionsPageRefusal("The wallet could not note that you are voting, so nothing was sent. Try again.", "unclassified");
+      });
+      noted = true;
 
       step = "seal";
       await report({ phase: "running", step });
@@ -1063,7 +1091,7 @@ export class ElectionsPageGates {
       }
       const at = this.deps.now();
       // The board entry is told in this window; the wallet keeps the day, the outcome and the election.
-      await this.deps.rememberVote(ticketKey(hostDid, who.did, electionId), { on: dayOf(at), status: outcomeToKeep(status), manifestDigest: shown.manifestDigest }).catch(() => undefined);
+      await this.deps.rememberVote(key, { on: dayOf(at), status: outcomeToKeep(status), manifestDigest: shown.manifestDigest }).catch(() => undefined);
       await report({ phase: "done", at, status, ...(leafIndex !== undefined ? { leafIndex } : {}), ...(receiptNotChecked !== undefined ? { receiptNotChecked } : {}), ...(receiptRefused !== undefined ? { receiptRefused } : {}) });
       if (receiptRefused !== undefined && !open) {
         await this.deps.prompt({
@@ -1075,15 +1103,27 @@ export class ElectionsPageGates {
       }
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);
-      await report({ phase: "failed", step, error });
+      const code = pageErrorCode(e);
+      const taken = step !== "check" && step !== "seal" && !NOT_TAKEN.has(code);
+      // What was noted is taken back where this vote is certainly not in, or the
+      // ballot box names the earlier one. Never another vote's outcome.
+      if (noted && (!taken || (code === "alreadyVoted" && before))) await this.takeBack(key, before).catch(() => undefined);
+      const unsure = taken && code !== "alreadyVoted" ? { unsure: true as const } : {};
+      await report({ phase: "failed", step, error, ...unsure });
       if (!open) {
         await this.deps.prompt({
           kind: "cast",
           communityName: who.communityName,
           electionTitle: electionName(shown.manifest),
-          outcome: { ok: false, error },
+          outcome: { ok: false, error, ...unsure },
         });
       }
     }
+  }
+
+  /** Put `before` back in the place of a vote noted as sent. */
+  private async takeBack(key: string, before: RememberedVote | undefined): Promise<void> {
+    if ((await this.deps.votedAt(key))?.status !== "sent") return;
+    await (before ? this.deps.rememberVote(key, before) : this.deps.forgetVote(key));
   }
 }

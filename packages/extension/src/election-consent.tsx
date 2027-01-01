@@ -486,6 +486,10 @@ function answered(v: { status: string; leafIndex?: number }): string {
   return outcomeWords(v).replace(/^the ballot box/, "it");
 }
 
+const NOT_CAST = "You can vote again from the community’s portal.";
+const UNSURE =
+  "The ballot box may have it all the same. You can vote again from the community’s portal: the ballot box never counts one ticket twice.";
+
 function VotedView({
   view,
   voted,
@@ -497,6 +501,7 @@ function VotedView({
   change: () => void;
   close: () => void;
 }) {
+  if (voted.status === "sent") return <MaybeVotedView view={view} on={voted.on} again={change} close={close} />;
   return (
     <>
       <div style={{ ...card, display: "flex", gap: 10, alignItems: "flex-start" }} data-testid="election-voted">
@@ -529,6 +534,42 @@ function VotedView({
         {view.canRevote && (
           <button onClick={change} style={primary} data-testid="election-change-vote">
             Change my vote
+          </button>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** A vote went out, or was about to, and no answer is known: said before another
+ *  one can be filled in. */
+function MaybeVotedView({ view, on, again, close }: { view: BallotView; on: string; again: () => void; close: () => void }) {
+  return (
+    <>
+      <div style={{ ...warn, display: "grid", gap: 4 }} role="alert" data-testid="election-maybe-voted">
+        <strong>A vote of yours from {dayWords(on)} may be in the ballot box</strong>
+        <span>
+          Your wallet was sending it and does not know what the ballot box answered. If you have just cast it, close this
+          window and look again in a minute.
+        </span>
+      </div>
+      <p style={muted}>
+        {!view.canRevote
+          ? "Voting in this election is not open now."
+          : view.election.disclosure.revote === "replace"
+            ? "You can vote again. This election lets a later vote replace an earlier one, so the ballot box counts only the new one."
+            : "You can vote again in case it did not arrive. If it did, the ballot box keeps that vote and refuses the new one: this election does not let you change a vote."}
+      </p>
+      <p style={{ ...muted, fontSize: 11.5 }}>
+        This is what this browser&rsquo;s wallet remembers. The community is not told whether you voted.
+      </p>
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 8 }}>
+        <button autoFocus onClick={close} style={view.canRevote ? { padding: "8px 16px", fontSize: 13 } : primary}>
+          Close
+        </button>
+        {view.canRevote && (
+          <button onClick={again} style={primary} data-testid="election-vote-again">
+            Vote again
           </button>
         )}
       </div>
@@ -608,7 +649,11 @@ function BallotForm({
       </p>
       {view.voted && (
         <p style={muted} data-testid="election-replacing">
-          This vote replaces the one you cast on {dayWords(view.voted.on)}.
+          {view.voted.status !== "sent"
+            ? `This vote replaces the one you cast on ${dayWords(view.voted.on)}.`
+            : view.election.disclosure.revote === "replace"
+              ? `If your vote from ${dayWords(view.voted.on)} arrived, this one replaces it.`
+              : `If your vote from ${dayWords(view.voted.on)} arrived, that one counts and this one is refused.`}
         </p>
       )}
       {minutesSinceTicket !== undefined && (
@@ -883,10 +928,9 @@ function CastProgressView({ consentId, boxHost }: { consentId: string; boxHost: 
       )}
       {progress?.phase === "failed" && (
         <div style={{ ...card, borderColor: "var(--w-danger)", background: "var(--w-danger-soft)", display: "grid", gap: 6 }} data-testid="election-cast-failed">
-          <strong style={{ fontSize: 14 }}>Your vote was not cast</strong>
+          <strong style={{ fontSize: 14 }}>{progress.unsure ? "Your vote may not have been cast" : "Your vote was not cast"}</strong>
           <span>
-            {shownText(progress.error, 1000)} If you are not sure whether it was counted, vote again from the community&rsquo;s portal:
-            the ballot box never counts one ticket twice.
+            {shownText(progress.error, 1000)} {progress.unsure ? UNSURE : NOT_CAST}
           </span>
         </div>
       )}
@@ -1183,7 +1227,7 @@ function CastWindow({ view, done }: { view: Extract<ElectionConsentView, { kind:
   const o = view.outcome;
   return (
     <div style={{ padding: 20, fontSize: 13, display: "grid", gap: 14 }}>
-      <strong style={{ fontSize: 14 }}>{o.ok || o.receiptRefused ? "You voted in this election" : "Your vote in this election was not cast"}</strong>
+      <strong style={{ fontSize: 14 }}>{o.ok || o.receiptRefused ? "You voted in this election" : o.unsure ? "Your vote in this election may not have been cast" : "Your vote in this election was not cast"}</strong>
       <Named title={view.electionTitle} communityName={view.communityName} />
       {o.ok ? (
         <p style={muted} data-testid="election-cast-ok">
@@ -1195,8 +1239,7 @@ function CastWindow({ view, done }: { view: Extract<ElectionConsentView, { kind:
         <RefusedReceiptNote refused={o.receiptRefused} />
       ) : (
         <p style={muted} data-testid="election-cast-failed">
-          {shownText(o.error, 1000)} If you are not sure whether it was counted, vote again from the community&rsquo;s portal:
-          the ballot box never counts one ticket twice.
+          {shownText(o.error, 1000)} {o.unsure ? UNSURE : NOT_CAST}
         </p>
       )}
       <div style={{ display: "flex", justifyContent: "flex-end" }}>

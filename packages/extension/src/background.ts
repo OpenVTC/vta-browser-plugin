@@ -1428,6 +1428,7 @@ const electionsPageGates = new ElectionsPageGates({
   },
   votedAt: (key) => rememberedVotes.votedAt(key),
   rememberVote: (key, vote) => rememberedVotes.rememberVote(key, vote),
+  forgetVote: (key) => rememberedVotes.forgetVote(key),
   async disclosedFor(key) {
     const k = `${ELECTION_DISCLOSED_PREFIX}${key}`;
     const v = (await chrome.storage.local.get(k))[k];

@@ -15,14 +15,15 @@ export interface RememberedVote {
   /** The day in the browser's own time zone, `YYYY-MM-DD`. */
   on: string;
   /** The ballot box's outcome: `replaced` when it replaced an earlier vote; or
-   *  `unreliable`, when the agent did not accept its receipt. */
+   *  `unreliable`, when the agent did not accept its receipt. `sent` until it has
+   *  answered, and for good where no answer came: the vote may be in or not. */
   status: VoteOutcome;
   /** The digest of the election the member voted in, which a check and a later
    *  vote are held to. Absent from a vote remembered by an earlier version. */
   manifestDigest?: string;
 }
 
-const OUTCOMES = ["counted", "replaced", "unreliable"] as const;
+const OUTCOMES = ["counted", "replaced", "unreliable", "sent"] as const;
 export type VoteOutcome = (typeof OUTCOMES)[number];
 
 /** `status` where the wallet has words for it, and `counted` for any other. */
@@ -93,5 +94,10 @@ export class RememberedVotes {
     await this.cleaned;
     const kept = rememberedVoteOf(vote);
     if (kept) await this.area.set({ [`${ELECTION_VOTE_PREFIX}${key}`]: kept });
+  }
+
+  async forgetVote(key: string): Promise<void> {
+    await this.cleaned;
+    await this.area.remove([`${ELECTION_VOTE_PREFIX}${key}`]);
   }
 }

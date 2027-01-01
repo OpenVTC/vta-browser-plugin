@@ -60,6 +60,15 @@ test("nothing but the day, the outcome and the election is stored, whatever is h
   assert.deepEqual(a.held, { [STORED]: { on: "2026-11-02", status: "counted" } });
 });
 
+test("a vote noted as sent is kept as that, and a forgotten one is gone", async () => {
+  const a = area({ "election-vote:other": { on: "2026-11-02", status: "counted" } });
+  const votes = over(a);
+  await votes.rememberVote(KEY, { on: "2026-11-02", status: "sent" });
+  assert.deepEqual(await votes.votedAt(KEY), { on: "2026-11-02", status: "sent" });
+  await votes.forgetVote(KEY);
+  assert.deepEqual(Object.keys(a.held), ["election-vote:other"]);
+});
+
 test("the digest of the election voted in is kept", async () => {
   const a = area({});
   const votes = over(a);
