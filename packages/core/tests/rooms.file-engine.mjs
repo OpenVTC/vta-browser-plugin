@@ -17,7 +17,7 @@ import {
   RoomHostChannel,
   ROOM_FILE_MAX_BYTES,
 } from "../dist/rooms/files.js";
-import { RoomActError } from "../dist/rooms/index.js";
+import { recordLeftBy, RoomActError } from "../dist/rooms/index.js";
 import { signingIdentityFromSecret } from "../dist/siop/index.js";
 import { signTrustTask } from "../dist/trust-tasks/sign.js";
 import { base58btcEncode, jcsCanonicalize, sha256 } from "../dist/trust-tasks/canonical.js";
@@ -176,6 +176,9 @@ function fakeHost(opts = {}) {
         return { records: [], headVersion: state.version };
       case "rooms/records/put/0.5": {
         presented(p, "write");
+        if (opts.refuseAfter !== undefined && state.asked.filter((a) => a === s).length > opts.refuseAfter) {
+          throw Object.assign(new Error("refused"), { code: "rooms/records/put:quotaExceeded" });
+        }
         // Another member's write lands between this one's seal and its put.
         if (state.racesLeft > 0) {
           state.racesLeft--;
@@ -559,6 +562,20 @@ test("an upload that fails part way releases what begin reserved", async () => {
   await assert.rejects(putRoomFile(context(fakeVta(), host), { name: "a.bin", bytes: sample() }), /connection reset/);
   assert.deepEqual(host.aborted, ["u1"]);
   assert.ok(!host.asked.includes("rooms/records/put/0.5"), "no record names a blob that was never committed");
+});
+
+test("a write refused after one that lost the race says that a record may be left", async () => {
+  for (const [opts, left] of [
+    [{ races: 99 }, true],
+    [{ races: 1, refuseAfter: 1 }, true],
+    [{ refuseAfter: 0 }, false],
+  ]) {
+    await assert.rejects(
+      putRoomFile(context(fakeVta(), fakeHost(opts)), { name: "a.bin", bytes: sample(10) }),
+      (e) => recordLeftBy(e) === left,
+      JSON.stringify(opts),
+    );
+  }
 });
 
 test("an upload stopped before its record is written writes none", async () => {

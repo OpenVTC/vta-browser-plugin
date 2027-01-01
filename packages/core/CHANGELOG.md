@@ -12,6 +12,8 @@ For history before this file, see `git log` on `packages/core`.
 
 - **An upload stopped after its blob was committed writes no record**
   (`putRoomFile`). The signal was last looked at before the last chunk.
+- **A sealed write that fails after the host stored it at another version says so**
+  (`recordLeftBy`): a record that does not open may be left in the room.
 - **A TSP reply settles the request it answers when several wait.** While one
   frame was being opened, another could settle a request or a request could run
   out of time; the first frame then took the wrong request off the list, or was

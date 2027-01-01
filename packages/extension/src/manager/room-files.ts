@@ -29,13 +29,14 @@ import { base64url } from "@openvtc/vti-didcomm-js";
 
 import {
   ROOM_FILES_PORT,
-  ROOM_FILE_UNSURE,
   ROOM_FILE_WRITING,
+  uploadFailure,
   RUNTIME_ROOM_FILES_PREPARE,
   type RoomFilesMessage,
   type RoomFilesOpen,
   type RoomFilesPrepared,
   type RoomFilesUpload,
+  type UploadLeft,
   type RuntimeRoomFilesPrepareResponse,
 } from "../bridge-protocol.js";
 import { sendToBackground } from "../send-message.js";
@@ -136,8 +137,8 @@ function transfer<T>(
     let settled = false;
     /** An upload's record is on its way to the room: from here on it may be there. */
     let writing = false;
-    const failed = (message: string, code?: string, unsure = writing) =>
-      new RoomFilesError(unsure ? `${message}${/[.!?]$/.test(message) ? "" : "."} ${ROOM_FILE_UNSURE}` : message, code);
+    const failed = (message: string, code?: string, left: UploadLeft = writing ? { unsure: true } : {}) =>
+      new RoomFilesError(uploadFailure(message, left, code), code);
     const since = Date.now();
     let heard = 0;
     let stall: ReturnType<typeof setTimeout> | undefined;
@@ -179,7 +180,7 @@ function transfer<T>(
         return;
       }
       if (m.kind === "failed") {
-        settle(() => reject(failed(m.error, m.code, m.unsure === true)));
+        settle(() => reject(failed(m.error, m.code, m)));
         return;
       }
       try {

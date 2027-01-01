@@ -59,7 +59,7 @@ import type {
   PageRoomWatchState,
   RoomWatchPageEvent,
 } from "./bridge-protocol.js";
-import { ROOM_FILE_UNSURE, ROOM_FILE_WRITING } from "./bridge-protocol.js";
+import { ROOM_FILE_WRITING, uploadFailure } from "./bridge-protocol.js";
 import type { PageOfferView } from "./room-offers-policy.js";
 import type { PageErrorCode } from "./page-error.js";
 
@@ -771,7 +771,7 @@ function putRoomFile(params: Parameters<VtaWalletRooms["putFile"]>[0]): ReturnTy
           return;
         case "closed":
           transfers.delete(id);
-          reject(walletError(`the wallet stopped the upload.${writing ? ` ${ROOM_FILE_UNSURE}` : ""}`, "walletUnavailable"));
+          reject(walletError(uploadFailure("the wallet stopped the upload", writing ? { unsure: true } : {}), "walletUnavailable"));
           return;
         default:
           return;

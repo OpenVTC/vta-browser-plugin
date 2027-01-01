@@ -243,7 +243,8 @@ A port does not keep a service worker running, so `servePort` holds it
 went silent (`TRANSFER_SILENCE_MS`). When the page goes, a download stops. An
 upload the member agreed to is sent `cancel`, which stops it up to the moment its
 record is written, and its answer is waited for: a notice says whether the file is
-in the room, is not, or may be. While the page is there, it gets that answer.
+in the room, is not, or may be, or that a record which does not open may be left
+(`recordLeftBy`: an earlier attempt was stored at another version). While the page is there, it gets that answer.
 
 **What breaks it:** taking `hostDid`'s portal from anything but its verified
 DID document, or comparing origins loosely; letting a page name a room's host

@@ -32,6 +32,7 @@ import {
   curateRecordAsMember,
   opaqueRecordKey,
   putCleartextAsMember,
+  recordLeftBy,
   rewriteMemberNameAsMember,
   roomInfoAsMember,
   writeMemberNameAsMember,
@@ -167,7 +168,7 @@ export function serveRoomFilesPort(port: chrome.runtime.Port, deps: RoomFilesDep
     // transfer carries it to the page (`page-error.ts`).
     const pageCode = pageErrorCode(e);
     const unsure = writing && NO_ANSWER.has(pageCode);
-    finish({ kind: "failed", error: e instanceof Error ? e.message : String(e), code: pageCode, ...(unsure ? { unsure } : {}) });
+    finish({ kind: "failed", error: e instanceof Error ? e.message : String(e), code: pageCode, ...(unsure ? { unsure } : {}), ...(recordLeftBy(e) ? { left: true } : {}) });
   };
 
   let upload: { into: Uint8Array; filled: number; begin: RoomFilesOpen & { kind: "put" } } | undefined;

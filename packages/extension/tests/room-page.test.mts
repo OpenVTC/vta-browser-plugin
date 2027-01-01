@@ -694,6 +694,9 @@ test("a member whose page is gone is told in a notice whether the upload arrived
     [true, (inner) => inner.receive({ kind: "failed", error: "refused", code: "notAMember" }), /^File not added/],
     [true, (inner) => inner.receive({ kind: "failed", error: "no answer", code: "timedOut", unsure: true }), /may be in the room/],
     [true, (inner) => inner.disconnect(), /may be in the room/],
+    [true, (inner) => inner.receive({ kind: "failed", error: "refused", code: "notAMember", left: true }), /does not open in the room/],
+    [true, (inner) => inner.receive({ kind: "failed", error: "Put the file again.", code: "versionRace", left: true }), /does not open in the room/],
+    [true, (inner) => inner.receive({ kind: "failed", error: "no answer", code: "timedOut", unsure: true, left: true }), /may be in the room/],
   ];
   for (const [writing, end, title] of cases) {
     const h = await sharedHarness();
@@ -734,6 +737,39 @@ test("the page is told when an upload may have arrived all the same", async () =
     assert.equal(last.kind, "failed");
     assert.equal(/may be in the room all the same/.test(last.error), may);
     assert.deepEqual(h.notices, []);
+  }
+});
+
+test("the page is told of a record that does not open and may be left, unless the error says so", async () => {
+  for (const [failed, said] of [
+    [{ error: "refused", code: "notAMember", left: true }, "refused. A record that does not open may be left in the room."],
+    [{ error: "It does not open. Put the file again.", code: "versionRace", left: true }, "It does not open. Put the file again."],
+  ] as const) {
+    const h = await sharedHarness();
+    const { page, inner } = await uploading(h);
+    inner.receive({ kind: "progress", stage: "writing" });
+    inner.receive({ kind: "failed", ...failed });
+    assert.deepEqual(page.posted.at(-1), { kind: "failed", error: said, code: failed.code });
+  }
+});
+
+test("a page that sends nothing that moves its upload forward does not keep it open", async () => {
+  for (const ended of [false, true]) {
+    const h = await sharedHarness();
+    const page = new FakePort();
+    h.gates.servePort(page, PORTAL);
+    page.receive(PUT);
+    await settle();
+    if (ended) {
+      page.receive({ kind: "data", data: "AAEC" });
+      page.receive({ kind: "end" });
+      h.timers.shift()!();
+    }
+    assert.equal(h.awake, 1);
+    page.receive({ kind: "data", data: ended ? "AAEC" : "" });
+    h.timers.shift()!();
+    assert.equal(h.awake, 0);
+    assert.match((page.posted.at(-1) as { error: string }).error, /went silent/);
   }
 });
 

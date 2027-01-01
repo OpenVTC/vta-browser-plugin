@@ -335,8 +335,10 @@ test("the background worker never closes a console's transfer port", async () =>
 // ── notes and curation, offscreen ───────────────────────────────────────────
 
 /** Serve a port against a fake agent and host; the host's room is `visibility`. */
-function servedRoom(visibility: "private" | "open", opts: { head?: number; recordMembers?: string[]; held?: boolean; putFails?: Error } = {}) {
+function servedRoom(visibility: "private" | "open", opts: { head?: number; recordMembers?: string[]; held?: boolean; putFails?: Error; races?: number } = {}) {
   const head = opts.head ?? 4;
+  let races = opts.races ?? 0;
+  let landed = head;
   const pair = portPair();
   const host: { type: string; payload: Record<string, unknown>; issuer: string }[] = [];
   const sealed: unknown[] = [];
@@ -348,6 +350,7 @@ function servedRoom(visibility: "private" | "open", opts: { head?: number; recor
           if (envelope.type.includes("rooms/keys/list/")) {
             return { rooms: opts.held ? [{ roomId: TARGET.roomId, member: "did:webvh:QmMe:people.example", epoch: 1 }] : [] };
           }
+          if (envelope.type.includes("rooms/keys/file-key/")) return { key: b64u(new Uint8Array(32)), epoch: 1 };
           if (envelope.type.includes("rooms/keys/seal/")) {
             sealed.push(envelope.payload);
             return { sealed: { ciphertext: "c", nonce: "n", epoch: 1 } };
@@ -373,7 +376,11 @@ function servedRoom(visibility: "private" | "open", opts: { head?: number; recor
           host.push(doc);
           if (doc.type.includes("rooms/info/")) return { roomId: TARGET.roomId, visibility, epoch: 1, limits: { filesEnabled: true }, usage: {} };
           if (doc.type.includes("rooms/blobs/upload/begin/")) return { alreadyCommitted: true };
-          if (doc.type.includes("rooms/records/put/") && opts.putFails) throw opts.putFails;
+          if (doc.type.includes("rooms/records/put/")) {
+            // Another member's write lands first, so the record is stored at the version after the one it was sealed for.
+            if (races-- > 0) return { key: doc.payload.key, version: (landed += 2) };
+            if (opts.putFails) throw opts.putFails;
+          }
           if (doc.type.includes("rooms/records/list/")) return { roomId: TARGET.roomId, records: [], headVersion: head };
           if (doc.type.includes("rooms/records/put/")) return { key: doc.payload.key, version: head + 1 };
           if (doc.type.includes("rooms/records/curate/")) return { key: doc.payload.key, version: head + 1, status: doc.payload.status };
@@ -407,6 +414,23 @@ test("an upload whose record got no answer may be there; one the host refused is
     const said = await reply(pair, "put");
     assert.equal(said.kind, putFails ? "failed" : "put", JSON.stringify(said));
     assert.equal(said.unsure, unsure, JSON.stringify(said));
+  }
+});
+
+test("an upload that fails after a record was stored at another version says that one may be left", async () => {
+  const refused = () => Object.assign(new Error("refused"), { code: "rooms/records/put:quotaExceeded" });
+  for (const [opts, code, unsure, left] of [
+    [{ races: 4 }, "versionRace", undefined, true],
+    [{ races: 1, putFails: refused() }, "quotaExceeded", undefined, true],
+    [{ races: 1, putFails: new Error("no answer in time") }, "unclassified", true, true],
+    [{ putFails: refused() }, "quotaExceeded", undefined, undefined],
+  ] as const) {
+    const { pair } = servedRoom("private", opts);
+    pair.console.postMessage({ ...NOTE_OPEN, kind: "put", name: "a.txt", size: 3 });
+    pair.console.postMessage({ kind: "data", data: b64u(new Uint8Array(3)) });
+    pair.console.postMessage({ kind: "end" });
+    const said = await reply(pair, "put");
+    assert.deepEqual([said.code, said.unsure, said.left], [code, unsure, left], JSON.stringify(said));
   }
 });
 

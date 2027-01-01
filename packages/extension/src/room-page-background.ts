@@ -42,7 +42,7 @@ import type {
   RuntimeRoomsKeysChanged,
   RuntimeRoomsPageResponse,
 } from "./bridge-protocol.js";
-import { ROOM_FILE_UNSURE, ROOM_FILE_WRITING } from "./bridge-protocol.js";
+import { ROOM_FILE_WRITING, uploadFailure, type UploadLeft } from "./bridge-protocol.js";
 import { shownText } from "@openvtc/pnm-core/vtc";
 import { RoomWatcher, roomWatchId, type RoomWatchKey, type RoomWatchBatch } from "@openvtc/pnm-core/rooms";
 import { PageRefusal, forwardedCode, pageFailure, type PageErrorCode } from "./page-error.js";
@@ -114,8 +114,8 @@ interface PageUpload {
 /** One page transfer, as the work on it sees it (`servePort`). */
 interface PageTransfer {
   post(m: RoomFilesPageMessage): void;
-  /** End it. `unsure`: a file that failed may be in the room all the same. */
-  finish(m: RoomFilesPageMessage, unsure?: boolean): void;
+  /** End it. `left`: what a failed upload may have left in the room. */
+  finish(m: RoomFilesPageMessage, left?: UploadLeft): void;
   /** Whether the page is still there for it. */
   wanted(): boolean;
   agreed(upload: PageUpload): void;
@@ -128,12 +128,21 @@ interface PageTransfer {
 export const TRANSFER_SILENCE_MS = 90_000;
 
 /** What the member is told of an upload whose page has gone. */
-function uploadNotice(name: string, came: "added" | "notAdded" | "unsure"): { title: string; message: string } {
-  const [title, said] = {
-    added: ["File added to the room", "The page was closed, and your file is in the room."],
-    notAdded: ["File not added to the room", "The page was closed before your file was in the room. Add it again from the community's portal."],
-    unsure: ["Your file may be in the room", "The page was closed, and no answer came. Look in the room before you add the file again."],
-  }[came] as [string, string];
+function uploadNotice(name: string, came: "added" | UploadLeft): { title: string; message: string } {
+  const [title, said] =
+    came === "added"
+      ? ["File added to the room", "The page was closed, and your file is in the room."]
+      : came.unsure
+        ? [
+            "Your file may be in the room",
+            `The page was closed, and no answer came. ${came.left ? "A record that does not open may be there. " : ""}Look in the room before you add the file again.`,
+          ]
+        : came.left
+          ? [
+              "Your file does not open in the room",
+              "The page was closed, and a record that does not open may be left in the room. Add the file again from the community's portal.",
+            ]
+          : ["File not added to the room", "The page was closed before your file was in the room. Add it again from the community's portal."];
   // The page chose the name: it stands on a line of its own.
   return { title, message: `${said}\nFile: ${shownText(name, 80)}` };
 }
@@ -1033,12 +1042,11 @@ export class RoomPageGates {
         gone();
       }
     };
-    const finish = (m: RoomFilesPageMessage, unsure = upload?.writing === true) => {
+    const finish = (m: RoomFilesPageMessage, left: UploadLeft = upload?.writing ? { unsure: true } : {}) => {
       if (over) return;
       over = true;
-      const told = m.kind === "failed" && unsure ? { ...m, error: `${m.error}${/[.!?]$/.test(m.error) ? "" : "."} ${ROOM_FILE_UNSURE}` } : m;
-      post(told);
-      if (!open && upload) this.deps.notify(uploadNotice(upload.name, m.kind === "put" ? "added" : unsure ? "unsure" : "notAdded"));
+      post(m.kind === "failed" ? { ...m, error: uploadFailure(m.error, left, m.code) } : m);
+      if (!open && upload) this.deps.notify(uploadNotice(upload.name, m.kind === "put" ? "added" : left));
       stop();
       if (open) {
         open = false;
@@ -1065,7 +1073,6 @@ export class RoomPageGates {
     let putting = false;
     page.onMessage.addListener((raw: unknown) => {
       if (over) return;
-      heard = true;
       if (!started) {
         started = true;
         putting = (raw as { kind?: unknown } | null)?.kind === "put";
@@ -1095,11 +1102,15 @@ export class RoomPageGates {
       // Whole already: nothing the page sends now changes what becomes of it.
       if (upload.ended) return;
       if (m.kind === "data" && typeof m.data === "string") {
-        upload.sent += Math.floor((m.data.length * 3) / 4);
+        const bytes = Math.floor((m.data.length * 3) / 4);
+        upload.sent += bytes;
         if (upload.sent > upload.size + 2) return finish({ kind: "failed", error: "more bytes than the file was declared to hold", code: "invalidCall" });
+        // Only what moves the upload forward is a sign of life.
+        if (bytes > 0) heard = true;
         inner.postMessage({ kind: "data", data: m.data });
       } else if (m.kind === "end") {
         upload.ended = true;
+        heard = true;
         inner.postMessage({ kind: "end" });
       } else {
         finish({ kind: "failed", error: "a transfer takes data, then end", code: "invalidCall" });
@@ -1208,7 +1219,7 @@ export class RoomPageGates {
         case "failed":
           ended = true;
           held.length = 0;
-          finish({ kind: "failed", error: m.error, code: forwardedCode(m.code) }, m.unsure === true);
+          finish({ kind: "failed", error: m.error, code: forwardedCode(m.code) }, m);
           return;
       }
     });

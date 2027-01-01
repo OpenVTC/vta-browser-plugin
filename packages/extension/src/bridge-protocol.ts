@@ -4309,14 +4309,27 @@ export type RoomFilesMessage =
   | { kind: "named"; key: string; version: number; author: string }
   /** A record's new standing, as the host recorded it. */
   | { kind: "curated"; key: string; version: number; status: "active" | "deprecated" | "retracted"; pinned?: boolean }
-  /** `unsure`: an upload's record was on its way to the room, and may be there. */
-  | { kind: "failed"; error: string; code?: string; unsure?: true };
+  | ({ kind: "failed"; error: string; code?: string } & UploadLeft);
+
+/** What a failed upload may have left in the room. `unsure`: its record was on the
+ *  way, and may be there. `left`: a record was stored that does not open. */
+export interface UploadLeft {
+  unsure?: true;
+  left?: true;
+}
 
 /** The stage of an upload from which on its record may be in the room. */
 export const ROOM_FILE_WRITING = "writing";
 
-/** What follows the error of an upload that may have arrived all the same. */
-export const ROOM_FILE_UNSURE = "The file may be in the room all the same: look there before you add it again.";
+/** An upload's `error`, and what it may have left in the room. */
+export function uploadFailure(error: string, { unsure, left }: UploadLeft, code?: string): string {
+  const more = [
+    // That error says so itself.
+    ...(left && code !== "versionRace" ? ["A record that does not open may be left in the room."] : []),
+    ...(unsure ? ["The file may be in the room all the same: look there before you add it again."] : []),
+  ];
+  return more.length === 0 ? error : `${error}${/[.!?]$/.test(error) ? "" : "."} ${more.join(" ")}`;
+}
 
 // ── A community's offers of its rooms ───────────────────────────────────────
 //
