@@ -418,14 +418,15 @@ type Stage = "reach" | "voted" | "form" | "progress";
 
 function BallotWindow({ consentId, view, decide }: { consentId: string; view: BallotView; decide: ElectionDecision }) {
   const [reachable, setReachable] = useState(!view.needsReach);
-  const [stage, setStage] = useState<Stage>(view.voted ? "voted" : view.needsReach ? "reach" : "form");
+  const [stage, setStage] = useState<Stage>(view.voted || view.sending ? "voted" : view.needsReach ? "reach" : "form");
   const boxHost = originHost(view.boxOrigin);
 
   return (
     <div style={{ padding: 20, fontSize: 13, display: "grid", gap: 14 }}>
       <strong style={{ fontSize: 14 }}>Your vote in this election</strong>
       <Named title={titleOf(view.election)} communityName={view.communityName} />
-      {stage === "voted" && view.voted && (
+      {stage === "voted" && view.sending && <SendingView close={() => decide({ approved: false })} />}
+      {stage === "voted" && view.voted && !view.sending && (
         <VotedView
           view={view}
           voted={view.voted}
@@ -472,6 +473,7 @@ function dayWords(on: string): string {
 
 const OUTCOME_WORDS: Record<string, string> = {
   replaced: "the ballot box replaced your earlier vote with it",
+  votedBefore: "the ballot box holds an earlier vote of yours",
   unreliable: "the ballot box took it, but your agent did not accept the receipt",
 };
 
@@ -486,7 +488,10 @@ function answered(v: { status: string; leafIndex?: number }): string {
   return outcomeWords(v).replace(/^the ballot box/, "it");
 }
 
-const NOT_CAST = "You can vote again from the community’s portal.";
+/** What follows a failed cast's own words: nothing where voting again would be refused too. */
+function whatNext(failed: { unsure?: true; again?: true }): string {
+  return failed.unsure ? UNSURE : failed.again ? "You can vote again from the community’s portal." : "";
+}
 const UNSURE =
   "The ballot box may have it all the same. You can vote again from the community’s portal: the ballot box never counts one ticket twice.";
 
@@ -507,7 +512,7 @@ function VotedView({
       <div style={{ ...card, display: "flex", gap: 10, alignItems: "flex-start" }} data-testid="election-voted">
         <Badge state="done" />
         <div style={{ display: "grid", gap: 4 }}>
-          <strong>You voted on {dayWords(voted.on)}</strong>
+          <strong>{voted.status === "votedBefore" ? "You have voted in this election already" : `You voted on ${dayWords(voted.on)}`}</strong>
           {/* The wallet does not remember whether the receipt was checked. */}
           <span style={muted}>The ballot box said that {answered(voted)}.</span>
         </div>
@@ -536,6 +541,23 @@ function VotedView({
             Change my vote
           </button>
         )}
+      </div>
+    </>
+  );
+}
+
+/** The wallet is sending a vote in this election now. */
+function SendingView({ close }: { close: () => void }) {
+  return (
+    <>
+      <div style={{ ...warn, display: "grid", gap: 4 }} role="status" data-testid="election-sending">
+        <strong>Your wallet is sending a vote of yours in this election now</strong>
+        <span>It sends one vote at a time. Close this window and look again in a minute, from the community&rsquo;s portal.</span>
+      </div>
+      <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
+        <button autoFocus onClick={close} style={primary}>
+          Close
+        </button>
       </div>
     </>
   );
@@ -930,7 +952,7 @@ function CastProgressView({ consentId, boxHost }: { consentId: string; boxHost: 
         <div style={{ ...card, borderColor: "var(--w-danger)", background: "var(--w-danger-soft)", display: "grid", gap: 6 }} data-testid="election-cast-failed">
           <strong style={{ fontSize: 14 }}>{progress.unsure ? "Your vote may not have been cast" : "Your vote was not cast"}</strong>
           <span>
-            {shownText(progress.error, 1000)} {progress.unsure ? UNSURE : NOT_CAST}
+            {shownText(progress.error, 1000)} {whatNext(progress)}
           </span>
         </div>
       )}
@@ -1239,7 +1261,7 @@ function CastWindow({ view, done }: { view: Extract<ElectionConsentView, { kind:
         <RefusedReceiptNote refused={o.receiptRefused} />
       ) : (
         <p style={muted} data-testid="election-cast-failed">
-          {shownText(o.error, 1000)} {o.unsure ? UNSURE : NOT_CAST}
+          {shownText(o.error, 1000)} {whatNext(o)}
         </p>
       )}
       <div style={{ display: "flex", justifyContent: "flex-end" }}>

@@ -764,8 +764,8 @@ export async function postCast(cast: Record<string, unknown>, opts: PostCastOpti
   } catch (err) {
     throw new Error(
       isFetchTimeout(err)
-        ? "The ballot box did not answer in time. Vote again to resend the same cast."
-        : `The ballot box could not be reached (${(err as Error).message}). Vote again to resend the same cast.`,
+        ? "The ballot box did not answer in time."
+        : `The ballot box could not be reached (${(err as Error).message}).`,
     );
   }
   let doc: Record<string, unknown>;
@@ -791,12 +791,12 @@ export function castRefusalWords(code: string): string {
   const said: Record<string, string> = {
     notOpen: "Voting is not open for this election.",
     alreadyVoted: "You have voted in this election already, and it does not let a later vote replace an earlier one.",
-    electionUnknown: "The ballot box does not know this election.",
-    castInvalid: "The ballot box did not accept your ticket for this vote.",
+    electionUnknown: "The ballot box does not know this election. Ask the community about it.",
+    castInvalid: "The ballot box did not accept your ticket for this vote. Ask the community about it.",
     classMismatch: "Your ticket is for another election.",
     wrongLevel: "This election is counted another way than your wallet cast it. Update your wallet.",
     ballotInvalid: "The ballot box did not accept the ballot as filled in.",
-    manifestMismatch: "The ballot box holds another version of this election.",
+    manifestMismatch: "The ballot box holds another version of this election. Ask the community about it.",
   };
   return said[local] ?? `The ballot box refused the vote (${shownCode(code)}).`;
 }

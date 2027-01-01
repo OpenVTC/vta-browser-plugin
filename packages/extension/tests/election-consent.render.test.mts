@@ -259,6 +259,20 @@ test("a vote that may be in is said to be that, before another can be filled in"
   await over.rendered.unmount();
 });
 
+test("while a vote is being sent the ballot window takes no other one", async () => {
+  const { rendered } = await mount(view({ sending: true, canRevote: false }));
+  assert.match(rendered.text(), /is sending a vote of yours in this election now.*look again in a minute/);
+  assert.doesNotMatch(rendered.text(), /Who chairs|not open/);
+  await rendered.unmount();
+});
+
+test("a vote the ballot box held already is told as that, without a day it was cast", async () => {
+  const { rendered } = await mount(view({ voted: { on: "2026-11-02", status: "votedBefore" }, canRevote: false }));
+  assert.match(rendered.text(), /You have voted in this election already.*holds an earlier vote of yours/);
+  assert.doesNotMatch(rendered.text(), /You voted on/);
+  await rendered.unmount();
+});
+
 test("a cast that failed is said to be not cast only where that is certain", async () => {
   const { rendered, report } = await mount(view());
   await rendered.click(rendered.all('input[type="radio"]')[0]);
@@ -268,7 +282,9 @@ test("a cast that failed is said to be not cast only where that is certain", asy
   assert.match(rendered.text(), /may not have been cast.*No answer\. The ballot box may have it all the same/);
   await report({ phase: "failed", step: "send", error: "Voting is not open." });
   assert.match(rendered.text(), /Your vote was not cast.*Voting is not open\./);
-  assert.doesNotMatch(rendered.text(), /may have it/);
+  assert.doesNotMatch(rendered.text(), /may have it|vote again/i);
+  await report({ phase: "failed", step: "send", error: "Not sent.", again: true });
+  assert.match(rendered.text(), /Your vote was not cast.*Not sent\. You can vote again from/);
   await rendered.unmount();
 });
 

@@ -49,10 +49,14 @@ the window follows with `storage.onChanged`. Closing the window early never
 stops the cast; a failure it can no longer show opens a `kind: "cast"` window.
 A vote is remembered in `chrome.storage.local`
 (`remembered-votes.ts`, `election-vote:` + `ticketKey`): the day, the outcome and
-the election's digest, and nothing else. It is noted as `sent` before the VTA is
+the election's digest. It is noted as `sent` before the VTA is
 asked for the cast, and nothing is sent without that note; the ballot box's answer
 replaces it. It is taken back only where the vote is certainly not in
-(`NOT_TAKEN`). Otherwise the next ballot window says first that a vote may be in,
+(`NOT_TAKEN`). The note holds the closing time too, and the last vote with a known
+outcome: it ends a day after voting closed (`standingVote`), at a read or when the
+worker starts, and leaves that vote. One vote at a time is sent in an election
+(`sending`), from whatever window it comes. A failed cast offers another only
+where that can work (`NO_USE_AGAIN`). Otherwise the next ballot window says first that a vote may be in,
 so a second, different one is never cast unawares. The background stays awake until
 the outcome is remembered (`awake`), since the page has its answer and the window may be closed. Records of another form are brought to
 this one when the worker starts, before any vote is read. The next ballot window

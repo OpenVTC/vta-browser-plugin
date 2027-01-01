@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { RememberedVotes, dayOf, rememberedVoteOf } from "../src/remembered-votes.ts";
+import { RememberedVotes, SENT_NOTE_GRACE_MS, dayOf, rememberedVoteOf } from "../src/remembered-votes.ts";
 
 const AT = Date.parse("2026-11-02T10:15:42.123Z");
 const KEY = "did:webvh:QmHost:acme.example|did:key:zMember|agm-2027";
@@ -29,7 +29,8 @@ function area(held: Record<string, unknown>, before: () => Promise<void> = async
     },
   };
 }
-const over = (a: ReturnType<typeof area>) => new RememberedVotes(a as unknown as ConstructorParameters<typeof RememberedVotes>[0]);
+const over = (a: ReturnType<typeof area>, now?: () => number) =>
+  new RememberedVotes(a as unknown as ConstructorParameters<typeof RememberedVotes>[0], now);
 
 test("what an earlier version stored of a vote is cleaned when the worker starts, and the vote is still remembered", async () => {
   const a = area({
@@ -77,6 +78,28 @@ test("the digest of the election voted in is kept", async () => {
   assert.deepEqual(await votes.votedAt(KEY), vote);
   await over(a).cleaned;
   assert.deepEqual(a.held, { [STORED]: vote });
+});
+
+test("a vote noted as sent ends a day after voting closed, at a read and when the worker starts", async () => {
+  const earlier = { on: "2026-11-01", status: "counted", manifestDigest: "zDigest" };
+  const sent = { on: "2026-11-02", status: "sent", manifestDigest: "zDigest", closesAt: AT };
+  const counted = { on: "2026-11-02", status: "counted" };
+  for (const [note, left] of [[sent, undefined], [{ ...sent, earlier }, earlier]] as const) {
+    const held = { [STORED]: note, "election-vote:other": counted };
+    const after = { ...(left ? { [STORED]: left } : {}), "election-vote:other": counted };
+
+    let now = AT + SENT_NOTE_GRACE_MS - 1;
+    const a = area(structuredClone(held));
+    const votes = over(a, () => now);
+    assert.deepEqual(await votes.votedAt(KEY), note, "until then it is told");
+    now++;
+    assert.deepEqual(await votes.votedAt(KEY), left);
+    assert.deepEqual(a.held, after);
+
+    const b = area(structuredClone(held));
+    await over(b, () => now).cleaned;
+    assert.deepEqual(b.held, after);
+  }
 });
 
 test("a vote cast while the cleaning runs is not overwritten by it", async () => {
