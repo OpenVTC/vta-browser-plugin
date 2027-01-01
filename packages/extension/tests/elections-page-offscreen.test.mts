@@ -855,6 +855,7 @@ function gatesOver(w: ReturnType<typeof world>, decide: (v: ElectionConsentView)
     rememberDisclosure: async () => {},
     sleep: async () => {},
     castDelayMs: () => 0,
+    awake: (work) => work,
     now: () => Date.now(),
   });
   return { gates, views };

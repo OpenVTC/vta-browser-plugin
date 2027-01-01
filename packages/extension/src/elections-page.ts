@@ -275,6 +275,8 @@ export interface ElectionsPageDeps {
   sleep?(ms: number): Promise<void>;
   /** The pause before a cast is posted, or a check asks the ballot box; defaults to `castDelayMs()`. */
   castDelayMs?(): number;
+  /** Keep the background running until `work` has ended (`keep-awake.ts`). */
+  awake<T>(work: Promise<T>): Promise<T>;
   now(): number;
 }
 
@@ -830,8 +832,10 @@ export class ElectionsPageGates {
     if (!decided.approved || decided.ballot === undefined) return { ticketTaken: false };
 
     // Not awaited by the page: the cast waits a random pause before it goes,
-    // and the window shows each step.
-    const work = this.cast(vta, hostDid, who, electionId, shown, readAs, endpoint, decided.ballot as ElectionBallot, decided.window)
+    // and the window shows each step. The page has its answer and the window may
+    // be closed, so nothing else keeps the background for the receipt.
+    const work = this.deps
+      .awake(this.cast(vta, hostDid, who, electionId, shown, readAs, endpoint, decided.ballot as ElectionBallot, decided.window))
       .catch(() => undefined)
       .finally(() => this.casting.delete(work));
     this.casting.add(work);

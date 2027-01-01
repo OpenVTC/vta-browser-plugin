@@ -132,6 +132,7 @@ function harness(
   const votes: [string, RememberedVote][] = [];
   const disclosures: [string, string][] = [];
   const slept: number[] = [];
+  const awake = { open: 0, held: 0 };
   let reachChecks = 0;
   let shownNow: Record<string, unknown> = opts.revote ? { ...shown, manifest: { ...manifest, revote: opts.revote } } : shown;
   if (opts.rollOf) {
@@ -254,9 +255,14 @@ function harness(
     async rememberDisclosure(key, memberOf) {
       disclosures.push([key, memberOf]);
     },
+    awake(work) {
+      awake.held++;
+      awake.open++;
+      return work.finally(() => void awake.open--);
+    },
     now: () => opts.now ?? 10 * TICKET_TO_VOTE_GAP_MS,
   };
-  return { gates: new ElectionsPageGates(deps), asked, prompts, remembered, progress, votes, disclosures, slept };
+  return { gates: new ElectionsPageGates(deps), deps, awake, asked, prompts, remembered, progress, votes, disclosures, slept };
 }
 
 test("only list, show, takeTicket and vote, with a DID and an election id, are calls", () => {
@@ -393,6 +399,24 @@ test("a vote is remembered only once the ballot box counted it", async () => {
   await Promise.all([...h.gates.casting]);
   assert.deepEqual(h.votes, [[KEY, { on: dayOf(NOW), status: "counted", manifestDigest: shown.manifestDigest }]]);
   assert.deepEqual(h.progress.at(-1)![1], { phase: "done", at: NOW, status: "counted", leafIndex: 4, receiptNotChecked: "Your agent is offline." });
+});
+
+test("the background is kept awake until the receipt is kept and the vote remembered, with the window closed too", async () => {
+  const h = harness({ windowClosed: true });
+  const during: [string, number][] = [];
+  const { offscreen, rememberVote } = h.deps;
+  h.deps.offscreen = (vta, op) => {
+    if (op.op.startsWith("cast")) during.push([op.op, h.awake.open]);
+    return offscreen(vta, op);
+  };
+  h.deps.rememberVote = (key, vote) => {
+    during.push(["remember", h.awake.open]);
+    return rememberVote(key, vote);
+  };
+  await h.gates.handle(PORTAL, { op: "vote", hostDid: HOST, electionId: "agm-2027" });
+  await Promise.all([...h.gates.casting]);
+  assert.deepEqual(during, [["castPrepare", 1], ["castPost", 1], ["castKeep", 1], ["remember", 1]]);
+  assert.deepEqual(h.awake, { open: 0, held: 1 }, "and let go after");
 });
 
 test("a declined ballot and a cast one look the same to the page", async () => {

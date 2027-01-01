@@ -1436,6 +1436,7 @@ const electionsPageGates = new ElectionsPageGates({
   async rememberDisclosure(key, memberOf) {
     await chrome.storage.local.set({ [`${ELECTION_DISCLOSED_PREFIX}${key}`]: memberOf });
   },
+  awake: backgroundAwake.during,
   now: () => Date.now(),
 });
 
