@@ -237,6 +237,14 @@ after the whole file verified against its author's digest: the background holds
 the offscreen document's provisional pieces and releases them on `got`, and
 drops them on anything else.
 
+**A transfer keeps the background awake, and an upload's end is always told.**
+A port does not keep a service worker running, so `servePort` holds it
+(`holdAwake`) from the page's request until the transfer is done, has failed or
+went silent (`TRANSFER_SILENCE_MS`). When the page goes, a download stops. An
+upload the member agreed to is sent `cancel`, which stops it up to the moment its
+record is written, and its answer is waited for: a notice says whether the file is
+in the room, is not, or may be. While the page is there, it gets that answer.
+
 **What breaks it:** taking `hostDid`'s portal from anything but its verified
 DID document, or comparing origins loosely; letting a page name a room's host
 for a room it was not shared; passing a VTA or host reply to the page as is

@@ -272,6 +272,35 @@ test("an upload that ends short is refused before the agent is asked for anythin
   assert.equal(reached(), false);
 });
 
+test("a cancelled upload is answered, and the agent is not asked for anything", async () => {
+  const { pair, reached } = served();
+  pair.console.postMessage({ ...PUT_OPEN, size: 4 });
+  pair.console.postMessage({ kind: "cancel" });
+  assert.match(await failure(pair), /stopped before it finished/);
+  assert.equal(reached(), false);
+});
+
+test("an upload that breaks off while its record is written is said to be maybe there", async () => {
+  for (const [stage, end, may] of [
+    ["writing", undefined, true],
+    ["writing", { kind: "failed", error: "No answer", code: "timedOut", unsure: true }, true],
+    ["writing", { kind: "failed", error: "Refused", code: "notAMember" }, false],
+    ["uploading", undefined, false],
+  ] as const) {
+    const pair = portPair();
+    pair.offscreen.onMessage.addListener((m: unknown) => {
+      if ((m as { kind: string }).kind !== "end") return;
+      pair.offscreen.postMessage({ kind: "progress", stage });
+      if (end) pair.offscreen.postMessage(end);
+      pair.offscreen.disconnect();
+    });
+    await assert.rejects(
+      putRoomFileFromConsole(TARGET, new Blob(["abc"]), { name: "a" }, { connect: () => pair.console as never, prepare: PREPARED }),
+      (e: Error) => /may be in the room all the same/.test(e.message) === may,
+    );
+  }
+});
+
 test("a failure in the flow reaches the console with its message", async () => {
   const { pair } = served();
   pair.console.postMessage({ kind: "get", vtaDid: "did:a", roomId: TARGET.roomId, hostDid: TARGET.hostDid, key: "k" });
@@ -306,7 +335,7 @@ test("the background worker never closes a console's transfer port", async () =>
 // ── notes and curation, offscreen ───────────────────────────────────────────
 
 /** Serve a port against a fake agent and host; the host's room is `visibility`. */
-function servedRoom(visibility: "private" | "open", opts: { head?: number; recordMembers?: string[]; held?: boolean } = {}) {
+function servedRoom(visibility: "private" | "open", opts: { head?: number; recordMembers?: string[]; held?: boolean; putFails?: Error } = {}) {
   const head = opts.head ?? 4;
   const pair = portPair();
   const host: { type: string; payload: Record<string, unknown>; issuer: string }[] = [];
@@ -342,7 +371,9 @@ function servedRoom(visibility: "private" | "open", opts: { head?: number; recor
       completed: {
         async sendCompleted(doc: { type: string; payload: Record<string, unknown>; issuer: string }) {
           host.push(doc);
-          if (doc.type.includes("rooms/info/")) return { roomId: TARGET.roomId, visibility, epoch: 1 };
+          if (doc.type.includes("rooms/info/")) return { roomId: TARGET.roomId, visibility, epoch: 1, limits: { filesEnabled: true }, usage: {} };
+          if (doc.type.includes("rooms/blobs/upload/begin/")) return { alreadyCommitted: true };
+          if (doc.type.includes("rooms/records/put/") && opts.putFails) throw opts.putFails;
           if (doc.type.includes("rooms/records/list/")) return { roomId: TARGET.roomId, records: [], headVersion: head };
           if (doc.type.includes("rooms/records/put/")) return { key: doc.payload.key, version: head + 1 };
           if (doc.type.includes("rooms/records/curate/")) return { key: doc.payload.key, version: head + 1, status: doc.payload.status };
@@ -362,6 +393,22 @@ async function reply(pair: ReturnType<typeof portPair>, kind: string) {
   }
   throw new Error(`no ${kind}`);
 }
+
+test("an upload whose record got no answer may be there; one the host refused is not", async () => {
+  for (const [putFails, unsure] of [
+    [new Error("the host did not answer in time"), true],
+    [Object.assign(new Error("refused"), { code: "rooms/records/put:quotaExceeded" }), undefined],
+    [undefined, undefined],
+  ] as const) {
+    const { pair } = servedRoom("open", putFails ? { putFails } : {});
+    pair.console.postMessage({ ...NOTE_OPEN, kind: "put", name: "a.txt", size: 3 });
+    pair.console.postMessage({ kind: "data", data: b64u(new Uint8Array(3)) });
+    pair.console.postMessage({ kind: "end" });
+    const said = await reply(pair, "put");
+    assert.equal(said.kind, putFails ? "failed" : "put", JSON.stringify(said));
+    assert.equal(said.unsure, unsure, JSON.stringify(said));
+  }
+});
 
 const NOTE_OPEN = { vtaDid: "did:a", roomId: TARGET.roomId, hostDid: TARGET.hostDid, member: "did:webvh:QmMe:people.example" };
 

@@ -561,6 +561,27 @@ test("an upload that fails part way releases what begin reserved", async () => {
   assert.ok(!host.asked.includes("rooms/records/put/0.5"), "no record names a blob that was never committed");
 });
 
+test("an upload stopped before its record is written writes none", async () => {
+  const host = fakeHost();
+  const stop = new AbortController();
+  const { uploadChannel, ...ctx } = context(fakeVta(), host, { signal: stop.signal });
+  const commits = (key) => {
+    const channel = uploadChannel(key);
+    return {
+      async send(envelope, opts) {
+        const answer = await channel.send(envelope, opts);
+        if (envelope.type.includes("upload/commit")) stop.abort();
+        return answer;
+      },
+    };
+  };
+  await assert.rejects(
+    putRoomFile({ ...ctx, uploadChannel: commits }, { name: "a.bin", bytes: sample(10) }),
+    (e) => e instanceof RoomFileError && e.code === "aborted",
+  );
+  assert.ok(!host.asked.some((t) => t.startsWith("rooms/records/put/")));
+});
+
 test("a host that commits some other blob is caught before the record is written", async () => {
   const host = fakeHost({ commitAs: "zQmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG" });
   await assert.rejects(

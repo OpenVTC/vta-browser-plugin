@@ -472,6 +472,8 @@ export async function putRoomFile(ctx: RoomFileContext, file: RoomFileInput): Pr
     );
   }
 
+  // The last moment to stop: from here on the record may be in the room.
+  check(ctx.signal);
   progress({ stage: "writing" });
   const key = opaqueRecordKey();
   let version: number;

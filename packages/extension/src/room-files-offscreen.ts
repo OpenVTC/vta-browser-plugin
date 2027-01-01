@@ -43,6 +43,7 @@ import { base64url } from "@openvtc/vti-didcomm-js";
 
 import {
   ROOM_FILES_PORT,
+  ROOM_FILE_WRITING,
   type RoomFilesMessage,
   type RoomFilesOpen,
   type RoomFilesUpload,
@@ -110,13 +111,19 @@ export function installRoomFilesPort(deps: RoomFilesDeps): void {
   });
 }
 
+/** The failures that are not the answer of the agent or the host: what was asked may have been done. */
+const NO_ANSWER: ReadonlySet<string> = new Set(["timedOut", "unreachable", "walletUnavailable", "unclassified"]);
+
 /** Run one transfer over `port`. Exported for tests; `installRoomFilesPort` gates the port first. */
 export function serveRoomFilesPort(port: chrome.runtime.Port, deps: RoomFilesDeps): void {
   const abort = new AbortController();
   let open = true;
   /** What this port is doing, for the log: the verb and the record, never its contents. */
   let what = "transfer";
+  /** An upload's record is on its way to the room. */
+  let writing = false;
   const post = (m: RoomFilesMessage) => {
+    if (m.kind === "progress" && m.stage === ROOM_FILE_WRITING) writing = true;
     if (!open) return;
     try {
       port.postMessage(m);
@@ -158,7 +165,9 @@ export function serveRoomFilesPort(port: chrome.runtime.Port, deps: RoomFilesDep
     console.warn(`[room files] ${what} failed${typeof code === "string" ? ` (${code})` : ""}:`, e instanceof Error ? e.message : String(e));
     // The page code, read off the error while its class is known: a portal's
     // transfer carries it to the page (`page-error.ts`).
-    finish({ kind: "failed", error: e instanceof Error ? e.message : String(e), code: pageErrorCode(e) });
+    const pageCode = pageErrorCode(e);
+    const unsure = writing && NO_ANSWER.has(pageCode);
+    finish({ kind: "failed", error: e instanceof Error ? e.message : String(e), code: pageCode, ...(unsure ? { unsure } : {}) });
   };
 
   let upload: { into: Uint8Array; filled: number; begin: RoomFilesOpen & { kind: "put" } } | undefined;
@@ -196,6 +205,12 @@ export function serveRoomFilesPort(port: chrome.runtime.Port, deps: RoomFilesDep
         } else {
           throw new Error("a transfer starts with put or get");
         }
+        return;
+      }
+      if (msg.kind === "cancel") {
+        abort.abort();
+        // Once the file is complete, `run` stops where it can and says what came of it.
+        if (upload) throw Object.assign(new Error("stopped before it finished"), { code: "aborted" });
         return;
       }
       if (!upload) throw new Error("only an upload takes data");

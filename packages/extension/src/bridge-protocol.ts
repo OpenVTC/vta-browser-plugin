@@ -4278,8 +4278,10 @@ export type RoomFilesOpen =
       expectedVersion?: number;
     });
 
-/** console → offscreen, after a `put` open: the file, in order, then `end`. */
-export type RoomFilesUpload = { kind: "data"; data: string /* base64url */ } | { kind: "end" };
+/** console → offscreen, after a `put` open: the file, in order, then `end`.
+ *  `cancel` stops it where it still can be, and is answered like any transfer, with
+ *  what became of the file. A closed port stops it too, but nobody learns that. */
+export type RoomFilesUpload = { kind: "data"; data: string /* base64url */ } | { kind: "end" } | { kind: "cancel" };
 
 /** offscreen → console. */
 export type RoomFilesMessage =
@@ -4307,7 +4309,14 @@ export type RoomFilesMessage =
   | { kind: "named"; key: string; version: number; author: string }
   /** A record's new standing, as the host recorded it. */
   | { kind: "curated"; key: string; version: number; status: "active" | "deprecated" | "retracted"; pinned?: boolean }
-  | { kind: "failed"; error: string; code?: string };
+  /** `unsure`: an upload's record was on its way to the room, and may be there. */
+  | { kind: "failed"; error: string; code?: string; unsure?: true };
+
+/** The stage of an upload from which on its record may be in the room. */
+export const ROOM_FILE_WRITING = "writing";
+
+/** What follows the error of an upload that may have arrived all the same. */
+export const ROOM_FILE_UNSURE = "The file may be in the room all the same: look there before you add it again.";
 
 // ── A community's offers of its rooms ───────────────────────────────────────
 //
