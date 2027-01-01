@@ -81,7 +81,15 @@ test("only what the agent offers is offered; a Google with no app is busy time o
   await view.unmount();
 });
 
-test("Microsoft: the code is recommended, asked for, and shown to be entered at Microsoft", async () => {
+test("Microsoft: the code is recommended, asked for, and shown to be entered at Microsoft", async (t) => {
+  // The wizard waits 300 seconds before it asks about the code again. That
+  // timer must not keep this process open once the tests are done.
+  const start = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (run: () => void, ms?: number) => {
+    const timer = start(run, ms) as unknown as { unref(): void };
+    if (ms === 300_000) timer.unref();
+    return timer;
+  });
   const { a, view } = await mount({
     [CREATE]: () => ({
       connector: connector({ provider: "microsoft", label: "Outlook", state: "awaitingUser" }),
