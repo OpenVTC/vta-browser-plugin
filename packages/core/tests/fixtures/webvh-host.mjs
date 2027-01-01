@@ -12,8 +12,9 @@ const hashOf = (value) => base58btcEncode(new Uint8Array([0x12, 0x20, ...sha256(
 
 /**
  * Create the DID. `stateOf(did)` is its first document. Returns the DID,
- * `update(state)`, and what the host does: `fetches` counts, and `mode` is
- * `"up"`, `"down"` or `"hangs"`.
+ * `update(state)`, `deactivate()` (the document stays, as agents write it), the
+ * time of its last entry (`lastTime`), and what the host does: `fetches`
+ * counts, and `mode` is `"up"`, `"down"` or `"hangs"`.
  */
 export function webvhHost(stateOf, host = "agent.example.org") {
   const secret = ed25519.utils.randomSecretKey();
@@ -38,19 +39,27 @@ export function webvhHost(stateOf, host = "agent.example.org") {
   const scid = hashOf(draft);
   const first = JSON.parse(JSON.stringify(draft).replaceAll("{SCID}", scid));
   const log = [prove({ ...first, versionId: `1-${hashOf(first)}` })];
+  const append = (state, parameters) => {
+    const entry = {
+      versionId: log.at(-1).versionId,
+      versionTime: `2026-01-0${log.length + 1}T00:00:00Z`,
+      parameters,
+      state,
+    };
+    log.push(prove({ ...entry, versionId: `${log.length + 1}-${hashOf(entry)}` }));
+  };
   const at = {
     did: `did:webvh:${scid}:${host}`,
     fetches: 0,
     mode: "up",
+    get lastTime() {
+      return log.at(-1).versionTime;
+    },
     update(state) {
-      const last = log.at(-1);
-      const entry = {
-        versionId: last.versionId,
-        versionTime: `2026-01-0${log.length + 1}T00:00:00Z`,
-        parameters: {},
-        state: { "@context": ["https://www.w3.org/ns/did/v1"], ...state },
-      };
-      log.push(prove({ ...entry, versionId: `${log.length + 1}-${hashOf(entry)}` }));
+      append({ "@context": ["https://www.w3.org/ns/did/v1"], ...state }, {});
+    },
+    deactivate() {
+      append(log.at(-1).state, { deactivated: true, updateKeys: [] });
     },
     async fetch(input) {
       if (new URL(String(input?.url ?? input)).host !== host) throw new Error("unknown host");
