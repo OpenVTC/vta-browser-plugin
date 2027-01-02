@@ -1123,6 +1123,13 @@ const roomPageGates = new RoomPageGates({
     await ensureOffscreenDocument();
     return chrome.runtime.connect({ name: ROOM_FILES_PORT }) as unknown as PortLike;
   },
+  holdAwake: backgroundAwake.hold,
+  notify({ title, message }) {
+    chrome.notifications.create(
+      { type: "basic", iconUrl: chrome.runtime.getURL("icon-128.png"), title, message, priority: 2 },
+      () => void chrome.runtime.lastError,
+    );
+  },
   sessionsChanged(rows) {
     liveSessionRooms = rows.map((r) => r.roomLabel ?? r.roomId);
     void refreshPendingBadge();

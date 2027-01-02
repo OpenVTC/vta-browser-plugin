@@ -10,6 +10,10 @@ For history before this file, see `git log` on `packages/core`.
 
 ### Fixed
 
+- **An upload stopped after its blob was committed writes no record**
+  (`putRoomFile`). The signal was last looked at before the last chunk.
+- **A sealed write that fails after the host stored it at another version says so**
+  (`recordLeftBy`): a record that does not open may be left in the room.
 - **The wallet no longer loses track of a vote** (extension 0.3.1; 0.3.0 has the
   fault). The browser could stop the wallet during the pause before a vote is
   sent, or before its answer, when the window was closed. The next window then

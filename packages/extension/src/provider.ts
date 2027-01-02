@@ -59,6 +59,7 @@ import type {
   PageRoomWatchState,
   RoomWatchPageEvent,
 } from "./bridge-protocol.js";
+import { ROOM_FILE_WRITING, uploadFailure } from "./bridge-protocol.js";
 import type { PageOfferView } from "./room-offers-policy.js";
 import type { PageErrorCode } from "./page-error.js";
 
@@ -738,9 +739,11 @@ function putRoomFile(params: Parameters<VtaWalletRooms["putFile"]>[0]): ReturnTy
   const id = crypto.randomUUID();
   const { onProgress, file, ...meta } = params;
   return new Promise((resolve, reject) => {
+    let writing = false;
     transfers.set(id, (msg) => {
       switch (msg.kind) {
         case "progress":
+          if (msg.stage === ROOM_FILE_WRITING) writing = true;
           onProgress?.({ stage: msg.stage, ...(msg.done !== undefined ? { done: msg.done } : {}), ...(msg.total !== undefined ? { total: msg.total } : {}) });
           return;
         case "ready":
@@ -768,7 +771,7 @@ function putRoomFile(params: Parameters<VtaWalletRooms["putFile"]>[0]): ReturnTy
           return;
         case "closed":
           transfers.delete(id);
-          reject(walletError("the wallet stopped the upload", "walletUnavailable"));
+          reject(walletError(uploadFailure("the wallet stopped the upload", writing ? { unsure: true } : {}), "walletUnavailable"));
           return;
         default:
           return;

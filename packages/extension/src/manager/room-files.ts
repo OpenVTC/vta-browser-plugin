@@ -29,11 +29,14 @@ import { base64url } from "@openvtc/vti-didcomm-js";
 
 import {
   ROOM_FILES_PORT,
+  ROOM_FILE_WRITING,
+  uploadFailure,
   RUNTIME_ROOM_FILES_PREPARE,
   type RoomFilesMessage,
   type RoomFilesOpen,
   type RoomFilesPrepared,
   type RoomFilesUpload,
+  type UploadLeft,
   type RuntimeRoomFilesPrepareResponse,
 } from "../bridge-protocol.js";
 import { sendToBackground } from "../send-message.js";
@@ -132,6 +135,10 @@ function transfer<T>(
   return new Promise<T>((resolve, reject) => {
     const port = (opts.connect ?? (() => chrome.runtime.connect({ name: ROOM_FILES_PORT })))();
     let settled = false;
+    /** An upload's record is on its way to the room: from here on it may be there. */
+    let writing = false;
+    const failed = (message: string, code?: string, left: UploadLeft = writing ? { unsure: true } : {}) =>
+      new RoomFilesError(uploadFailure(message, left, code), code);
     const since = Date.now();
     let heard = 0;
     let stall: ReturnType<typeof setTimeout> | undefined;
@@ -141,7 +148,7 @@ function transfer<T>(
       stall = setTimeout(
         () =>
           settle(() =>
-            reject(new RoomFilesError(`no word from the wallet's background document for ${Math.round(quiet / 1000)} s`, "stalled")),
+            reject(failed(`no word from the wallet's background document for ${Math.round(quiet / 1000)} s`, "stalled")),
           ),
         quiet,
       );
@@ -158,7 +165,7 @@ function transfer<T>(
         /* already gone */
       }
     };
-    const onAbort = () => settle(() => reject(new RoomFilesError("stopped", "aborted")));
+    const onAbort = () => settle(() => reject(failed("stopped", "aborted")));
     if (opts.signal?.aborted) return onAbort();
     opts.signal?.addEventListener("abort", onAbort);
 
@@ -168,11 +175,12 @@ function transfer<T>(
       heard++;
       watch();
       if (m.kind === "progress") {
+        if (m.stage === ROOM_FILE_WRITING) writing = true;
         opts.onProgress?.(m);
         return;
       }
       if (m.kind === "failed") {
-        settle(() => reject(new RoomFilesError(m.error, m.code)));
+        settle(() => reject(failed(m.error, m.code, m)));
         return;
       }
       try {
@@ -192,7 +200,7 @@ function transfer<T>(
             `${heard} ${heard === 1 ? "message" : "messages"} heard${why ? `: ${why}` : ""}`,
         );
       }
-      settle(() => reject(new RoomFilesError("the wallet's background document closed before the transfer finished")));
+      settle(() => reject(failed("the wallet's background document closed before the transfer finished")));
     });
 
     port.postMessage(open);

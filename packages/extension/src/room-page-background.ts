@@ -42,6 +42,8 @@ import type {
   RuntimeRoomsKeysChanged,
   RuntimeRoomsPageResponse,
 } from "./bridge-protocol.js";
+import { ROOM_FILE_WRITING, uploadFailure, type UploadLeft } from "./bridge-protocol.js";
+import { shownText } from "@openvtc/pnm-core/vtc";
 import { RoomWatcher, roomWatchId, type RoomWatchKey, type RoomWatchBatch } from "@openvtc/pnm-core/rooms";
 import { PageRefusal, forwardedCode, pageFailure, type PageErrorCode } from "./page-error.js";
 import {
@@ -98,6 +100,53 @@ export interface PortLike {
   onDisconnect: { addListener(fn: () => void): void };
 }
 
+/** An upload the member agreed to. */
+interface PageUpload {
+  name: string;
+  size: number;
+  sent: number;
+  /** All of it was handed over. */
+  ended: boolean;
+  /** Its record is on its way to the room: from here on it may be there. */
+  writing: boolean;
+}
+
+/** One page transfer, as the work on it sees it (`servePort`). */
+interface PageTransfer {
+  post(m: RoomFilesPageMessage): void;
+  /** End it. `left`: what a failed upload may have left in the room. */
+  finish(m: RoomFilesPageMessage, left?: UploadLeft): void;
+  /** Whether the page is still there for it. */
+  wanted(): boolean;
+  agreed(upload: PageUpload): void;
+  opened(inner: PortLike): void;
+  heard(): void;
+}
+
+/** A transfer without a word from either end for this long, at most twice that, is
+ *  given up. Every step sends progress; as the console does (`TRANSFER_STALL_MS`). */
+export const TRANSFER_SILENCE_MS = 90_000;
+
+/** What the member is told of an upload whose page has gone. */
+function uploadNotice(name: string, came: "added" | UploadLeft): { title: string; message: string } {
+  const [title, said] =
+    came === "added"
+      ? ["File added to the room", "The page was closed, and your file is in the room."]
+      : came.unsure
+        ? [
+            "Your file may be in the room",
+            `The page was closed, and no answer came. ${came.left ? "A record that does not open may be there. " : ""}Look in the room before you add the file again.`,
+          ]
+        : came.left
+          ? [
+              "Your file does not open in the room",
+              "The page was closed, and a record that does not open may be left in the room. Add the file again from the community's portal.",
+            ]
+          : ["File not added to the room", "The page was closed before your file was in the room. Add it again from the community's portal."];
+  // The page chose the name: it stands on a line of its own.
+  return { title, message: `${said}\nFile: ${shownText(name, 80)}` };
+}
+
 export interface RoomPageBackgroundDeps {
   /** The agent that answers `origin`: the one its sign-in went through, else
    *  the active one. Omitted for a wallet surface with no page behind it. */
@@ -117,13 +166,17 @@ export interface RoomPageBackgroundDeps {
   sessionsChanged?(rows: SessionGrantRow[]): void;
   /** Open a transfer with the offscreen document (`ROOM_FILES_PORT`). */
   openTransfer(): Promise<PortLike>;
+  /** Keep the background awake until the returned function is called (`keep-awake.ts`). */
+  holdAwake(): () => void;
+  /** Tell the member something no page or window is there to say. */
+  notify(notice: { title: string; message: string }): void;
   /** The community's offers of its rooms (`room-offers-background.ts`). Absent: the portal sees none. */
   offers?: PortalOffers;
   now(): number;
   /** The room names remembered for one community under one VTA (`roomNamesKey`). Absent: none kept. */
   loadRoomNames?(vtaDid: string, hostDid: string): Promise<unknown>;
   saveRoomNames?(vtaDid: string, hostDid: string, names: Record<string, RememberedRoomName>): Promise<void>;
-  /** Timers for the watches pages hold, injectable for tests. Default `setTimeout`. */
+  /** Timers for the watches and transfers pages hold, injectable for tests. Default `setTimeout`. */
   setTimer?(fn: () => void, ms: number): unknown;
 }
 
@@ -961,53 +1014,103 @@ export class RoomPageGates {
    * Serve one page file transfer on `page`, a port from a content script at
    * `origin` (browser-attested). The offscreen document does the work; this
    * relays, gates, and holds a download's bytes until the whole file verified.
+   *
+   * The background is kept awake from the page's request until the transfer is
+   * over: a port does not keep it. When the page goes, a download stops; an
+   * upload the member agreed to is stopped where it still can be, and the
+   * member is told in a notice what became of it, for no page will say it.
    */
   servePort(page: PortLike, origin: string): void {
     let open = true;
+    let over = false;
+    let release = (): void => {};
     let inner: PortLike | undefined;
+    let upload: PageUpload | undefined;
+    /** Anything heard since the last look: a transfer that has gone silent is given up. */
+    let heard = false;
+
+    const stop = () => {
+      over = true;
+      release();
+      inner?.disconnect();
+    };
     const post = (m: RoomFilesPageMessage) => {
       if (!open) return;
       try {
         page.postMessage(m);
       } catch {
-        open = false;
-        inner?.disconnect();
+        gone();
       }
     };
-    const finish = (m: RoomFilesPageMessage) => {
-      post(m);
+    const finish = (m: RoomFilesPageMessage, left: UploadLeft = upload?.writing ? { unsure: true } : {}) => {
+      if (over) return;
+      over = true;
+      post(m.kind === "failed" ? { ...m, error: uploadFailure(m.error, left, m.code) } : m);
+      if (!open && upload) this.deps.notify(uploadNotice(upload.name, m.kind === "put" ? "added" : left));
+      stop();
       if (open) {
         open = false;
         page.disconnect();
       }
-      inner?.disconnect();
     };
-    page.onDisconnect.addListener(() => {
+    const gone = () => {
+      if (!open) return;
       open = false;
-      inner?.disconnect();
-    });
+      if (over) return;
+      if (upload && inner) inner.postMessage({ kind: "cancel" });
+      // An upload not yet under way ends in `startTransfer`.
+      else if (!putting) stop();
+    };
+    const watch = () => {
+      if (over) return;
+      if (!heard) return finish({ kind: "failed", error: "the wallet's transfer went silent", code: "walletUnavailable" });
+      heard = false;
+      (this.deps.setTimer ?? setTimeout)(watch, TRANSFER_SILENCE_MS);
+    };
+    page.onDisconnect.addListener(gone);
 
     let started = false;
-    let upload: { size: number; sent: number; ready: boolean } | undefined;
+    let putting = false;
     page.onMessage.addListener((raw: unknown) => {
+      if (over) return;
       if (!started) {
         started = true;
-        void this.startTransfer(origin, raw, post, finish, (port) => {
-          inner = port;
-        }, (u) => {
-          upload = u;
+        putting = (raw as { kind?: unknown } | null)?.kind === "put";
+        release = this.deps.holdAwake();
+        void this.startTransfer(origin, raw, {
+          post,
+          finish,
+          wanted: () => open && !over,
+          agreed: (u) => {
+            upload = u;
+          },
+          opened: (port) => {
+            inner = port;
+            heard = true;
+            watch();
+          },
+          heard: () => {
+            heard = true;
+          },
         }).catch((e: unknown) => finish({ kind: "failed", ...failedOf(e) }));
         return;
       }
       // After the open, only an upload's data and end are taken, and only once
       // the member confirmed it.
       const m = raw as { kind?: unknown; data?: unknown };
-      if (!upload?.ready || !inner) return finish({ kind: "failed", error: "send the file only after the wallet is ready", code: "invalidCall" });
+      if (!upload || !inner) return finish({ kind: "failed", error: "send the file only after the wallet is ready", code: "invalidCall" });
+      // Whole already: nothing the page sends now changes what becomes of it.
+      if (upload.ended) return;
       if (m.kind === "data" && typeof m.data === "string") {
-        upload.sent += Math.floor((m.data.length * 3) / 4);
+        const bytes = Math.floor((m.data.length * 3) / 4);
+        upload.sent += bytes;
         if (upload.sent > upload.size + 2) return finish({ kind: "failed", error: "more bytes than the file was declared to hold", code: "invalidCall" });
+        // Only what moves the upload forward is a sign of life.
+        if (bytes > 0) heard = true;
         inner.postMessage({ kind: "data", data: m.data });
       } else if (m.kind === "end") {
+        upload.ended = true;
+        heard = true;
         inner.postMessage({ kind: "end" });
       } else {
         finish({ kind: "failed", error: "a transfer takes data, then end", code: "invalidCall" });
@@ -1018,11 +1121,10 @@ export class RoomPageGates {
   private async startTransfer(
     origin: string,
     raw: unknown,
-    post: (m: RoomFilesPageMessage) => void,
-    finish: (m: RoomFilesPageMessage) => void,
-    setInner: (p: PortLike) => void,
-    setUpload: (u: { size: number; sent: number; ready: boolean }) => void,
+    t: PageTransfer,
   ): Promise<void> {
+    const { post, finish } = t;
+    let upload: PageUpload | undefined;
     const malformed = roomFilesPageOpenRefusal(raw);
     if (malformed) return finish({ kind: "failed", error: malformed, code: "invalidCall" });
     const o = raw as RoomFilesPageOpen;
@@ -1065,10 +1167,18 @@ export class RoomPageGates {
         },
       });
       if (!decision.approved) return finish({ kind: "failed", error: "the member declined to add this file", code: "declined" });
+      upload = { name: o.name, size: o.size, sent: 0, ended: false, writing: false };
+      t.agreed(upload);
     }
 
+    const closed = { kind: "failed", error: "the page closed before the transfer began", code: "aborted" } as const;
+    if (!t.wanted()) return finish(closed);
     const inner = await this.deps.openTransfer();
-    setInner(inner);
+    if (!t.wanted()) {
+      inner.disconnect();
+      return finish(closed);
+    }
+    t.opened(inner);
     // The download's pieces: held here, never posted, until the whole file has
     // verified against its author's digest (`got`). Dropped on anything else.
     const held: string[] = [];
@@ -1076,8 +1186,10 @@ export class RoomPageGates {
     let ended = false;
     inner.onMessage.addListener((raw: unknown) => {
       const m = raw as RoomFilesMessage;
+      t.heard();
       switch (m.kind) {
         case "progress":
+          if (upload && m.stage === ROOM_FILE_WRITING) upload.writing = true;
           post({ kind: "progress", stage: m.stage, ...(m.done !== undefined ? { done: m.done } : {}), ...(m.total !== undefined ? { total: m.total } : {}) });
           return;
         case "provisional":
@@ -1107,7 +1219,7 @@ export class RoomPageGates {
         case "failed":
           ended = true;
           held.length = 0;
-          finish({ kind: "failed", error: m.error, code: forwardedCode(m.code) });
+          finish({ kind: "failed", error: m.error, code: forwardedCode(m.code) }, m);
           return;
       }
     });
@@ -1130,10 +1242,7 @@ export class RoomPageGates {
             ...(o.tags !== undefined ? { tags: o.tags } : {}),
           };
     inner.postMessage(begin);
-    if (o.kind === "put") {
-      setUpload({ size: o.size, sent: 0, ready: true });
-      post({ kind: "ready" });
-    }
+    if (o.kind === "put") post({ kind: "ready" });
   }
 }
 

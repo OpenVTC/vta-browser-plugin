@@ -58,6 +58,7 @@ import {
   actAndSend,
   roomInfoAsMember,
   VersionRaceError,
+  withRecordLeft,
   writeSealedAsMember,
   opaqueRecordKey,
   putCleartextAsMember,
@@ -472,6 +473,8 @@ export async function putRoomFile(ctx: RoomFileContext, file: RoomFileInput): Pr
     );
   }
 
+  // The last moment to stop: from here on the record may be in the room.
+  check(ctx.signal);
   progress({ stage: "writing" });
   const key = opaqueRecordKey();
   let version: number;
@@ -501,11 +504,11 @@ export async function putRoomFile(ctx: RoomFileContext, file: RoomFileInput): Pr
     );
   } catch (e) {
     if (e instanceof VersionRaceError) {
-      throw new RoomFileError(
+      throw withRecordLeft(new RoomFileError(
         "versionRace",
         `${e.key} is stored at version ${e.landed} but sealed for another, so it does not open: the room kept ` +
           `moving. Put the file again.`,
-      );
+      ));
     }
     throw e;
   }

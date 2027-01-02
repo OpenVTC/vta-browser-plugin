@@ -124,6 +124,11 @@ interface Harness {
   names: Record<string, { label: string; visibility?: string }> | "fail";
   /** Each room's own profile, as the member's VTA reads it, or a failed reading. */
   profiles: Record<string, RoomProfileSummary> | "fail";
+  /** How many hold the background awake now. */
+  awake: number;
+  notices: { title: string; message: string }[];
+  /** What waits for a timer. */
+  timers: (() => void)[];
 }
 
 function harness(over: Partial<RoomPageBackgroundDeps> = {}): Harness {
@@ -147,6 +152,9 @@ function harness(over: Partial<RoomPageBackgroundDeps> = {}): Harness {
     open: [],
     names: {},
     profiles: {},
+    awake: 0,
+    notices: [],
+    timers: [],
   };
   const deps: RoomPageBackgroundDeps = {
     active: async () => ({ ok: true, vta: { vtaDid: VTA } }),
@@ -196,6 +204,12 @@ function harness(over: Partial<RoomPageBackgroundDeps> = {}): Harness {
       h.inner.push(p);
       return p;
     },
+    holdAwake: () => {
+      h.awake++;
+      return () => void h.awake--;
+    },
+    notify: (n) => void h.notices.push(n),
+    setTimer: (fn) => h.timers.push(fn),
     now: () => NOW,
     ...over,
   };
@@ -625,6 +639,150 @@ test("a declined upload is declined", async () => {
   page.receive({ kind: "put", hostDid: HOST, roomId: ROOM, name: "a", size: 1 });
   await settle();
   assert.deepEqual(page.posted, [{ kind: "failed", error: "the member declined to add this file", code: "declined" }]);
+});
+
+const PUT = { kind: "put", hostDid: HOST, roomId: ROOM, name: "terms.pdf", size: 3 };
+const DONE = { kind: "put", key: "rk", version: 4, blobRef: "zRef", size: 3, author: MEMBER };
+
+/** An upload the member agreed to and the page has handed over, and the two ports. */
+async function uploading(h: Harness) {
+  const page = new FakePort();
+  h.gates.servePort(page, PORTAL);
+  page.receive(PUT);
+  await settle();
+  page.receive({ kind: "data", data: "AAEC" });
+  page.receive({ kind: "end" });
+  return { page, inner: h.inner.at(-1)! };
+}
+
+test("the background is kept awake from a page's request until the transfer is done, has failed or is dropped", async () => {
+  const GET = { kind: "get", hostDid: HOST, roomId: ROOM, key: "k" };
+  const ends: [object, (page: FakePort, inner: FakePort) => void][] = [
+    [PUT, (_, inner) => inner.receive(DONE)],
+    [GET, (_, inner) => inner.receive({ kind: "got", file: { name: "a", size: 0 }, author: MEMBER, signed: true, version: 2 })],
+    [PUT, (_, inner) => inner.receive({ kind: "failed", error: "no" })],
+    [GET, (_, inner) => inner.disconnect()],
+    [GET, (page) => page.disconnect()],
+  ];
+  for (const [open, end] of ends) {
+    const h = await sharedHarness();
+    const page = new FakePort();
+    h.gates.servePort(page, PORTAL);
+    assert.equal(h.awake, 0, "a port that asked for nothing holds nothing");
+    page.receive(open);
+    assert.equal(h.awake, 1);
+    await settle();
+    h.inner[0]!.receive({ kind: "progress", stage: "uploading" });
+    assert.equal(h.awake, 1);
+    end(page, h.inner[0]!);
+    assert.equal(h.awake, 0);
+  }
+  const refused = await sharedHarness();
+  refused.answer = { approved: false };
+  const page = new FakePort();
+  refused.gates.servePort(page, PORTAL);
+  page.receive(PUT);
+  await settle();
+  assert.equal(refused.awake, 0);
+  assert.deepEqual(refused.notices, [], "the page is there to say it");
+});
+
+test("a member whose page is gone is told in a notice whether the upload arrived", async () => {
+  const cases: [boolean, (inner: FakePort) => void, RegExp][] = [
+    [false, (inner) => inner.receive({ kind: "failed", error: "stopped", code: "aborted" }), /^File not added/],
+    [true, (inner) => inner.receive(DONE), /^File added/],
+    [true, (inner) => inner.receive({ kind: "failed", error: "refused", code: "notAMember" }), /^File not added/],
+    [true, (inner) => inner.receive({ kind: "failed", error: "no answer", code: "timedOut", unsure: true }), /may be in the room/],
+    [true, (inner) => inner.disconnect(), /may be in the room/],
+    [true, (inner) => inner.receive({ kind: "failed", error: "refused", code: "notAMember", left: true }), /does not open in the room/],
+    [true, (inner) => inner.receive({ kind: "failed", error: "Put the file again.", code: "versionRace", left: true }), /does not open in the room/],
+    [true, (inner) => inner.receive({ kind: "failed", error: "no answer", code: "timedOut", unsure: true, left: true }), /may be in the room/],
+  ];
+  for (const [writing, end, title] of cases) {
+    const h = await sharedHarness();
+    const { page, inner } = await uploading(h);
+    if (writing) inner.receive({ kind: "progress", stage: "writing" });
+    page.disconnect();
+    assert.deepEqual(inner.posted.at(-1), { kind: "cancel" }, "stopped where it still can be");
+    assert.equal(inner.connected, true, "and its answer is waited for");
+    assert.equal(h.awake, 1);
+    assert.deepEqual(h.notices, []);
+    end(inner);
+    assert.equal(h.notices.length, 1);
+    assert.match(h.notices[0]!.title, title);
+    assert.match(h.notices[0]!.message, /\nFile: terms\.pdf$/);
+    assert.equal(h.awake, 0);
+  }
+});
+
+test("a page that closes before its upload began sends nothing, and the member is told", async () => {
+  const h = await sharedHarness();
+  const page = new FakePort();
+  h.gates.servePort(page, PORTAL);
+  page.receive(PUT);
+  page.disconnect();
+  await settle();
+  assert.equal(h.inner.length, 0);
+  assert.match(h.notices[0]!.title, /^File not added/);
+  assert.equal(h.awake, 0);
+});
+
+test("the page is told when an upload may have arrived all the same", async () => {
+  for (const [writing, may] of [[true, true], [false, false]]) {
+    const h = await sharedHarness();
+    const { page, inner } = await uploading(h);
+    if (writing) inner.receive({ kind: "progress", stage: "writing" });
+    inner.disconnect();
+    const last = page.posted.at(-1) as { kind: string; error: string };
+    assert.equal(last.kind, "failed");
+    assert.equal(/may be in the room all the same/.test(last.error), may);
+    assert.deepEqual(h.notices, []);
+  }
+});
+
+test("the page is told of a record that does not open and may be left, unless the error says so", async () => {
+  for (const [failed, said] of [
+    [{ error: "refused", code: "notAMember", left: true }, "refused. A record that does not open may be left in the room."],
+    [{ error: "It does not open. Put the file again.", code: "versionRace", left: true }, "It does not open. Put the file again."],
+  ] as const) {
+    const h = await sharedHarness();
+    const { page, inner } = await uploading(h);
+    inner.receive({ kind: "progress", stage: "writing" });
+    inner.receive({ kind: "failed", ...failed });
+    assert.deepEqual(page.posted.at(-1), { kind: "failed", error: said, code: failed.code });
+  }
+});
+
+test("a page that sends nothing that moves its upload forward does not keep it open", async () => {
+  for (const ended of [false, true]) {
+    const h = await sharedHarness();
+    const page = new FakePort();
+    h.gates.servePort(page, PORTAL);
+    page.receive(PUT);
+    await settle();
+    if (ended) {
+      page.receive({ kind: "data", data: "AAEC" });
+      page.receive({ kind: "end" });
+      h.timers.shift()!();
+    }
+    assert.equal(h.awake, 1);
+    page.receive({ kind: "data", data: ended ? "AAEC" : "" });
+    h.timers.shift()!();
+    assert.equal(h.awake, 0);
+    assert.match((page.posted.at(-1) as { error: string }).error, /went silent/);
+  }
+});
+
+test("a transfer that goes silent is given up, and the background let go", async () => {
+  const h = await sharedHarness();
+  const { page, inner } = await uploading(h);
+  inner.receive({ kind: "progress", stage: "writing" });
+  h.timers.shift()!();
+  assert.equal(h.awake, 1, "something was heard since");
+  h.timers.shift()!();
+  assert.match((page.posted.at(-1) as { error: string }).error, /went silent.*may be in the room/);
+  assert.equal(inner.connected, false);
+  assert.equal(h.awake, 0);
 });
 
 // ── What a record looks like to a page ──────────────────────────────────────

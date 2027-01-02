@@ -4303,8 +4303,10 @@ export type RoomFilesOpen =
       expectedVersion?: number;
     });
 
-/** console → offscreen, after a `put` open: the file, in order, then `end`. */
-export type RoomFilesUpload = { kind: "data"; data: string /* base64url */ } | { kind: "end" };
+/** console → offscreen, after a `put` open: the file, in order, then `end`.
+ *  `cancel` stops it where it still can be, and is answered like any transfer, with
+ *  what became of the file. A closed port stops it too, but nobody learns that. */
+export type RoomFilesUpload = { kind: "data"; data: string /* base64url */ } | { kind: "end" } | { kind: "cancel" };
 
 /** offscreen → console. */
 export type RoomFilesMessage =
@@ -4332,7 +4334,27 @@ export type RoomFilesMessage =
   | { kind: "named"; key: string; version: number; author: string }
   /** A record's new standing, as the host recorded it. */
   | { kind: "curated"; key: string; version: number; status: "active" | "deprecated" | "retracted"; pinned?: boolean }
-  | { kind: "failed"; error: string; code?: string };
+  | ({ kind: "failed"; error: string; code?: string } & UploadLeft);
+
+/** What a failed upload may have left in the room. `unsure`: its record was on the
+ *  way, and may be there. `left`: a record was stored that does not open. */
+export interface UploadLeft {
+  unsure?: true;
+  left?: true;
+}
+
+/** The stage of an upload from which on its record may be in the room. */
+export const ROOM_FILE_WRITING = "writing";
+
+/** An upload's `error`, and what it may have left in the room. */
+export function uploadFailure(error: string, { unsure, left }: UploadLeft, code?: string): string {
+  const more = [
+    // That error says so itself.
+    ...(left && code !== "versionRace" ? ["A record that does not open may be left in the room."] : []),
+    ...(unsure ? ["The file may be in the room all the same: look there before you add it again."] : []),
+  ];
+  return more.length === 0 ? error : `${error}${/[.!?]$/.test(error) ? "" : "."} ${more.join(" ")}`;
+}
 
 // ── A community's offers of its rooms ───────────────────────────────────────
 //

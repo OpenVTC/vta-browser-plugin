@@ -389,6 +389,21 @@ export class VersionRaceError extends Error {
   }
 }
 
+const LEFT = "recordLeft";
+
+/** `e`, saying that a record which does not open may be left in the room. */
+export function withRecordLeft(e: unknown): Error {
+  const error = e instanceof Error ? e : new Error(String(e));
+  return Object.defineProperty(error, LEFT, { value: true });
+}
+
+/** Whether the write that failed with `e` may have left a record in the room that
+ *  does not open: the host had stored one before, at another version than it was
+ *  sealed for. */
+export function recordLeftBy(e: unknown): boolean {
+  return (e as { [LEFT]?: unknown } | null | undefined)?.[LEFT] === true;
+}
+
 /**
  * Have the VTA sign `body` as the member and seal it, and put it as the member,
  * re-sealing at the version the host assigned whenever that is not the one
@@ -402,7 +417,8 @@ export class VersionRaceError extends Error {
  * The record's associated data and its signed body both name the version, and
  * the host assigns it from a room-wide counter, so the version is predicted
  * from the room's head and a miss is corrected by a rewrite — over exactly the
- * version that landed, never blind.
+ * version that landed, never blind. A failure after such a miss says so
+ * ({@link recordLeftBy}).
  */
 export async function writeSealedAsMember(
   room: PersonaRoom,
@@ -417,28 +433,33 @@ export async function writeSealedAsMember(
   let intended = (await roomHeadVersionAsMember(room)) + 1;
   let expected = opts.replaces ?? 0;
   let landed = 0;
-  for (let attempt = 0; attempt < SEALED_WRITE_ATTEMPTS; attempt++) {
-    const sealed = await roomsKeysSealAsPrincipal(room.vta.sender, vta, {
-      roomId: room.roomId,
-      key: body.key,
-      version: intended,
-      body: wireBody({ ...body, version: intended }),
-    });
-    const payload: Record<string, unknown> = {
-      roomId: room.roomId,
-      key: body.key,
-      sealed,
-      expectedVersion: expected,
-      ...(blobRef !== undefined ? { blobs: [blobRef] } : {}),
-    };
-    const put = (await actAndSend<RoomsRecordsPutResponsePayload>(room, RECORDS_PUT, RECORDS_PUT_RESPONSE, payload))
-      .reply;
-    landed = put.version;
-    if (landed === intended) return landed;
-    expected = landed;
-    intended = landed + 1;
+  try {
+    for (let attempt = 0; attempt < SEALED_WRITE_ATTEMPTS; attempt++) {
+      const sealed = await roomsKeysSealAsPrincipal(room.vta.sender, vta, {
+        roomId: room.roomId,
+        key: body.key,
+        version: intended,
+        body: wireBody({ ...body, version: intended }),
+      });
+      const payload: Record<string, unknown> = {
+        roomId: room.roomId,
+        key: body.key,
+        sealed,
+        expectedVersion: expected,
+        ...(blobRef !== undefined ? { blobs: [blobRef] } : {}),
+      };
+      const put = (await actAndSend<RoomsRecordsPutResponsePayload>(room, RECORDS_PUT, RECORDS_PUT_RESPONSE, payload))
+        .reply;
+      landed = put.version;
+      if (landed === intended) return landed;
+      expected = landed;
+      intended = landed + 1;
+    }
+    throw new VersionRaceError(body.key, landed);
+  } catch (e) {
+    // An attempt before this one is stored, and does not open.
+    throw landed === 0 ? e : withRecordLeft(e);
   }
-  throw new VersionRaceError(body.key, landed);
 }
 
 /**
