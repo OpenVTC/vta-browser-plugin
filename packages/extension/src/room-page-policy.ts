@@ -42,8 +42,8 @@
 
 import { displayText } from "./prompt-text.js";
 import type { RoomsPageOp, RoomFilesPageOpen } from "./bridge-protocol.js";
-import { MAX_DID_CHARS } from "@openvtc/pnm-core/vtc";
 import { reactionValue } from "@openvtc/pnm-core/rooms";
+import { hasDidCharacters } from "@openvtc/pnm-core/vtc";
 
 /** How long a share lasts before the member is asked again. */
 export const ROOM_GRANT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -388,7 +388,7 @@ const MAX_MEDIA_TYPE = 255;
 const chars = (s: string) => [...s].length;
 
 function did(v: unknown, what: string): string | null {
-  return typeof v === "string" && v.startsWith("did:") && v.length <= MAX_DID_CHARS ? null : `${what} must be a DID`;
+  return hasDidCharacters(v) ? null : `${what} must be a DID`;
 }
 
 function text(v: unknown, what: string, max: number, required = false): string | null {

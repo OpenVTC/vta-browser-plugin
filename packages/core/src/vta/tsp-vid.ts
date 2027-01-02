@@ -17,11 +17,11 @@
 // under `authentication` (operational), so a fallback would verify TSP frames
 // against the wrong key.
 
-import { base58 } from "@scure/base";
 
 import { resolveLocalDidDocumentAgain } from "../did/resolve-again.js";
 import { ED25519, publicKeyOf, selectKey } from "../did/vm-key.js";
 import { keyAgreementOf, resolveDidDocument, resolveKeyAgreement } from "../didcomm/index.js";
+import { base58btcDecode } from "../trust-tasks/canonical.js";
 import { base64urlToBytes } from "../util/base64url.js";
 import { VtaClientError } from "./errors.js";
 import type { TspRemoteEndpoint } from "./tsp-channel.js";
@@ -47,7 +47,7 @@ export function rawFromMultikey(multibase: string): { codec: number; key: Uint8A
   if (!multibase.startsWith("z")) {
     throw new VtaClientError("e.client.parse", `tsp-vid: not a base58btc Multikey: ${multibase}`);
   }
-  const decoded = base58.decode(multibase.slice(1));
+  const decoded = base58btcDecode(multibase.slice(1));
   const { value: codec, length } = decodeVarint(decoded);
   return { codec, key: decoded.slice(length) };
 }

@@ -51,6 +51,7 @@ import {
   publishedStateOf,
   resolveCommunityDocument,
   selectSignInServices,
+  shownName,
   verifiedValuesOf,
   verifyDomainLinkage,
   type DirectoryCard,
@@ -201,6 +202,16 @@ function cardPresentRefusalWords(e: unknown, community: string): Error {
   return new PageRefusal(said[local] ?? `${community} didn't add the credential to your card (${e.code}).`, trustTaskLocalCode(e.code) ?? "unclassified");
 }
 
+/** That no credential is held for `ask`. The type and the fields' labels are the community's words, quoted as names. */
+export function notHeldWords(ask: { credentialType: string; issuers?: readonly string[]; fields: readonly { label: string }[] }, name: string): string {
+  const quoted = (s: string) => `“${shownName(s) || "(no name)"}”`;
+  const type = quoted(ask.credentialType);
+  const fields = ask.fields.map((f) => quoted(f.label)).join(", ");
+  return ask.issuers
+    ? `Your wallet holds no ${type} from an issuer ${name} accepts for ${fields}.`
+    : `Your wallet holds no ${type} to verify ${fields} with.`;
+}
+
 /** Run one directory operation. Throws with a message fit for the page. */
 export async function runDirectoryPageOp(
   deps: DirectoryPageDeps,
@@ -288,9 +299,7 @@ export async function runDirectoryPageOp(
       candidates,
       ...(candidates.length === 0
         ? {
-            notHeld: ask.issuers
-              ? `Your wallet holds no ${ask.credentialType} from an issuer ${name} accepts for ${ask.fields.map((f) => f.label).join(", ")}.`
-              : `Your wallet holds no ${ask.credentialType} to verify ${ask.fields.map((f) => f.label).join(", ")} with.`,
+            notHeld: notHeldWords(ask, name),
           }
         : {}),
     };

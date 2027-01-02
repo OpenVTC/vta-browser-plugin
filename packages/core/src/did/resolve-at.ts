@@ -18,15 +18,16 @@ import {
   guardScidHost,
   guardWebvhHost,
 } from "./egress-guard.js";
-import { isDidResolutionError, resolveDidPreferRemote } from "./remote-resolver.js";
+import { isDidResolutionError, resolveDidPreferRemote, saysDeactivated } from "./remote-resolver.js";
 
 /**
  * Resolve `did` as it stood at `at` (an RFC 3339 date-time).
  *
  * - a `DID document` — the one in force at `at`;
  * - `null` — the DID's history says no document existed then: `at` precedes
- *   its first entry (`E_DID_VERSION_NOT_FOUND`). The log verified, so this is
- *   an answer about the DID, not a failure to resolve it;
+ *   its first entry (`E_DID_VERSION_NOT_FOUND`), or the DID was deactivated
+ *   by then. The log verified, so this is an answer about the DID, not a
+ *   failure to resolve it;
  * - `undefined` — the method keeps no history (`did:key`, `did:peer`, whose
  *   document never changes, and any other method), so there is nothing to
  *   resolve as of a time.
@@ -42,7 +43,12 @@ export interface ResolveDidDocumentAtOptions {
    *  (`vta/dids/resolve` with `versionTime`, see `remote-resolver.ts`) where one
    *  is registered, else `@openvtc/vti-didcomm-js`'s `resolve`. The host guard
    *  runs first either way. */
-  resolve?: (did: string, options: { versionTime: string }) => Promise<{ didDocument?: unknown }>;
+  resolve?: (did: string, options: { versionTime: string }) => Promise<Resolution>;
+}
+
+interface Resolution {
+  didDocument?: unknown;
+  didDocumentMetadata?: unknown;
 }
 
 /** Resolve `did` as it stood at `at`. See {@link DidDocumentAt} for the three answers. */
@@ -60,11 +66,15 @@ export async function resolveDidDocumentAt(
   } else {
     return undefined;
   }
+  let local = false;
   const resolve =
     opts.resolve ??
     ((d: string, o: { versionTime: string }) =>
-      resolveDidPreferRemote(d, o, () => vtiResolve(d, o)) as Promise<{ didDocument?: unknown }>);
-  let resolution: { didDocument?: unknown };
+      resolveDidPreferRemote(d, o, () => {
+        local = true;
+        return vtiResolve(d, o);
+      }) as Promise<Resolution>);
+  let resolution: Resolution;
   try {
     resolution = await resolve(did, { versionTime: at });
   } catch (e) {
@@ -78,7 +88,63 @@ export async function resolveDidDocumentAt(
   if (typeof doc !== "object" || doc === null || Array.isArray(doc)) {
     throw new Error(`could not resolve the DID document of ${did} as of ${at}`);
   }
+  if (saysDeactivated(resolution.didDocumentMetadata)) {
+    // Asked of the resolver that gave this answer, never of the other one:
+    // they may answer differently for a deactivated DID.
+    const again =
+      opts.resolve ??
+      ((d: string, o: { versionTime: string }) =>
+        (local
+          ? vtiResolve(d, o)
+          : resolveDidPreferRemote(d, o, async () => {
+              throw new Error(`the agent that resolved ${d} did not answer again`);
+            })) as Promise<Resolution>);
+    if (await wasDeactivatedBy(did, at, resolution, again)) return null;
+  }
   return doc as Record<string, unknown>;
+}
+
+/**
+ * Whether `did`, which is deactivated by now, was so at `at` already. The
+ * metadata of every version says `deactivated`, not since when. But nothing
+ * follows a deactivation, so it is the last version: `did` was deactivated at
+ * `at` exactly when the version of then (`then`) is the version of now.
+ * `resolve` is the resolver that gave `then`.
+ * @throws when the answers do not name their versions, or the one of now comes
+ *   from a copy of the log without the deactivation
+ */
+async function wasDeactivatedBy(
+  did: string,
+  at: string,
+  then: Resolution,
+  resolve: NonNullable<ResolveDidDocumentAtOptions["resolve"]>,
+): Promise<boolean> {
+  // Never earlier than `at`, so that a clock running behind cannot pick an
+  // earlier version than the one in hand.
+  const now = new Date(Math.max(Date.now(), Date.parse(at))).toISOString();
+  let last: Resolution;
+  try {
+    last = await resolve(did, { versionTime: now });
+  } catch (e) {
+    // A resolver that gives a deactivated DID no document as of now, and gave
+    // one as of `at`, has said that it was deactivated in between.
+    if (isDidVersionNotFound(e)) return false;
+    throw e;
+  }
+  if (!saysDeactivated(last.didDocumentMetadata)) {
+    throw new Error(`${did} is deactivated, and its resolution as of ${now} does not say so`);
+  }
+  const a = versionIdOf(then);
+  const b = versionIdOf(last);
+  if (a === undefined || b === undefined) {
+    throw new Error(`${did} is deactivated, and its resolution as of ${at} does not say which version it is`);
+  }
+  return a === b;
+}
+
+function versionIdOf(r: Resolution): string | undefined {
+  const id = (r.didDocumentMetadata as { versionId?: unknown } | null | undefined)?.versionId;
+  return typeof id === "string" && id !== "" ? id : undefined;
 }
 
 /**

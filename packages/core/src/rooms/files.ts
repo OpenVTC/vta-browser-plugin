@@ -41,8 +41,9 @@
 // references (it travels inside a sealed record body), so no generated task
 // module re-exports it. Type-only, so nothing of the prebuilt modules loads.
 import type { FileManifest } from "../specs/_shared/components.js";
-import { base64url, multibase } from "@openvtc/vti-didcomm-js";
+import { base64url } from "@openvtc/vti-didcomm-js";
 
+import { base58btcDecode } from "../trust-tasks/canonical.js";
 import type { TrustTaskSender } from "../vta/channel.js";
 import { buildTrustTask } from "../vta/trust-task.js";
 import type { RoomsCaller } from "./index.js";
@@ -216,7 +217,7 @@ export async function roomsKeysFileKey(
 
 function decodeDigest(digest: string): Uint8Array | undefined {
   try {
-    if (digest.startsWith("z")) return multibase.base58btcDecode(digest.slice(1));
+    if (digest.startsWith("z")) return base58btcDecode(digest.slice(1));
     if (digest.startsWith("u")) return base64url.decode(digest.slice(1));
   } catch {
     return undefined;

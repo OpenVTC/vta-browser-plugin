@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 
 import { generateSigningIdentity } from "../dist/siop/index.js";
 import { signTrustTask, verifyTrustTaskProof } from "../dist/trust-tasks/index.js";
+import { base58btcDecode } from "../dist/trust-tasks/canonical.js";
 import { verifyTrustTaskReply } from "../dist/vta/trust-task.js";
 import { ML_DSA_65, effectiveCryptoPosture, isMlDsa, selectKey } from "../dist/did/index.js";
 import { assertSignedByCommunity } from "../dist/vtc/index.js";
@@ -156,6 +157,93 @@ test("a pq signer's reply without its ML-DSA proof is refused (VTI-KEY-222)", as
   const pqOnly = reply("ed25519MlDsa65");
   pqOnly.proof = [pqOnly.proof[1]];
   await assert.rejects(verifyTrustTaskReply(pqOnly, VTA, res()), /Ed25519 authentication key/);
+});
+
+test("up to 64 listed keys of a pq signer are read, repeated ones included", async () => {
+  const check = (change) => {
+    const doc = declaring("pq");
+    change(doc);
+    return verifyTrustTaskProof(reply("ed25519MlDsa65"), { expectedProofPurpose: "authentication", ...resolverOf({ [VTA]: doc }) });
+  };
+  const again = (n, id) => (d) => d.authentication.push(...Array(n).fill(`${VTA}${id}`));
+  const [short, long] = [declaring("pq").authentication.length, 1];
+  assert.equal((await check(again(64 - short, "#key-0"))).verified, true);
+  assert.match((await check(again(65 - short, "#key-0"))).reason, /lists more than 64 authentication keys/);
+  assert.equal((await check(again(8 - long, "#key-65"))).verified, true);
+  assert.match((await check(again(9 - long, "#key-65"))).reason, /more than 8 authentication keys of over 200/);
+
+  const others = (n) => Array.from({ length: n }, (_, i) => ({ id: `${VTA}#x${i}`, type: "Multikey", controller: "did:web:other.example" }));
+  assert.equal((await check((d) => d.authentication.push(...others(62)))).verified, true);
+  const r = await check((d) => d.authentication.push(...others(63)));
+  assert.equal(r.verified, false);
+  assert.match(r.reason, /lists more than 64 authentication keys/);
+});
+
+test("up to 8 long keys of a relationship are read", async () => {
+  const check = async (relationship, n, characters) => {
+    const doc = declaring("pq");
+    const isLong = (e) => (typeof e === "string" ? doc.verificationMethod.find((m) => m.id === e || m.id === `${VTA}${e}` || `${VTA}${m.id}` === e) : e)?.publicKeyMultibase?.length > 200;
+    doc[relationship] ??= [];
+    const has = doc[relationship].filter(isLong).length;
+    const controller = "did:web:other.example";
+    doc[relationship].push(...Array.from({ length: n - (characters > 200 ? has : 0) }, (_, i) => ({ id: `${VTA}#x${i}`, type: "Multikey", controller, publicKeyMultibase: "z".padEnd(characters, "2") })));
+    return verifyTrustTaskProof(reply("ed25519MlDsa65"), { expectedProofPurpose: "authentication", ...resolverOf({ [VTA]: doc }) });
+  };
+  for (const relationship of ["authentication", "keyAgreement"]) {
+    assert.equal((await check(relationship, 8, 201)).verified, true);
+    const r = await check(relationship, 9, 201);
+    assert.equal(r.verified, false);
+    assert.match(r.reason, new RegExp(`more than 8 ${relationship} keys of over 200 characters`));
+    assert.equal((await check(relationship, 50, 200)).verified, true);
+  }
+});
+
+test("a key text of more than 4,096 characters leaves the posture as it is", () => {
+  const doc = declaring("pq");
+  for (const relationship of ["keyAgreement", "assertionMethod", "authentication"]) {
+    const extra = (i) => ({ id: `${VTA}#${relationship}${i}`, type: "Multikey", controller: VTA, publicKeyMultibase: "z".padEnd(8_192, "2") });
+    doc[relationship] = [...(doc[relationship] ?? doc.authentication), extra(0)];
+  }
+  assert.equal(effectiveCryptoPosture(doc), "pq");
+});
+
+test("a proofValue longer than its suite's signature is refused before anything is resolved", async () => {
+  for (const [i, limit] of [[0, 89], [1, 4522]]) {
+    const at = async (length) => {
+      const doc = reply("ed25519MlDsa65");
+      doc.proof[i].proofValue = doc.proof[i].proofValue[0].padEnd(length, "2");
+      const r = resolverOf({ [VTA]: F.didDocuments.hybrid });
+      return { ...(await verifyTrustTaskProof(doc, { expectedProofPurpose: "authentication", ...r })), asked: r.asked.length };
+    };
+    assert.doesNotMatch((await at(limit)).reason, /too long/);
+    for (const length of [limit + 1, 1_000_000]) {
+      const r = await at(length);
+      assert.match(r.reason, /proofValue is too long/);
+      assert.equal(r.asked, 0);
+    }
+  }
+});
+
+test("base58btcDecode reads up to 8,192 characters", () => {
+  assert.doesNotThrow(() => base58btcDecode("z".repeat(8192)));
+  assert.throws(() => base58btcDecode("z".repeat(8193)), /more than 8192/);
+});
+
+test("a refused signer's DID is not resolved", async () => {
+  const r = resolverOf({ [VTA]: F.didDocuments.hybrid });
+  const asked = [];
+  const refuseSigner = (did) => (asked.push(did), "not known here");
+  const result = await verifyTrustTaskProof(reply("ed25519MlDsa65"), { ...r, refuseSigner });
+  assert.deepEqual([result.verified, result.signer, result.reason], [false, VTA, "not known here"]);
+  assert.deepEqual([asked, r.asked], [[VTA], []]);
+});
+
+test("a pq signer's multikey of more than 4,096 characters is refused", async () => {
+  const doc = declaring("pq");
+  doc.authentication.push({ id: `${VTA}#long`, type: "Multikey", controller: VTA, publicKeyMultibase: "z".repeat(4097) });
+  const r = await verifyTrustTaskProof(reply("ed25519MlDsa65"), { expectedProofPurpose: "authentication", ...resolverOf({ [VTA]: doc }) });
+  assert.equal(r.verified, false);
+  assert.match(r.reason, /multikey too long/);
 });
 
 test("a pq signer whose ML-DSA authentication method cannot be read is refused, not read as classical", async () => {

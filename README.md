@@ -373,7 +373,8 @@ those DIDs itself when it does not have to (SEC-4045):
   reply; the VTA returns the document rather than the did:webvh log or did:webs
   key event stream, so the log walk happens at the VTA, and the wallet checks
   what it can offline — the document's `id` is the DID asked for, and a
-  did:webvh's `scid` matches the DID (`did/remote-resolver.ts`). `did:key` /
+  did:webvh's `scid` matches the DID (`did/remote-resolver.ts`). A DID the VTA
+  reports as deactivated has no document. `did:key` /
   `did:peer` are self-certifying and resolve locally; a `did:scid` DID URL
   (`?src=`) resolves locally, guarded, because the task takes no DID URLs.
   `resolutionFailed` and `rateLimited` are retried with backoff and then

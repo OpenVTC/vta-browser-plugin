@@ -29,7 +29,7 @@
 // Written against injected dependencies, not `chrome.*`, so the gates are
 // tested as they run.
 
-import { MAX_DID_CHARS, isForgeHost, isForgeId } from "@openvtc/pnm-core/vtc";
+import { hasDidCharacters, isForgeHost, isForgeId } from "@openvtc/pnm-core/vtc";
 
 import type {
   GitPageOp,
@@ -89,10 +89,6 @@ export interface GitPageDeps {
   now(): number;
 }
 
-function isDid(v: unknown): v is string {
-  return typeof v === "string" && v.startsWith("did:") && v.length <= MAX_DID_CHARS;
-}
-
 /** Why `raw` is not a call this channel serves, or `null`. Members other than
  *  those named are refused, so nothing extra reaches the work. */
 export function gitPageParamsRefusal(raw: unknown): string | null {
@@ -108,10 +104,10 @@ export function gitPageParamsRefusal(raw: unknown): string | null {
   for (const k of Object.keys(p)) {
     if (!allowed.includes(k)) return `${p.op} takes no \`${k}\``;
   }
-  if (!isDid(p.hostDid)) return "hostDid must be a DID";
+  if (!hasDidCharacters(p.hostDid)) return "hostDid must be a DID";
   if (!isForgeHost(p.forge)) return "forge must be a forge host, such as github.com";
   if (p.accountId !== undefined && !isForgeId(p.accountId)) return "accountId must be a forge account id";
-  if (p.member !== undefined && !isDid(p.member)) return "member must be a DID";
+  if (p.member !== undefined && !hasDidCharacters(p.member)) return "member must be a DID";
   return null;
 }
 

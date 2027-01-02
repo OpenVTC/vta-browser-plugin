@@ -83,7 +83,8 @@ export const DID_RESOLUTION_FAILED = "E_DID_RESOLUTION";
 
 /**
  * Why the VTA could not resolve a DID: the task's own error codes, plus
- * `inconsistent` for an answer this wallet's own checks refused.
+ * `inconsistent` for an answer this wallet's own checks refused and
+ * `deactivated` for a DID that has no document any more.
  */
 export type DidResolutionReason =
   | "invalidDid"
@@ -91,7 +92,8 @@ export type DidResolutionReason =
   | "notFound"
   | "resolutionFailed"
   | "rateLimited"
-  | "inconsistent";
+  | "inconsistent"
+  | "deactivated";
 
 /** A failed resolution at the VTA. Match on `code` and `reason`, never the message. */
 export class DidResolutionError extends Error {
@@ -230,10 +232,31 @@ export function setRemoteRetryPolicy(p: Partial<RemoteRetryPolicy> | undefined):
 }
 
 /**
- * The checks the wallet can make on a VTA's answer without the method's log.
- * @throws {DidResolutionError} `inconsistent`
+ * Whether resolution metadata says the DID is deactivated. DID Core requires
+ * `deactivated: true` of a deactivated DID, as `vta/dids/resolve` does (rule
+ * 2), and lets any other DID leave it out or say `false`. Any other value is
+ * neither, and is read as deactivated.
  */
-export function checkRemoteResolution(did: string, res: DidResolutionResult): DidResolutionResult {
+export function saysDeactivated(metadata: unknown): boolean {
+  const said = (metadata as { deactivated?: unknown } | null | undefined)?.deactivated;
+  return said !== undefined && said !== false;
+}
+
+/**
+ * The checks the wallet can make on a VTA's answer without the method's log.
+ *
+ * The VTA answers a deactivated DID with its last document and `deactivated:
+ * true`. Such a DID has no document now, as the local resolver says by
+ * failing, so that answer is refused. Asked for an earlier version
+ * (`opts`), the answer stands: that version may be from before the
+ * deactivation, which the caller has to find out (`resolve-at.ts`).
+ * @throws {DidResolutionError} `inconsistent`, `deactivated`
+ */
+export function checkRemoteResolution(
+  did: string,
+  res: DidResolutionResult,
+  opts: RemoteResolveOptions = {},
+): DidResolutionResult {
   const bad = (why: string) =>
     new DidResolutionError(`the agent's resolution of ${did} was refused: ${why}`, "inconsistent", {
       retryable: false,
@@ -248,6 +271,10 @@ export function checkRemoteResolution(did: string, res: DidResolutionResult): Di
     if (scid !== undefined && scid !== did.split(":")[2]) {
       throw bad("the metadata's SCID is not the one the DID carries");
     }
+  }
+  const current = opts.versionTime === undefined && opts.versionId === undefined;
+  if (current && saysDeactivated(res.didDocumentMetadata)) {
+    throw new DidResolutionError(`${did} is deactivated`, "deactivated", { retryable: false });
   }
   return res;
 }
@@ -268,7 +295,7 @@ export async function resolveDidPreferRemote<T>(
   const p = policy;
   for (let attempt = 0; ; attempt++) {
     try {
-      return checkRemoteResolution(did, await resolver(did, opts));
+      return checkRemoteResolution(did, await resolver(did, opts), opts);
     } catch (e) {
       if (isUnavailable(e)) return local();
       if (!isDidResolutionError(e)) throw e;

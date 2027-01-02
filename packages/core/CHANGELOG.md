@@ -14,10 +14,28 @@ For history before this file, see `git log` on `packages/core`.
   (`putRoomFile`). The signal was last looked at before the last chunk.
 - **A sealed write that fails after the host stored it at another version says so**
   (`recordLeftBy`): a record that does not open may be left in the room.
+- **The wallet no longer loses track of a vote** (extension 0.3.1; 0.3.0 has the
+  fault). The browser could stop the wallet during the pause before a vote is
+  sent, or before its answer, when the window was closed. The next window then
+  showed an empty ballot, and another vote could replace the first without a
+  word. The wallet now keeps running until the vote is answered, and notes it
+  before it is sent: where no answer came, the next window says that a vote may
+  be in the ballot box. The note ends a day after voting closed. One vote at a
+  time is sent in an election.
+- **A refused cast says whom to ask** (`castRefusalWords`), and a lost answer no
+  longer says that voting again sends the same cast (`postCast`): it sends a new one.
 - **A TSP reply settles the request it answers when several wait.** While one
   frame was being opened, another could settle a request or a request could run
   out of time; the first frame then took the wrong request off the list, or was
   never offered to the one it answers. That request ended in a timeout.
+- **The listed keys are counted first.** A signer that declares the `pq` posture
+  and lists more than 64 keys under a relationship, or more than 8 of over 200
+  characters, is refused before any is read. One listed twice counts twice. A
+  key has up to 4,096 characters.
+- **A request for consent or step-up by a signer the wallet is not enrolled with
+  is refused before its DID is resolved.** `verifyTrustTaskProof` takes
+  `refuseSigner` for this. A `proofValue` longer than its suite's signature is
+  refused before it is read, and `base58btcDecode` reads up to 8,192 characters.
 - **Deleting a context is waited for up to 60 seconds** (`contextDelete`,
   `CONTEXT_DELETE_TIMEOUT_MS`). The agent first asks the hosts of the context's
   DIDs to take them down, which alone may take 20 seconds; the wallet then
