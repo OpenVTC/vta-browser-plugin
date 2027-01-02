@@ -14,11 +14,14 @@ import {
   portalPageUrl,
   portalUrlOf,
   presentWords,
+  secrecyWords,
+  stateWords,
 } from "../src/manager/notification-words.ts";
 
 test("vti_ntf_012: an election is a kind this wallet knows; anything else is shown by its own name only", () => {
   assert.deepEqual(kindWords("election"), { label: "Election", known: true });
-  assert.deepEqual(kindWords("org.example:meetingInvite"), { label: "org.example:meetingInvite", known: false });
+  assert.equal(kindWords("constructor").known, false);
+  assert.deepEqual(kindWords("org.example:meetingInvite"), { label: "Notification", known: false });
   assert.match(UNKNOWN_KIND_NOTE, /will not open it/);
 });
 
@@ -80,4 +83,14 @@ test("the member portal is the first https SignInPortal the community publishes"
   assert.equal(portalUrlOf({ service: [] }), null);
   assert.equal(portalUrlOf(null), null);
   assert.equal(portalPageUrl("https://c.example/members/", "#/events/polls/p1"), "https://c.example/members/#/events/polls/p1");
+});
+
+test("an election's state, secrecy and period are said in the wallet's words, and anything else is unknown", () => {
+  for (const s of ["registered", "registration", "voting", "closed", "tallied", "cancelled"]) assert.doesNotMatch(stateWords(s), /unknown/, s);
+  for (const s of ["open", "sealed", "talliedEncrypted"]) assert.doesNotMatch(secrecyWords(s), /unknown/, s);
+  for (const s of ["voting. Your vote is counted", "constructor", "", "Voting"]) {
+    assert.equal(stateWords(s), "state unknown");
+    assert.equal(secrecyWords(s), "how its ballots are kept is unknown");
+    if (s) assert.equal(periodWords(undefined, s), "until a time that cannot be read");
+  }
 });

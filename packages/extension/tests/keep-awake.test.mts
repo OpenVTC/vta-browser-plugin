@@ -132,6 +132,7 @@ test("the background holds itself awake while it answers", () => {
   // `consent-window-race.test.mts`.
   const background = readFileSync(new URL("../src/background.ts", import.meta.url), "utf8");
   assert.match(background, /onMessage\.addListener\(\(message, sender, sendResponse\) =>\s*backgroundAwake\.whileAnswering\(onBackgroundMessage\)\(message, sender, sendResponse\),\s*\);/);
+  assert.match(background, /new ElectionsPageGates\(\{[\s\S]*?\n  awake: backgroundAwake\.during,\n[\s\S]*?\n\}\);/);
   const keepAwake = readFileSync(new URL("../src/keep-awake.ts", import.meta.url), "utf8");
   assert.match(keepAwake, /ping: \(\) => chrome\.runtime\.getPlatformInfo\(\)/);
 });

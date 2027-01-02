@@ -9,7 +9,7 @@
 // Free of relative imports so it is tested in plain Node.
 
 /** The kinds this wallet can open. Everything else is held, listed and dismissed. */
-export const KNOWN_KINDS: Record<string, string> = {
+const KNOWN_KINDS = new Map(Object.entries({
   election: "Election",
   event: "Event",
   findTime: "A request to find a time",
@@ -17,7 +17,7 @@ export const KNOWN_KINDS: Record<string, string> = {
   eventFeedback: "Feedback form",
   bookingHost: "Invitation to host a booking page",
   eventSpeaker: "Request to speak",
-};
+}));
 
 /**
  * Where a held notification of the events programme is opened (VTI-NTF-064 –
@@ -89,13 +89,37 @@ export function portalPageUrl(portalUrl: string, route: string): string {
 
 /** The kind as the member reads it, and whether this wallet knows it. */
 export function kindWords(kind: string): { label: string; known: boolean } {
-  const known = KNOWN_KINDS[kind];
-  return known ? { label: known, known: true } : { label: kind, known: false };
+  const known = KNOWN_KINDS.get(kind);
+  return known ? { label: known, known: true } : { label: "Notification", known: false };
 }
 
 function day(iso: string): string {
   const t = Date.parse(iso);
-  return Number.isNaN(t) ? iso : new Date(t).toUTCString().replace(/:\d\d GMT$/, " UTC");
+  return Number.isNaN(t) ? "a time that cannot be read" : new Date(t).toUTCString().replace(/:\d\d GMT$/, " UTC");
+}
+
+const STATES = new Map([
+  ["registered", "not open yet"],
+  ["registration", "tickets are being issued"],
+  ["voting", "voting is open"],
+  ["closed", "voting has closed"],
+  ["tallied", "counted"],
+  ["cancelled", "cancelled"],
+]);
+const SECRECY = new Map([
+  ["open", "open ballots"],
+  ["sealed", "sealed ballots"],
+  ["talliedEncrypted", "ballots counted while encrypted"],
+]);
+
+/** An election's state, as the community gives it, in this wallet's words. */
+export function stateWords(state: string): string {
+  return STATES.get(state) ?? "state unknown";
+}
+
+/** How an election's ballots are kept, in this wallet's words. */
+export function secrecyWords(secrecy: string): string {
+  return SECRECY.get(secrecy) ?? "how its ballots are kept is unknown";
 }
 
 /** The period a notification states, in words. For an election, the period is

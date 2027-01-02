@@ -28,7 +28,14 @@ import {
 } from "./room-page-policy.js";
 import { Did } from "./ui.js";
 import { OfferConsent } from "./room-offer-consent.js";
-import type { RoomOfferConsentView } from "./room-offers-policy.js";
+import { OFFER_LABEL_MAX, roomKindWords, type RoomOfferConsentView } from "./room-offers-policy.js";
+import { shownName, shownText } from "@openvtc/pnm-core/vtc";
+
+/** A room in one of the wallet's own sentences: its name, which others chose, cannot end the quotation. */
+function nameOfRoom(label: string | undefined): string {
+  const name = shownName(label ?? "");
+  return name ? `“${name}”` : "this room";
+}
 
 function originHost(o: string): string {
   try {
@@ -180,12 +187,12 @@ function Share({
                   type="checkbox"
                   checked={ticked.has(r.key)}
                   onChange={() => toggle(r.key)}
-                  aria-label={`Share ${r.label ?? r.roomId} as ${r.member}`}
+                  aria-label={`Share ${(r.label && shownName(r.label)) || r.roomId} as ${r.member}`}
                 />
                 <span style={{ display: "grid", gap: 2 }}>
                   {/* A community's own room by the name its administrators gave
                       it, the DID beneath; any other room by its DID alone. */}
-                  {r.label !== undefined && <strong style={{ fontSize: 13 }}>{r.label}</strong>}
+                  {r.label !== undefined && <strong style={{ fontSize: 13 }}>{shownText(r.label, OFFER_LABEL_MAX)}</strong>}
                   <Did value={r.roomId} />
                   <span style={{ fontSize: 11 }} title={r.member}>
                     as <code>{shortMember(r.member)}</code>
@@ -254,7 +261,7 @@ function SessionBox({
   onChange: (v: boolean) => void;
 }) {
   const boxId = useId();
-  const room = offer.roomLabel ? `“${offer.roomLabel}”` : "this room";
+  const room = nameOfRoom(offer.roomLabel);
   return (
     <label htmlFor={boxId} style={{ display: "flex", gap: 8, alignItems: "flex-start", ...card }}>
       <input id={boxId} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
@@ -307,7 +314,7 @@ function Write({
         <div style={card}>
           <Did value={view.roomId} />
           <div style={{ fontSize: 11, color: "var(--w-muted)", marginTop: 4 }}>
-            {view.visibility} room, hosted by <Did value={view.hostDid} />
+            {roomKindWords(view.visibility)}, hosted by <Did value={view.hostDid} />
           </div>
         </div>
       </div>
@@ -393,7 +400,7 @@ function React({
   const [grant, setGrant] = useState(false);
   const [session, setSession] = useState(false);
   const boxId = useId();
-  const room = what.grant?.roomLabel ? `“${what.grant.roomLabel}”` : "this room";
+  const room = nameOfRoom(what.grant?.roomLabel);
   return (
     <>
       <strong style={{ fontSize: 14, display: "flex", alignItems: "center", gap: 8 }}>

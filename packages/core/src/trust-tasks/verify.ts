@@ -68,7 +68,7 @@ import {
   type KeyCurve,
   type VerificationRelationship,
 } from "../did/vm-key.js";
-import { CRYPTO_POSTURE_MEMBER, effectiveCryptoPosture } from "../did/posture.js";
+import { CRYPTO_POSTURE_MEMBER, MAX_MULTIKEY_LEN, effectiveCryptoPosture, listedEntries, tooManyKeys, tooManyLongKeys } from "../did/posture.js";
 import { resolveDidDocumentAgain } from "../did/resolve-again.js";
 import { resolveDidDocumentPreferRemote } from "../did/verify.js";
 import { base64urlToBytes } from "../util/base64url.js";
@@ -159,6 +159,11 @@ export interface VerifyTrustTaskProofResult {
 }
 
 export interface VerifyTrustTaskProofOptions {
+  /**
+   * Why the DID the proofs name as their signer is refused, or `undefined` to
+   * go on. Asked before that DID is resolved and any signature is checked.
+   */
+  refuseSigner?: (signer: string) => string | undefined;
   /** The proof purpose the caller requires (e.g. `"assertionMethod"`). When
    *  set, a proof with a different `proofPurpose` fails verification.
    *
@@ -240,6 +245,10 @@ export async function verifyTrustTaskProof(
         reason: `${at(i)}missing/invalid proofValue (expected multibase '${suite.base}' for ${proof.cryptosuite})`,
       };
     }
+    // Base58 has at most 1.366 characters a byte, base64url fewer.
+    if (proof.proofValue.length > 1 + Math.ceil(suite.signatureLength * 1.366)) {
+      return { verified: false, reason: `${at(i)}proofValue is too long for ${proof.cryptosuite}` };
+    }
     // The relationship the key must be listed under: the purpose the caller
     // requires, or failing that the one the proof claims (Data Integrity: a
     // verification method is used only for a purpose its controller authorised).
@@ -269,6 +278,8 @@ export async function verifyTrustTaskProof(
 
   const first = parsed[0];
   if (signer === undefined || first === undefined) return { verified: false, reason: "no proof" };
+  const refused = opts.refuseSigner?.(signer);
+  if (refused !== undefined) return { verified: false, signer, reason: refused };
 
   const unsecured: Record<string, unknown> = { ...document };
   delete unsecured.proof;
@@ -398,15 +409,18 @@ function publishedAlgorithmsRefusal(
   relationship: VerificationRelationship,
   parsed: readonly { suite: Suite }[],
 ): string | undefined {
-  const declaredPq = doc[CRYPTO_POSTURE_MEMBER] === "pq";
-  if (!declaredPq && effectiveCryptoPosture(doc) !== "pq") return undefined;
+  // The effective posture is at most the declared one.
+  if (doc[CRYPTO_POSTURE_MEMBER] !== "pq") return undefined;
   // `published_key_types`: only a document for the signer, and only methods
   // it controls.
   if (doc.id !== signer) return undefined;
   const methods = Array.isArray(doc.verificationMethod) ? (doc.verificationMethod as unknown[]) : [];
-  const entries = Array.isArray(doc[relationship]) ? (doc[relationship] as unknown[]) : [];
-  const published = new Set<KeyCurve>();
-  for (const entry of entries) {
+  for (const r of ["keyAgreement", "authentication", "assertionMethod", relationship]) {
+    const refused = tooManyKeys(doc, r);
+    if (refused !== undefined) return `${signer} declares the pq posture and ${refused}`;
+  }
+  const listed: { id: unknown; vm: unknown }[] = [];
+  for (const entry of listedEntries(doc, relationship)) {
     const id = typeof entry === "string" ? entry : (entry as { id?: unknown } | null)?.id;
     const vm =
       typeof entry === "string"
@@ -417,12 +431,19 @@ function publishedAlgorithmsRefusal(
         : entry;
     const controller = (vm as { controller?: unknown } | undefined)?.controller;
     if (vm && controller !== undefined && controller !== signer) continue;
+    listed.push({ id, vm });
+  }
+  // Counted again: a reference is matched more widely here than for the posture.
+  const refused = tooManyLongKeys(listed.map(({ vm }) => vm), relationship);
+  if (refused !== undefined) return `${signer} declares the pq posture and ${refused}`;
+  const published = new Set<KeyCurve>();
+  for (const { id, vm } of listed) {
     try {
+      const multikey = (vm as { publicKeyMultibase?: unknown } | undefined)?.publicKeyMultibase;
+      if (typeof multikey === "string" && multikey.length > MAX_MULTIKEY_LEN) throw new Error("multikey too long");
       published.add(publicKeyOf(vm).crv);
     } catch (e) {
-      if (declaredPq) {
-        return `${signer} declares the pq posture, but its ${relationship} method ${String(id)} cannot be read (${errorText(e)}); its proofs cannot be held to the algorithms it publishes`;
-      }
+      return `${signer} declares the pq posture, but its ${relationship} method ${String(id)} cannot be read (${errorText(e)}); its proofs cannot be held to the algorithms it publishes`;
     }
   }
   if (effectiveCryptoPosture(doc) !== "pq" || published.size < 2) return undefined;

@@ -169,6 +169,21 @@ export function offerDescription(raw: unknown): string | undefined {
   return text === "" ? undefined : text;
 }
 
+const KINDS = new Set(["open", "attributed", "private"]);
+const ACTIONS = new Set(["read", "write", "curate", "admin"]);
+
+/** A room's kind as the community or its host gave it: one the wallet knows, or words for none. */
+export function roomKindWords(visibility: string): string {
+  return KINDS.has(visibility) ? `${visibility} room` : "a kind of room your wallet does not know";
+}
+
+/** What a member may do, as the community gave it: only what the wallet has a word for is shown by it. */
+export function actionWords(actions: readonly string[]): string {
+  const known = actions.filter((a) => ACTIONS.has(a));
+  if (known.length < actions.length) known.push("something your wallet does not know");
+  return known.join(", ") || "—";
+}
+
 /** What accepting does, in the member's words — the confirm window and the console both say it. */
 export function acceptWords(visibility: string): string {
   return visibility === "open"

@@ -24,7 +24,7 @@ import type { CSSProperties, ReactNode } from "react";
 import type { RoomProfileView } from "@openvtc/pnm-core/rooms";
 import { displayAgentName, type AgentName } from "../../agent-name.js";
 import { didHost } from "../../did-display.js";
-import { isActionable, type OfferView } from "../../room-offers-policy.js";
+import { actionWords, isActionable, roomKindWords, type OfferView } from "../../room-offers-policy.js";
 import { reactionGrantLive } from "../../room-page-policy.js";
 import { Button, Did, Note, Pill } from "../../ui.js";
 import { c, t } from "../../theme.js";
@@ -139,7 +139,7 @@ function offeredStep(row: LaneRow): Step {
         <>
           <Pill tone="accent">new</Pill> to <span title={open.member}>{shortDid(open.member)}</span>
         </>,
-        `${open.visibility} · ${open.actions.join(", ")} · until ${day(open.validUntil)}`,
+        `${roomKindWords(open.visibility)} · ${actionWords(open.actions)} · until ${day(open.validUntil)}`,
       ],
     };
   }
@@ -174,7 +174,7 @@ function joinedStep(row: LaneRow): Step {
       label: "Joined",
       state: "done",
       lines: [
-        open.actions.join(" · "),
+        actionWords(open.actions),
         <span title="An open room has no keys: your agent reads it with the credentials the community gave you">
           open room — no keys to hold
         </span>,

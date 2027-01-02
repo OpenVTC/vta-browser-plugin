@@ -1,0 +1,89 @@
+{
+  "did": "did:webvh:QmY87F4bfBdyndN8djKdb1Lc1g19zMa1yRYXBK5NRd2k1M:demo.hl2.example",
+  "before": {
+    "didDocument": {
+      "@context": [
+        "https://www.w3.org/ns/did/v1"
+      ],
+      "assertionMethod": [
+        "did:webvh:QmY87F4bfBdyndN8djKdb1Lc1g19zMa1yRYXBK5NRd2k1M:demo.hl2.example#key-1"
+      ],
+      "id": "did:webvh:QmY87F4bfBdyndN8djKdb1Lc1g19zMa1yRYXBK5NRd2k1M:demo.hl2.example",
+      "service": [
+        {
+          "id": "did:webvh:QmY87F4bfBdyndN8djKdb1Lc1g19zMa1yRYXBK5NRd2k1M:demo.hl2.example#files",
+          "serviceEndpoint": "https://demo.hl2.example",
+          "type": "relativeRef"
+        },
+        {
+          "@context": "https://identity.foundation/linked-vp/contexts/v1",
+          "id": "did:webvh:QmY87F4bfBdyndN8djKdb1Lc1g19zMa1yRYXBK5NRd2k1M:demo.hl2.example#whois",
+          "serviceEndpoint": "https://demo.hl2.example/whois.vp",
+          "type": "LinkedVerifiablePresentation"
+        }
+      ],
+      "verificationMethod": [
+        {
+          "controller": "did:webvh:QmY87F4bfBdyndN8djKdb1Lc1g19zMa1yRYXBK5NRd2k1M:demo.hl2.example",
+          "id": "did:webvh:QmY87F4bfBdyndN8djKdb1Lc1g19zMa1yRYXBK5NRd2k1M:demo.hl2.example#key-1",
+          "publicKeyMultibase": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+          "type": "Multikey"
+        }
+      ]
+    },
+    "didDocumentMetadata": {
+      "created": "2026-01-01T00:00:00Z",
+      "deactivated": true,
+      "portable": false,
+      "scid": "QmY87F4bfBdyndN8djKdb1Lc1g19zMa1yRYXBK5NRd2k1M",
+      "updated": "2026-01-01T00:00:00Z",
+      "versionId": "1-QmZmKcoEM1TVWUc1rRUNTYZ9HjJLHSxHTrieSUeVcKVeqg"
+    },
+    "didResolutionMetadata": {
+      "contentType": "application/did+json"
+    }
+  },
+  "current": {
+    "didDocument": {
+      "@context": [
+        "https://www.w3.org/ns/did/v1"
+      ],
+      "assertionMethod": [
+        "did:webvh:QmY87F4bfBdyndN8djKdb1Lc1g19zMa1yRYXBK5NRd2k1M:demo.hl2.example#key-1"
+      ],
+      "id": "did:webvh:QmY87F4bfBdyndN8djKdb1Lc1g19zMa1yRYXBK5NRd2k1M:demo.hl2.example",
+      "service": [
+        {
+          "id": "did:webvh:QmY87F4bfBdyndN8djKdb1Lc1g19zMa1yRYXBK5NRd2k1M:demo.hl2.example#files",
+          "serviceEndpoint": "https://demo.hl2.example",
+          "type": "relativeRef"
+        },
+        {
+          "@context": "https://identity.foundation/linked-vp/contexts/v1",
+          "id": "did:webvh:QmY87F4bfBdyndN8djKdb1Lc1g19zMa1yRYXBK5NRd2k1M:demo.hl2.example#whois",
+          "serviceEndpoint": "https://demo.hl2.example/whois.vp",
+          "type": "LinkedVerifiablePresentation"
+        }
+      ],
+      "verificationMethod": [
+        {
+          "controller": "did:webvh:QmY87F4bfBdyndN8djKdb1Lc1g19zMa1yRYXBK5NRd2k1M:demo.hl2.example",
+          "id": "did:webvh:QmY87F4bfBdyndN8djKdb1Lc1g19zMa1yRYXBK5NRd2k1M:demo.hl2.example#key-1",
+          "publicKeyMultibase": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+          "type": "Multikey"
+        }
+      ]
+    },
+    "didDocumentMetadata": {
+      "created": "2026-01-01T00:00:00Z",
+      "deactivated": true,
+      "portable": false,
+      "scid": "QmY87F4bfBdyndN8djKdb1Lc1g19zMa1yRYXBK5NRd2k1M",
+      "updated": "2026-01-02T00:00:00Z",
+      "versionId": "2-QmdFkHaiaKgeELCY9kLsLnAA9S5gGMe2yXCUPkrqYrHXZd"
+    },
+    "didResolutionMetadata": {
+      "contentType": "application/did+json"
+    }
+  }
+}

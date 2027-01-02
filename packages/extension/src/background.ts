@@ -72,8 +72,8 @@ import {
   ELECTION_PROGRESS_PREFIX,
   ElectionsPageGates,
   type ElectionConsentView,
-  type RememberedVote,
 } from "./elections-page.js";
+import { RememberedVotes } from "./remembered-votes.js";
 import { RoomOffers, RoomOffersRefusal } from "./room-offers-background.js";
 import type { RoomOfferConsentView } from "./room-offers-policy.js";
 import {
@@ -1381,10 +1381,8 @@ async function requestElectionConsent(
  *  time, never a choice: it lets the ballot window warn a vote straight after. */
 const ELECTION_TICKET_PREFIX = "election-ticket:";
 
-/** `chrome.storage.local` key prefix for a vote this wallet cast: when, and the
- *  ballot box's outcome and board entry — never a choice. Only the wallet's own
- *  ballot window reads it; the page is never told. */
-const ELECTION_VOTE_PREFIX = "election-vote:";
+/** The votes this wallet cast. */
+const rememberedVotes = new RememberedVotes(chrome.storage.local);
 
 /** `chrome.storage.local` key prefix for the party a member chose to present
  *  their membership of, to read an election put to that party's members
@@ -1428,16 +1426,9 @@ const electionsPageGates = new ElectionsPageGates({
     await chrome.storage.session.set({ [`${ELECTION_PROGRESS_PREFIX}${window}`]: state });
     return true;
   },
-  async votedAt(key) {
-    const k = `${ELECTION_VOTE_PREFIX}${key}`;
-    const v = (await chrome.storage.local.get(k))[k] as Partial<RememberedVote> | undefined;
-    return v && typeof v.at === "number" && typeof v.status === "string"
-      ? { at: v.at, status: v.status, ...(typeof v.leafIndex === "number" ? { leafIndex: v.leafIndex } : {}) }
-      : undefined;
-  },
-  async rememberVote(key, vote) {
-    await chrome.storage.local.set({ [`${ELECTION_VOTE_PREFIX}${key}`]: vote });
-  },
+  votedAt: (key) => rememberedVotes.votedAt(key),
+  rememberVote: (key, vote) => rememberedVotes.rememberVote(key, vote),
+  forgetVote: (key) => rememberedVotes.forgetVote(key),
   async disclosedFor(key) {
     const k = `${ELECTION_DISCLOSED_PREFIX}${key}`;
     const v = (await chrome.storage.local.get(k))[k];
@@ -1446,6 +1437,7 @@ const electionsPageGates = new ElectionsPageGates({
   async rememberDisclosure(key, memberOf) {
     await chrome.storage.local.set({ [`${ELECTION_DISCLOSED_PREFIX}${key}`]: memberOf });
   },
+  awake: backgroundAwake.during,
   now: () => Date.now(),
 });
 

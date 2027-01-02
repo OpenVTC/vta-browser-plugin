@@ -41,7 +41,8 @@
 // Written against injected dependencies, not `chrome.*`, so the gates are
 // tested as they run.
 
-import { MAX_DID_CHARS } from "@openvtc/pnm-core/vtc";
+import { hasDidCharacters } from "@openvtc/pnm-core/vtc";
+
 import type {
   DirectoryPageOp,
   PageMarksView,
@@ -171,10 +172,6 @@ export interface DirectoryPageDeps {
 /** A field key, as `vtc/directory/_shared`'s `FieldKey`. */
 const FIELD_KEY = /^([a-z][a-z0-9-]*\.)*[a-z][a-zA-Z0-9]{0,63}$/;
 
-function isDid(v: unknown): v is string {
-  return typeof v === "string" && v.startsWith("did:") && v.length <= MAX_DID_CHARS;
-}
-
 /** A list or entry id the agent and the directory mint: short, URL-safe. */
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 /** One line, no control characters, as the spec's `Petname` / `ListName`. */
@@ -199,8 +196,8 @@ export function directoryPageParamsRefusal(raw: unknown): string | null {
   for (const k of Object.keys(p)) {
     if (!allowed.includes(k)) return `${p.op} takes no \`${k}\``;
   }
-  if (!isDid(p.hostDid)) return "hostDid must be a DID";
-  if (p.member !== undefined && !isDid(p.member)) return "member must be a DID";
+  if (!hasDidCharacters(p.hostDid)) return "hostDid must be a DID";
+  if (p.member !== undefined && !hasDidCharacters(p.member)) return "member must be a DID";
   switch (p.op) {
     case "mark": {
       if (typeof p.entryId !== "string" || !ID.test(p.entryId)) return "entryId must be a directory entry id";
